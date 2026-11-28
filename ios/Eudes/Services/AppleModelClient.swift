@@ -125,20 +125,29 @@ struct AppleModelClient: EudesAPIClient {
         do {
             let options = GenerationOptions(temperature: min(1, max(0, temperature)), maximumResponseTokens: profile.effectiveOutput(maxTokens, model: model))
             var received = false
+            var finalText = ""
             for try await snapshot in session.streamResponse(to: last.modelText, options: options) {
                 try Task.checkCancellation()
                 received = received || !snapshot.content.isEmpty
+                finalText = snapshot.content
                 // Foundation Models emits cumulative snapshots, unlike network token deltas.
                 await onText(snapshot.content)
             }
             try Task.checkCancellation()
             guard received else { throw EudesError.emptyResponse }
-            // iOS 26.4+ : remonte l'usage réel de la session (contexte utilisé compris) pour
-            // l'afficher au même endroit que les autres moteurs. Avant 26.4, rien n'est
-            // remonté : l'estimation existante reste affichée et identifiée comme telle.
-            if #available(iOS 26.4, *) {
+            // iOS 27+ : usage réel de la session (LanguageModelSession.Usage). iOS 26.4–26.x :
+            // pas d'API usage, mais tokenCount(for:) mesure le transcript ; on en déduit
+            // l'entrée envoyée et la sortie générée. Avant 26.4, rien n'est remonté :
+            // l'estimation existante reste affichée et identifiée comme telle.
+            if #available(iOS 27.0, *) {
                 let usage = session.usage
-                await onUsage(TokenUsage(input: usage.inputTokenCount, output: usage.outputTokenCount))
+                await onUsage(TokenUsage(input: usage.input.totalTokenCount, output: usage.output.totalTokenCount))
+            } else if #available(iOS 26.4, *) {
+                let model = SystemLanguageModel.default
+                if let total = try? await model.tokenCount(for: session.transcript),
+                   let output = try? await model.tokenCount(for: finalText) {
+                    await onUsage(TokenUsage(input: max(0, total - output), output: output))
+                }
             }
         } catch {
             if Task.isCancelled || error is CancellationError { throw CancellationError() }
