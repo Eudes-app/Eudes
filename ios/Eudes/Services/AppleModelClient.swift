@@ -83,9 +83,38 @@ struct AppleModelClient: EudesAPIClient {
         return Transcript(entries: entries)
     }
 
+    /// Compte exact d'un transcript sur iOS 26.4+ via `tokenCount(for:)` ; nil avant,
+    /// où l'estimation par octets reste la seule valeur affichée. Aucune génération :
+    /// la session ne sert qu'à mesurer le transcript.
+    static func measuredContextTokens(messages: [ChatMessage], instructions: String) async -> Int? {
+        guard #available(iOS 26.4, *), availability() == .available else { return nil }
+        let session = LanguageModelSession(model: SystemLanguageModel.default,
+                                           transcript: transcript(messages: messages, instructions: instructions))
+        return try? await SystemLanguageModel.default.tokenCount(for: session.transcript)
+    }
+
     func stream(profile: ServerProfile, key: String, model: String, messages: [ChatMessage],
                 systemPrompt: String, temperature: Double, maxTokens: Int?,
                 onText: @escaping @MainActor (String) -> Void) async throws {
+        try await streamWithReasoning(profile: profile, key: key, model: model, messages: messages,
+                                      systemPrompt: systemPrompt, temperature: temperature, maxTokens: maxTokens,
+                                      onText: onText, onReasoning: { _ in }, onUsage: { _ in })
+    }
+
+    func streamWithUsage(profile: ServerProfile, key: String, model: String, messages: [ChatMessage],
+                         systemPrompt: String, temperature: Double, maxTokens: Int?,
+                         onText: @escaping @MainActor (String) -> Void,
+                         onUsage: @escaping @MainActor (TokenUsage) -> Void) async throws {
+        try await streamWithReasoning(profile: profile, key: key, model: model, messages: messages,
+                                      systemPrompt: systemPrompt, temperature: temperature, maxTokens: maxTokens,
+                                      onText: onText, onReasoning: { _ in }, onUsage: onUsage)
+    }
+
+    func streamWithReasoning(profile: ServerProfile, key: String, model: String, messages: [ChatMessage],
+                             systemPrompt: String, temperature: Double, maxTokens: Int?,
+                             onText: @escaping @MainActor (String) -> Void,
+                             onReasoning: @escaping @MainActor (String) -> Void,
+                             onUsage: @escaping @MainActor (TokenUsage) -> Void) async throws {
         try Self.validate(model: model, messages: messages)
         _ = try await checkConnection(profile: profile, key: "")
         guard #available(iOS 26.0, *) else { throw AppleModelError.unavailable(.unsupportedOS) }
@@ -104,6 +133,13 @@ struct AppleModelClient: EudesAPIClient {
             }
             try Task.checkCancellation()
             guard received else { throw EudesError.emptyResponse }
+            // iOS 26.4+ : remonte l'usage réel de la session (contexte utilisé compris) pour
+            // l'afficher au même endroit que les autres moteurs. Avant 26.4, rien n'est
+            // remonté : l'estimation existante reste affichée et identifiée comme telle.
+            if #available(iOS 26.4, *) {
+                let usage = session.usage
+                await onUsage(TokenUsage(input: usage.inputTokenCount, output: usage.outputTokenCount))
+            }
         } catch {
             if Task.isCancelled || error is CancellationError { throw CancellationError() }
             throw Self.generationError(error)
