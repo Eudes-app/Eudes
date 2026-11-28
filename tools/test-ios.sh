@@ -18,8 +18,15 @@ export PATH="$DEVELOPER_DIR/usr/bin:$DEVELOPER_DIR/Toolchains/XcodeDefault.xctoo
 # The upstream iOS binary lacks a Simulator slice; prepare the pinned source build.
 bash tools/prepare-llama-simulator.sh
 
-results_dir="$repo_root/build/test-results/$(date -u +%Y%m%dT%H%M%SZ)-$$"
+# Les journaux restent horodatés pour conserver l'historique entre les runs.
+# Le bundle de résultats, lui, est écrit à un chemin fixe : un chemin horodaté
+# change à chaque exécution et peut invalider la description du build, donc la
+# compilation incrémentale, même avec un DerivedData restauré.
+timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
+results_dir="$repo_root/build/test-results/$timestamp-$$"
+result_bundle="$repo_root/build/test-results/EudesTests.xcresult"
 mkdir -p "$results_dir"
+rm -rf "$result_bundle"
 {
     xcodebuild -version
     printf 'Developer directory: %s\n' "$DEVELOPER_DIR"
@@ -72,8 +79,37 @@ if [[ "$simulator_state" != Booted ]]; then
 fi
 xcrun simctl bootstatus "$simulator_id" -b
 
+# Diagnostic du cache : un DerivedData restauré mais dépourvu de ses produits
+# compilés explique un build complet malgré un cache de taille modeste.
+derived_data_path="${EUDES_DERIVED_DATA_PATH:-$repo_root/build/DerivedData}"
+{
+    printf 'Début de xcodebuild : %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    printf 'DerivedData : %s\n' "$derived_data_path"
+    if [[ -d "$derived_data_path" ]]; then
+        du -sh "$derived_data_path" || true
+        if [[ -d "$derived_data_path/Build" ]]; then
+            printf 'Entrées de %s/Build :\n' "$derived_data_path"
+            du -sh "$derived_data_path"/Build/* 2>/dev/null || true
+            printf 'Arborescence de Build (profondeur 3) :\n'
+            find "$derived_data_path/Build" -mindepth 1 -maxdepth 3 -print | sort
+            printf 'Produits compilés :\n'
+            if [[ -d "$derived_data_path/Build/Products" ]]; then
+                find "$derived_data_path/Build/Products" -mindepth 1 -maxdepth 2 -print | sort
+            else
+                printf 'Répertoire Build/Products absent\n'
+            fi
+        else
+            printf 'Répertoire Build absent\n'
+        fi
+    else
+        printf 'DerivedData absent : aucun cache restauré.\n'
+    fi
+} | tee "$results_dir/cache.log"
+
 # Ad-hoc signing lets the test host exercise Keychain on the simulator.
 # It does not require an Apple account, certificate, or provisioning profile.
+build_started=$SECONDS
+xcodebuild_status=0
 xcodebuild \
     -packageAuthorizationProvider netrc \
     -project ios/Eudes.xcodeproj \
@@ -81,12 +117,34 @@ xcodebuild \
     -configuration Debug \
     -destination "platform=iOS Simulator,id=$simulator_id" \
     -destination-timeout 120 \
-    -derivedDataPath "${EUDES_DERIVED_DATA_PATH:-$repo_root/build/DerivedData}" \
+    -derivedDataPath "$derived_data_path" \
     -parallel-testing-enabled NO \
-    -resultBundlePath "$results_dir/EudesTests.xcresult" \
+    -resultBundlePath "$result_bundle" \
     CODE_SIGNING_ALLOWED=YES \
     CODE_SIGN_IDENTITY=- \
-    test 2>&1 | tee "$results_dir/xcodebuild.log"
+    test 2>&1 | python3 -u -c '
+import sys
+import time
+
+started = time.monotonic()
+for line in sys.stdin:
+    elapsed = int(time.monotonic() - started)
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    sys.stdout.write(f"[{stamp} +{elapsed:4d}s] {line}")
+    sys.stdout.flush()
+' | tee "$results_dir/xcodebuild.log" || xcodebuild_status=$?
+build_seconds=$((SECONDS - build_started))
+{
+    printf 'Fin de xcodebuild : %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    printf 'Durée de xcodebuild : %d s\n' "$build_seconds"
+    printf 'Code de sortie : %d\n' "$xcodebuild_status"
+} | tee -a "$results_dir/cache.log"
+
+if [[ "$xcodebuild_status" -ne 0 ]]; then
+    printf 'xcodebuild a échoué. Résultats : %s\n' "$results_dir" >&2
+    exit "$xcodebuild_status"
+fi
 
 printf '\nTests passed. Results: %s\n' "$results_dir"
+printf 'Result bundle: %s\n' "$result_bundle"
 

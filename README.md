@@ -128,7 +128,7 @@ Ou, à la racine du dépôt, avec le même script que GitHub Actions :
 bash tools/test-ios.sh
 ```
 
-Le script choisit un simulateur iPhone iOS 27 ou ultérieur installé et lance toute la suite XCTest du scheme **Eudes**, sur les sources du checkout courant. Les journaux et le rapport `.xcresult`, ouvrable dans Xcode, sont conservés dans `build/test-results/`. Le code de sortie reste en échec si la compilation ou un test échoue.
+Le script choisit un simulateur iPhone iOS 27 ou ultérieur installé et lance toute la suite XCTest du scheme **Eudes**, sur les sources du checkout courant. Les journaux horodatés et le rapport `.xcresult`, ouvrable dans Xcode, sont conservés dans `build/test-results/` ; le rapport porte un chemin fixe, `build/test-results/EudesTests.xcresult`. Le code de sortie reste en échec si la compilation ou un test échoue.
 
 Pour imposer un simulateur, utilise `EUDES_SIMULATOR_ID=<UDID> bash tools/test-ios.sh`. `DEVELOPER_DIR` permet de sélectionner Xcode ; `EUDES_DERIVED_DATA_PATH` permet de réutiliser le cache de compilation. La signature du simulateur est ad hoc : aucun compte développeur ni certificat personnel n'est requis.
 

@@ -61,7 +61,7 @@ LLAMA_BUILD_SLICES=simulator bash tools/test-ios.sh
 
 Sans `LLAMA_BUILD_SLICES`, les deux tranches de llama.cpp sont compilées ; la tranche appareil est nécessaire à `tools/build-device.sh`, qui refuse sinon de compiler.
 
-Les journaux et le bundle `.xcresult` restent dans `build/test-results/`. En cas d'échec de compilation ou de test, le script sort en erreur.
+Les journaux horodatés restent dans `build/test-results/` ; le bundle `.xcresult` y est écrit à un chemin fixe, `build/test-results/EudesTests.xcresult`, supprimé avant chaque exécution. En cas d'échec de compilation ou de test, le script sort en erreur.
 
 Sans Mac, il reste les mêmes vérifications en Python, qui ne touchent ni Xcode ni le simulateur :
 
