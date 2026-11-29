@@ -1,7 +1,9 @@
 name: Workflow automation checks
+# Pas de filtre `paths` : ce check est requis (strict) sur `main`, il doit donc
+# exister sur chaque PR, même sans changement de CI (voir issue #69). Le travail
+# effectif reste limité aux fichiers pertinents via l'étape « Detect relevant changes ».
 on:
   pull_request:
-    paths: ['.github/workflows/**', 'tools/**', 'tests/**']
 permissions:
   contents: read
 jobs:
@@ -16,5 +18,21 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      - run: python3 -m unittest discover -s tests -v
-      - run: bash -n tools/build-device.sh
+          fetch-depth: 0
+      - name: Detect relevant changes
+        id: changed
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if git diff --name-only "$BASE...$HEAD" | grep -qE '^(\.github/workflows/|tools/|tests/)'; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Run Python unit tests
+        if: steps.changed.outputs.changed == 'true'
+        run: python3 -m unittest discover -s tests -v
+      - name: Syntax-check build-device.sh
+        if: steps.changed.outputs.changed == 'true'
+        run: bash -n tools/build-device.sh
