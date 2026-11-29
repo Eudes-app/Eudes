@@ -1,0 +1,75 @@
+name: Merge PR automation
+
+# Fusion d'une PR par dispatch manuel. Un agent IA ne peut lancer ce workflow
+# que pour une PR à la fois, et uniquement après confirmation humaine explicite
+# dans la session de chat (voir AGENTS.md et docs/DELIVERY_WORKFLOWS.md) : la
+# confirmation reste dans le chat et n'est jamais publiée dans le dépôt. Ce
+# workflow ne contourne jamais la protection de branche (pas de --admin).
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Numéro de la PR à fusionner dans main"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: merge-pr-${{ inputs.pr_number }}
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    name: Fusion de la PR #${{ inputs.pr_number }}
+    if: github.repository == 'Eudes-app/Eudes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PR_NUMBER: ${{ inputs.pr_number }}
+      REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Verify the PR and the required checks
+        run: |
+          set -euo pipefail
+          pr=$(gh api "repos/$REPO/pulls/$PR_NUMBER")
+          state=$(jq -r .state <<<"$pr")
+          draft=$(jq -r .draft <<<"$pr")
+          base_ref=$(jq -r .base.ref <<<"$pr")
+          head_repo=$(jq -r .head.repo.full_name <<<"$pr")
+          head_sha=$(jq -r .head.sha <<<"$pr")
+          echo "state=$state draft=$draft base=$base_ref head_repo=$head_repo head=$head_sha"
+          [ "$state" = "open" ] || { echo "::error::PR #$PR_NUMBER non ouverte"; exit 1; }
+          [ "$draft" = "false" ] || { echo "::error::PR #$PR_NUMBER en brouillon"; exit 1; }
+          [ "$base_ref" = "main" ] || { echo "::error::base '$base_ref' interdite (main uniquement)"; exit 1; }
+          [ "$head_repo" = "$REPO" ] || { echo "::error::PR issue d'un fork interdite"; exit 1; }
+          mergeable="null"
+          for i in 1 2 3 4 5; do
+            mergeable=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .mergeable)
+            [ "$mergeable" != "null" ] && break
+            sleep 6
+          done
+          [ "$mergeable" = "true" ] || { echo "::error::PR #$PR_NUMBER non mergeable (conflit ou exigences de protection non satisfaites)"; exit 1; }
+          required=("Workflow automation checks" "Personal data check" "iOS tests")
+          for ctx in "${required[@]}"; do
+            enc=$(jq -rn --arg c "$ctx" '$c|@uri')
+            conclusion=$(gh api "repos/$REPO/commits/$head_sha/check-runs?check_name=$enc&filter=latest&per_page=100" --jq '[.check_runs[] | select(.status == "completed") | .conclusion] | first // "missing"')
+            echo "check requis '$ctx' -> $conclusion"
+            [ "$conclusion" = "success" ] || { echo "::error::check requis non vert : $ctx ($conclusion)"; exit 1; }
+          done
+          echo "HEAD_SHA=$head_sha" >> "$GITHUB_ENV"
+      - name: Merge the PR (merge commit, branch protection untouched)
+        run: |
+          set -euo pipefail
+          gh pr merge "$PR_NUMBER" --repo "$REPO" --merge
+      - name: Neutral audit comment on the PR
+        if: success()
+        run: |
+          set -euo pipefail
+          merge_sha=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .merge_commit_sha)
+          ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          gh pr comment "$PR_NUMBER" --repo "$REPO" --body "Fusion lancée par l'automation (workflow « Merge PR automation », run ${{ github.run_id }}) le $ts — commit de merge : ${merge_sha:0:12}. Référence : confirmation reçue dans la session de chat."
+          echo "PR #$PR_NUMBER fusionnée, commit de merge $merge_sha"
