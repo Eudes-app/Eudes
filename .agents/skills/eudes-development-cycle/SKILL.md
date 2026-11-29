@@ -19,6 +19,8 @@ GitHub Actions owns automatic tests, delivery versioning, compilation, signing, 
 
 An explicit user request to operate GitHub is a separate authorized task, handled through the repository's existing workflows and their documentation. Do not duplicate their orchestration in this skill. Targeted local checks for development or diagnosis remain possible; do not repeat the complete XCTest suite locally as a routine CI prerequisite.
 
+The only Actions operation an assistant may perform is dispatching the dedicated merge workflow `.github/workflows/merge-pr.yml` for one pull request at a time, and only after explicit human confirmation of that exact action in the current chat session (see [AGENTS.md](../../../AGENTS.md)). The confirmation is never published; the workflow posts only a neutral audit comment on the pull request. Do not dispatch or retry any other workflow.
+
 Review approval and final validation are human decisions, associated with the relevant PR and commit. Report them from explicit user approval or verified GitHub evidence. A successful check is not approval. The final approval authorizes Actions to compile and then merge; it is not a second automatic approval supplied by this skill. The iPhone path and final delivery can share the same manual validation; do not invent a second approval requirement.
 
 ## Read and interpret progress
