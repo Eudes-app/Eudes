@@ -4,26 +4,29 @@ name: Workflow automation checks
 # effectif reste limité aux fichiers pertinents via l'étape « Detect relevant changes ».
 on:
   pull_request:
+  # Rejoué sur le commit de la merge queue (gh-readonly-queue/...) pour valider
+  # les checks requis stricts de main avant fusion (voir issue #71).
+  merge_group:
 permissions:
   contents: read
 jobs:
   automation:
     # Nom du check-run aligné sur le contexte requis de main (voir issue #66).
     name: Workflow automation checks
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
           fetch-depth: 0
       - name: Detect relevant changes
         id: changed
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: |
           if git diff --name-only "$BASE...$HEAD" | grep -qE '^(\.github/workflows/|tools/|tests/)'; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
