@@ -465,18 +465,22 @@ private var recommendedModelIDs: Set<String> {
 /// La pilule « Recommandé », posée sur la ligne du modèle que le catalogue propose
 /// par défaut — plus jamais sur un en-tête, qui ne parle que pour un groupe.
 private func capabilityPill(_ text: String, systemImage: String, filled: Bool) -> some View {
-    Label(text, systemImage: systemImage)
-        .font(.caption.weight(.semibold))
-        // Une seule ligne, jamais rétrécie : la pastille se replierait ou s'abrégerait
-        // dès que la ligne du modèle manque de place.
-        .lineLimit(1)
-        .fixedSize(horizontal: true, vertical: false)
-        .foregroundStyle(filled ? Palette.ink : Palette.muted)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(filled ? Palette.userBubble : Color.clear, in: Capsule())
-        .overlay(Capsule().stroke(Palette.border, lineWidth: 0.5).opacity(filled ? 0 : 1))
-        .accessibilityLabel(filled ? "\(text) : proposé par défaut" : text)
+    // Icône et texte en HStack : un `Label` replié par `fixedSize` dans la ligne
+    // n'affichait que le sceau, sans le mot « Recommandé ».
+    HStack(spacing: 3) {
+        Image(systemName: systemImage)
+            .font(.system(size: 10, weight: .semibold))
+        Text(text)
+            .font(.caption.weight(.semibold))
+            .lineLimit(1)
+    }
+    .foregroundStyle(filled ? Palette.ink : Palette.muted)
+    .padding(.horizontal, 8)
+    .padding(.vertical, 3)
+    .background(filled ? Palette.userBubble : Color.clear, in: Capsule())
+    .overlay(Capsule().stroke(Palette.border, lineWidth: 0.5).opacity(filled ? 0 : 1))
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(filled ? "\(text) : proposé par défaut" : text)
 }
 
 /// La pilule d'un geste de ligne : un contour discret, un seul geste à la fois.
