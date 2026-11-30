@@ -63,17 +63,15 @@ jobs:
             [ "$conclusion" = "success" ] || { echo "::error::check requis non vert : $ctx ($conclusion)"; exit 1; }
           done
           echo "HEAD_SHA=$head_sha" >> "$GITHUB_ENV"
-      - name: Merge the PR (direct REST, sinon enqueue dans la merge queue)
+      - name: Merge the PR (gh gère le repli vers la merge queue)
         run: |
           set -euo pipefail
-          if gh api -X PUT "repos/$REPO/pulls/$PR_NUMBER/merge" -f merge_method=merge 2>/tmp/merge_err.txt; then
-            echo "merge direct effectué"
-          else
-            echo "merge direct refusé : $(tr '\n' ' ' </tmp/merge_err.txt)"
-            echo "→ enqueue dans la merge queue (stratégie de main)"
-            node_id=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .node_id)
-            gh api graphql -f query='mutation($id: ID!) { addPullRequestToMergeQueue(input: {pullRequestId: $id}) { clientMutationId } }' -f id="$node_id"
-          fi
+          # main exige la merge queue pour les non-admins : le REST direct renvoie
+          # 405 « Changes must be made through the merge queue » ; gh bascule alors
+          # sur l'auto-merge, qui enfile la PR dans la queue (nécessite
+          # allow_auto_merge=true sur le dépôt). La mutation GraphQL
+          # addPullRequestToMergeQueue n'existe pas dans le schéma exposé au runner.
+          gh pr merge "$PR_NUMBER" --repo "$REPO" --merge
       - name: Wait for the merge to be effective
         run: |
           set -euo pipefail
