@@ -15,7 +15,8 @@ concurrency:
 jobs:
   tests:
     if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
-    name: XCTest · iPhone simulator
+    # Nom du check-run aligné sur le contexte requis de main (voir issue #66).
+    name: iOS tests
     runs-on: xcode-27
     timeout-minutes: 60
     # Les tests ne chargent que la tranche simulateur : ne pas compiler la
