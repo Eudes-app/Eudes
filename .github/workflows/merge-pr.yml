@@ -26,7 +26,9 @@ jobs:
     name: Fusion de la PR #${{ inputs.pr_number }}
     if: github.repository == 'Eudes-app/Eudes'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # La merge queue rejoue les checks requis (merge_group) avant de fusionner :
+    # prévoir large (XCTest ~15 min sur le commit de queue).
+    timeout-minutes: 120
     env:
       PR_NUMBER: ${{ inputs.pr_number }}
       REPO: ${{ github.repository }}
@@ -61,10 +63,27 @@ jobs:
             [ "$conclusion" = "success" ] || { echo "::error::check requis non vert : $ctx ($conclusion)"; exit 1; }
           done
           echo "HEAD_SHA=$head_sha" >> "$GITHUB_ENV"
-      - name: Merge the PR (merge commit, branch protection untouched)
+      - name: Merge the PR (direct REST, sinon enqueue dans la merge queue)
         run: |
           set -euo pipefail
-          gh pr merge "$PR_NUMBER" --repo "$REPO" --merge
+          if gh api -X PUT "repos/$REPO/pulls/$PR_NUMBER/merge" -f merge_method=merge 2>/tmp/merge_err.txt; then
+            echo "merge direct effectué"
+          else
+            echo "merge direct refusé : $(tr '\n' ' ' </tmp/merge_err.txt)"
+            echo "→ enqueue dans la merge queue (stratégie de main)"
+            node_id=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .node_id)
+            gh api graphql -f query='mutation($id: ID!) { addPullRequestToMergeQueue(input: {pullRequestId: $id}) { clientMutationId } }' -f id="$node_id"
+          fi
+      - name: Wait for the merge to be effective
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 160); do
+            merged=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .merged)
+            [ "$merged" = "true" ] && { echo "PR #$PR_NUMBER fusionnée"; exit 0; }
+            sleep 30
+          done
+          echo "::error::PR #$PR_NUMBER non fusionnée après 80 min d'attente"
+          exit 1
       - name: Neutral audit comment on the PR
         if: success()
         run: |
