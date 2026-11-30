@@ -3,18 +3,21 @@ name: iOS tests
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  # Rejoué sur le commit de la merge queue (gh-readonly-queue/...) pour valider
+  # les checks requis stricts de main avant fusion (voir issue #71).
+  merge_group:
 
 permissions:
   contents: read
   pull-requests: read
 
 concurrency:
-  group: ios-${{ github.event.pull_request.number }}
+  group: ios-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
   tests:
-    if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'merge_group' || (github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository)
     # Nom du check-run aligné sur le contexte requis de main (voir issue #66).
     name: iOS tests
     runs-on: xcode-27
@@ -29,7 +32,7 @@ jobs:
       - name: Check out current sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -38,8 +41,8 @@ jobs:
       - name: Detect iOS-relevant changes
         id: changed
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: |
           if git diff --name-only "$BASE...$HEAD" | grep -qE '^(ios/|tools/(test-ios|prepare-llama-simulator|build-device)\.sh|\.github/workflows/ios\.yml)'; then
             echo "ios_changed=true" >> "$GITHUB_OUTPUT"

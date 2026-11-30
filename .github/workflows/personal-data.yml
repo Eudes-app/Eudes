@@ -9,6 +9,9 @@ on:
     types: [opened, edited, reopened, synchronize]
   issues:
     types: [opened, edited]
+  # Rejoué sur le commit de la merge queue (voir issue #71) : ne contrôle que les
+  # fichiers modifiés (le texte de la PR a déjà été contrôlé sur pull_request).
+  merge_group:
 
 permissions:
   contents: read
@@ -24,6 +27,7 @@ jobs:
           fetch-depth: 0
 
       - name: Contrôler le texte publié
+        if: github.event_name == 'pull_request' || github.event_name == 'issues'
         env:
           TITRE: ${{ github.event.pull_request.title || github.event.issue.title }}
           CORPS: ${{ github.event.pull_request.body || github.event.issue.body }}
@@ -33,10 +37,10 @@ jobs:
           python3 tools/check_personal_data.py --text "$RUNNER_TEMP/texte.txt"
 
       - name: Contrôler les fichiers modifiés
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          TETE: ${{ github.event.pull_request.head.sha }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          TETE: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: |
           set -eu
           git diff --name-only "$BASE...$TETE" > "$RUNNER_TEMP/fichiers.txt"
