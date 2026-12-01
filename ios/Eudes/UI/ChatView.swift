@@ -1,5 +1,6 @@
 import SwiftUI
 import CryptoKit
+import Foundation
 import PhotosUI
 import UniformTypeIdentifiers
 
@@ -18,7 +19,10 @@ struct ChatView: View {
     @State private var improvementResult: String?
     @State private var selectedPhotos: [PhotosPickerItem] = []
     @State private var showPhotoPicker = false
+    @State private var showFileImporter = false
     @State private var showCamera = false
+    @State private var importingDocuments = false
+    @State private var documentPreview: DocumentAttachment?
     @State private var attachmentExplanation: String?
     @State private var showContextSummary = false
     @State private var editingSummary = ""
@@ -186,7 +190,7 @@ struct ChatView: View {
         }) { KeyboardIntroductionView() }
 
          .onChange(of: store.data.selectedConversationID) { _, _ in
-            if !store.voiceAssistantRequested && store.draftImages.isEmpty { draft = "" }
+            if !store.voiceAssistantRequested && store.draftImages.isEmpty && store.draftDocuments.isEmpty { draft = "" }
             followsLatest = true
         }
         .onChange(of: composerFocused) { _, focused in
@@ -198,6 +202,11 @@ struct ChatView: View {
         .onChange(of: store.draftImages) { _, images in
             // An image-only draft must also refresh an expired connection check.
             if !images.isEmpty && !store.connectionReady {
+                Task { _ = await store.checkConnection() }
+            }
+        }
+        .onChange(of: store.draftDocuments) { _, documents in
+            if !documents.isEmpty && !store.connectionReady {
                 Task { _ = await store.checkConnection() }
             }
         }
@@ -246,7 +255,8 @@ struct ChatView: View {
             .onEnded { value in
                 guard scenePhase == .active, !covered, store.notice == nil,
                       !showKeyboardIntroduction, !showContextSummary, !showContextDetails,
-                      !showPasteHelp, !showPhotoPicker, !showCamera, !importingImages,
+                      !showPasteHelp, !showPhotoPicker, !showFileImporter, !showCamera,
+                      !importingImages, !importingDocuments,
                       attachmentExplanation == nil, store.contextOverflowConversationID == nil,
                       value.startLocation.y > topControlsHeight else { return }
                 let action = ConversationEdgeSwipe.action(
@@ -262,8 +272,14 @@ struct ChatView: View {
             }
     }
 
-    /// Le composeur annonce ce qu'il attend : une question sur la photo jointe, sinon un message.
+    /// Le composeur annonce ce qu'il attend : une question sur les pièces jointes, sinon un message.
     private var composerPlaceholder: String {
+        if !store.draftDocuments.isEmpty {
+            if !store.draftImages.isEmpty { return "Pose ta question sur ces pièces jointes…" }
+            return store.draftDocuments.count == 1
+                ? "Pose ta question sur ce document…"
+                : "Pose ta question sur ces documents…"
+        }
         switch store.draftImages.count {
         case 0: return "Écris ton message…"
         case 1: return "Pose ta question sur cette photo…"
@@ -271,9 +287,18 @@ struct ChatView: View {
         }
     }
 
+    private var documentExtractSummary: String {
+        let count = store.draftDocuments.count
+        let label = count == 1 ? "1 document" : "\(count) documents"
+        let total = DocumentPresentation.bytes(store.documentExtractBytes)
+        let cap = count > 1 ? " / \(DocumentPresentation.bytes(DocumentAttachment.maxTotalTextBytes))" : ""
+        return "\(label) · \(total)\(cap) de texte extrait · lu sur l’appareil"
+    }
+
     private var pasteHelpCanPresent: Bool {
         store.pasteHelpPending && scenePhase == .active && !covered && !showKeyboardIntroduction
-        && !showPhotoPicker && !showCamera && !importingImages && attachmentExplanation == nil
+        && !showPhotoPicker && !showFileImporter && !showCamera && !importingImages
+        && !importingDocuments && attachmentExplanation == nil
     }
 
     private func refreshClipboardPresence() {
@@ -417,7 +442,26 @@ struct ChatView: View {
                         .font(.caption).foregroundStyle(Palette.muted).padding(.horizontal, 20)
                 }
             }
-            if store.current?.messages.isEmpty == false && store.selectedServer?.isApple == true && !store.canAttachImages && !store.isGenerating && store.draftImages.isEmpty {
+            if !store.draftDocuments.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 10) {
+                        ForEach(store.draftDocuments) { document in
+                            DraftDocumentChip(document: document,
+                                              onOpen: { documentPreview = document },
+                                              onRemove: { store.removeDocument(document.id) })
+                                .disabled(store.isGenerating)
+                        }
+                    }.padding(.horizontal, 20)
+                }
+                HStack(spacing: 4) {
+                    Image(systemName: "lock").font(.system(size: 9, weight: .semibold))
+                    Text(documentExtractSummary)
+                }
+                .font(.caption2).foregroundStyle(Palette.muted)
+                .padding(.horizontal, 20)
+            }
+            if store.current?.messages.isEmpty == false && store.selectedServer?.isApple == true && !store.canAttachImages && !store.isGenerating
+                && store.draftImages.isEmpty && store.draftDocuments.isEmpty {
                 Text("Modèle Apple : texte uniquement dans Eudes.")
                     .font(.caption2).foregroundStyle(Palette.muted).padding(.horizontal, 20)
             }
@@ -439,6 +483,7 @@ struct ChatView: View {
             }
             #endif
             if importingImages { ProgressView("Préparation des images…") }
+            if importingDocuments { ProgressView("Lecture du document…") }
             if composerFocused && clipboardPreview.hasImage && !covered && scenePhase == .active {
                 HStack(spacing: 12) {
                     if let attachment = clipboardPreview.image, let image = UIImage(data: attachment.data) {
@@ -523,7 +568,7 @@ struct ChatView: View {
                         if draft.isEmpty {
                             ViewThatFits(in: .horizontal) {
                                 Text(composerPlaceholder).fixedSize(horizontal: true, vertical: false)
-                                Text(store.draftImages.isEmpty ? "Message…" : "Ta question…").lineLimit(1)
+                                Text(store.draftImages.isEmpty && store.draftDocuments.isEmpty ? "Message…" : "Ta question…").lineLimit(1)
                             }
                             .foregroundStyle(Palette.muted)
                             .padding(.top, 11).padding(.leading, 5)
@@ -560,8 +605,22 @@ struct ChatView: View {
                             }
                         }
                         .disabled(store.selectedServer?.isLocalLFM == true && !store.canAttachImages)
+                        Button("Ajouter un fichier", systemImage: "doc") {
+                            if !store.canAttachDocuments {
+                                attachmentExplanation = "Attends la fin de la réponse pour ajouter un document."
+                            } else if importingDocuments {
+                                attachmentExplanation = "Lecture d’un document en cours."
+                            } else if store.draftDocuments.count >= DocumentAttachment.maxCount
+                                        || store.documentExtractBytes >= DocumentAttachment.maxTotalTextBytes {
+                                attachmentExplanation = DocumentAttachmentError.limit.localizedDescription
+                            } else {
+                                composerFocused = false
+                                showFileImporter = true
+                            }
+                        }
+                        .accessibilityIdentifier("composer.addDocument")
                         if store.selectedServer?.isLocalLFM == true && !store.canAttachImages && !store.isGenerating {
-                            Text("Ce modèle accepte uniquement du texte.")
+                            Text("Ce modèle accepte uniquement du texte. Les documents restent disponibles.")
                         }
                         Button("Serveur", systemImage: "server.rack") {
                             composerFocused = false
@@ -573,11 +632,15 @@ struct ChatView: View {
                             .frame(width: 44, height: 44)
                             .contentShape(Circle())
                     }
-                    .accessibilityLabel("Ajouter une photo ou une image, ou ouvrir les réglages du serveur")
+                    .accessibilityLabel("Ajouter une photo, une image ou un fichier, ou ouvrir les réglages du serveur")
                     .accessibilityIdentifier("composer.actions")
                     .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhotos,
                                   maxSelectionCount: max(1, ImageAttachment.maxCount - store.draftImages.count),
                                   matching: .images, preferredItemEncoding: .current)
+                    .fileImporter(isPresented: $showFileImporter,
+                                  allowedContentTypes: DocumentImport.allowedContentTypes,
+                                  allowsMultipleSelection: true,
+                                  onCompletion: importDocuments)
                     .fullScreenCover(isPresented: $showCamera) {
                         CameraPicker { data in
                             showCamera = false
@@ -669,6 +732,10 @@ struct ChatView: View {
         }
         .padding(.top, 10).frame(maxWidth: .infinity)
         .background(Palette.background.opacity(composerGlassAvailable ? 0.9 : 1))
+        .sheet(item: $documentPreview) { document in
+            DocumentTextSheet(document: document,
+                              onRemove: { store.removeDocument(document.id) })
+        }
     }
 
     private var composerGlassAvailable: Bool {
@@ -696,9 +763,10 @@ struct ChatView: View {
 
     private var contextKey: String {
         let messages = (store.current?.modelMessages ?? []).filter { $0.state == .complete }
-        let parts = messages.map { "\($0.role.rawValue):\($0.images?.count ?? 0):\($0.text)" }
+        let parts = messages.map { "\($0.role.rawValue):\($0.images?.count ?? 0):\($0.documents?.count ?? 0):\($0.text)" }
         return ([store.connectionIdentity, store.currentModel, store.selectedServer?.effectiveInstruction ?? "", draft,
-                 String(store.isGenerating), String(store.draftImages.count), String(store.webSearchEnabled), String(store.localContextTokens)] + parts).joined(separator: "\u{0}")
+                 String(store.isGenerating), String(store.draftImages.count), String(store.draftDocuments.count),
+                 String(store.documentExtractBytes), String(store.webSearchEnabled), String(store.localContextTokens)] + parts).joined(separator: "\u{0}")
     }
 
     private func contextSource(_ assessment: ContextAssessment) -> String {
@@ -710,8 +778,10 @@ struct ChatView: View {
     }
 
     private var canSend: Bool {
-        (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !store.draftImages.isEmpty)
-        && store.selectedServer != nil && !importingImages && store.connectionReady && !store.isPreparingSend
+        (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !store.draftImages.isEmpty || !store.draftDocuments.isEmpty)
+        && store.selectedServer != nil && !importingImages && !importingDocuments
+        && store.connectionReady && !store.isPreparingSend
         && (store.draftImages.isEmpty || store.canAttachImages)
     }
 
@@ -750,6 +820,33 @@ struct ChatView: View {
             }
             importingImages = false
             refreshClipboardPresence()
+        }
+    }
+
+    private func importDocuments(_ result: Result<[URL], Error>) {
+        switch result {
+        case .success(let urls):
+            guard !urls.isEmpty, !importingDocuments else { return }
+            let remaining = DocumentAttachment.maxCount - store.draftDocuments.count
+            guard remaining > 0 else {
+                store.notice = DocumentAttachmentError.limit.localizedDescription
+                return
+            }
+            importingDocuments = true
+            Task { @MainActor in
+                for url in urls.prefix(remaining) {
+                    do {
+                        let document = try await DocumentImport.load(url)
+                        store.addDocument(document)
+                    } catch {
+                        store.notice = error.localizedDescription
+                    }
+                }
+                importingDocuments = false
+            }
+        case .failure(let error):
+            if (error as NSError).code == NSUserCancelledError { return }
+            store.notice = error.localizedDescription
         }
     }
 
