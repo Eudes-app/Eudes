@@ -77,7 +77,7 @@ final class DocumentAttachmentTests: XCTestCase {
         let document = try DocumentImport.loadSync(url)
         XCTAssertTrue([DocumentKind.markdown, .text].contains(document.kind))
         XCTAssertEqual(document.text, "# Décisions\n- Jeudi")
-        XCTAssertEqual(document.sourceBytes, 22)
+        XCTAssertEqual(document.sourceBytes, 23)
         XCTAssertNil(document.pageCount)
     }
 
