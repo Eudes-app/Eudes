@@ -232,7 +232,14 @@ struct ChatView: View {
         } else {
             VStack(spacing: 0) {
                 EmptyConversationView(topControlsHeight: topControlsHeight,
-                                      needsServer: store.selectedServer == nil) {
+                                      needsServer: store.selectedServer == nil,
+                                      documents: store.draftDocuments,
+                                      modelLabel: store.currentModelDisplayName,
+                                      serverLabel: emptyStateServerLabel,
+                                      onSuggestion: { suggestion in
+                                          draft = suggestion
+                                          composerFocused = true
+                                      }) {
                     await store.refreshConnectionFromConversation()
                 }
                 .frame(maxHeight: .infinity)
@@ -270,6 +277,13 @@ struct ChatView: View {
                 case nil: break
                 }
             }
+    }
+
+    /// Nom court du serveur affiché sous le modèle sur l’accueil d’une conversation vide.
+    private var emptyStateServerLabel: String {
+        guard let server = store.selectedServer, !server.isApple else { return "" }
+        if server.isLocalLFM { return "Serveur local" }
+        return server.name
     }
 
     /// Le composeur annonce ce qu'il attend : une question sur les pièces jointes, sinon un message.
@@ -973,7 +987,22 @@ private struct ConversationContextIndicator: View {
 private struct EmptyConversationView: View {
     let topControlsHeight: CGFloat
     let needsServer: Bool
+    let documents: [DocumentAttachment]
+    let modelLabel: String
+    let serverLabel: String
+    let onSuggestion: (String) -> Void
     let refreshConnection: @MainActor () async -> Void
+
+    /// Libellé affiché et texte inséré : la puce reste courte, le message est une phrase complète.
+    private static let documentSuggestions: [(label: String, prompt: String)] = [
+        ("Résume le document en trois points", "Résume le document en trois points."),
+        ("Cite les pages qui parlent des priorités", "Cite les pages qui parlent des priorités."),
+        ("Explique les chiffres principaux", "Explique les chiffres principaux."),
+    ]
+
+    private var subtitle: String {
+        [modelLabel, serverLabel].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -985,11 +1014,15 @@ private struct EmptyConversationView: View {
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Eudes, conversation vide")
                     .accessibilityIdentifier("conversation.emptyLogo")
-                    if needsServer {
-                        Text("Ajoute un serveur pour commencer une conversation.")
-                            .font(.callout)
-                            .foregroundStyle(Palette.muted)
-                            .multilineTextAlignment(.center)
+                    if documents.isEmpty {
+                        if needsServer {
+                            Text("Ajoute un serveur pour commencer une conversation.")
+                                .font(.callout)
+                                .foregroundStyle(Palette.muted)
+                                .multilineTextAlignment(.center)
+                        }
+                    } else {
+                        documentReady
                     }
                 }
                 .frame(maxWidth: 620)
@@ -1003,6 +1036,50 @@ private struct EmptyConversationView: View {
             .refreshable { await refreshConnection() }
             .accessibilityAction(named: "Vérifier la connexion") { Task { await refreshConnection() } }
             .scrollDismissesKeyboard(.interactively)
+        }
+    }
+
+    private var documentReady: some View {
+        VStack(spacing: 12) {
+            VStack(spacing: 5) {
+                Text("Document prêt")
+                    .font(.title3.bold())
+                    .accessibilityAddTraits(.isHeader)
+                if !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Palette.muted)
+                }
+                Text("Le texte a été extrait sur cet iPhone. Touche la puce pour le vérifier, ou écris ta question.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Palette.muted)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 262)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("conversation.documentReady")
+            VStack(spacing: 8) {
+                ForEach(Array(Self.documentSuggestions.enumerated()), id: \.offset) { index, suggestion in
+                    Button { onSuggestion(suggestion.prompt) } label: {
+                        Text(suggestion.label)
+                            .font(.system(size: 13))
+                            .foregroundStyle(Palette.ink)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .frame(minHeight: 44, alignment: .leading)
+                            .background(Palette.surface,
+                                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(Palette.border, lineWidth: 0.5))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("conversation.suggestion.\(index)")
+                    .accessibilityHint("Remplit le message avec cette question")
+                }
+            }
+            .frame(maxWidth: 280)
         }
     }
 }
