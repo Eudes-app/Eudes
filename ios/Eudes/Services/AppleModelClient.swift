@@ -74,7 +74,7 @@ struct AppleModelClient: EudesAPIClient {
             entries.append(.instructions(.init(segments: [.text(.init(content: instructions))], toolDefinitions: [])))
         }
         for message in messages where message.state == .complete {
-            let text: [Transcript.Segment] = [.text(.init(content: message.text))]
+            let text: [Transcript.Segment] = [.text(.init(content: message.modelText))]
             switch message.role {
             case .user: entries.append(.prompt(.init(segments: text)))
             case .assistant: entries.append(.response(.init(assetIDs: [], segments: text)))
@@ -96,7 +96,7 @@ struct AppleModelClient: EudesAPIClient {
         do {
             let options = GenerationOptions(temperature: min(1, max(0, temperature)), maximumResponseTokens: profile.effectiveOutput(maxTokens, model: model))
             var received = false
-            for try await snapshot in session.streamResponse(to: last.text, options: options) {
+            for try await snapshot in session.streamResponse(to: last.modelText, options: options) {
                 try Task.checkCancellation()
                 received = received || !snapshot.content.isEmpty
                 // Foundation Models emits cumulative snapshots, unlike network token deltas.

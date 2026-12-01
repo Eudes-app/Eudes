@@ -43,7 +43,7 @@ struct LocalModelPrompt: Sendable {
             }
             for message in validMessages {
                 chat.append(.init(role: message.role == .user ? "user" : "assistant",
-                                  content: try checked(message.text)))
+                                  content: try checked(message.modelText)))
             }
             guard let rendered = LocalChatTemplate.apply(template: template, messages: chat, addAssistant: true) else {
                 // Ne jamais retomber silencieusement sur ChatML : le modèle répondrait mal.
@@ -63,7 +63,7 @@ struct LocalModelPrompt: Sendable {
                 prompt += "<__media__>\n"
                 images.append(image.data)
             }
-            prompt += (try checked(message.text)) + "<|im_end|>\n"
+            prompt += (try checked(message.modelText)) + "<|im_end|>\n"
         }
         prompt += "<|im_start|>assistant\n"
         return Self(text: prompt, images: images)

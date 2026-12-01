@@ -29,7 +29,7 @@ flowchart LR
 
 ## État applicatif
 
-`AppStore` (`ios/Eudes/App/AppStore.swift`, `@MainActor ObservableObject`) porte tout : profils de serveurs, conversations, brouillons et images jointes, état de génération, vérification de connexion, réglages de contexte. Les vues lisent ses propriétés publiées ; les services ne connaissent pas SwiftUI. Les dépendances coûteuses sont injectées à l'initialisation (client HTTP, recherche Web, moteur local, horloge), ce qui rend la suite XCTest déterministe.
+`AppStore` (`ios/Eudes/App/AppStore.swift`, `@MainActor ObservableObject`) porte tout : profils de serveurs, conversations, brouillons, images et documents joints, état de génération, vérification de connexion, réglages de contexte. Les vues lisent ses propriétés publiées ; les services ne connaissent pas SwiftUI. Les dépendances coûteuses sont injectées à l'initialisation (client HTTP, recherche Web, moteur local, horloge), ce qui rend la suite XCTest déterministe.
 
 ## Concurrence
 
@@ -42,7 +42,7 @@ flowchart LR
 
 | Donnée | Emplacement | Protection |
 |---|---|---|
-| Conversations, profils, réglages | `Application Support/EudesPrivate/workspace.json` | protection de fichiers complète, dossier et fichier exclus des sauvegardes |
+| Conversations, profils, réglages, texte extrait des documents | `Application Support/EudesPrivate/workspace.json` | protection de fichiers complète, dossier et fichier exclus des sauvegardes |
 | Clés d'API | trousseau | `synchronizable=false`, `WhenUnlockedThisDeviceOnly` |
 | Modèles GGUF | dossier applicatif, hors sauvegarde | vérification SHA-256 à l'installation, cache d'empreintes en mémoire |
 
@@ -59,6 +59,12 @@ flowchart LR
 - **Local** : llama.cpp compilé via `EudesLlama`. `LocalChatTemplate` applique le gabarit du modèle, `LocalReasoningBoundary` sépare le raisonnement du texte affiché. GPU (`n_gpu_layers = 99`) au premier plan, CPU lorsque l'app n'est pas active, CPU sur simulateur.
 - **Catalogue** : `LocalModelCatalog` décrit fichiers, tailles, empreintes SHA-256 et licences ; `LocalModelFileStore` télécharge et vérifie ; `LocalModelDownloads` suit la progression et l'annulation.
 
+## Documents
+
+`DocumentImport` (`ios/Eudes/Services/DocumentImport.swift`) lit un PDF avec PDFKit, ou un Markdown, TXT, CSV, JSON ou fichier de code, puis ne conserve que le texte extrait. Les limites sont appliquées à la lecture : 20 Mo pour un PDF, 2 Mo pour un texte, 200 pages, 32 Ko de texte par document et 64 Ko au total. Un PDF verrouillé ou sans couche texte est refusé ; aucune OCR n'est faite.
+
+`ChatMessage.modelText` insère chaque document comme un bloc délimité après le texte de l'utilisateur. Les trois moteurs utilisent ce même texte : Chat Completions, Responses, Apple et les GGUF. Aucune capacité vision ou PDF natif n'est requise. Le fichier d'origine n'est jamais stocké ; la feuille « Texte extrait » montre le texte conservé.
+
 ## Voix
 
 Transcription Apple locale, génération par le moteur sélectionné, lecture par les voix système ou PocketTTS en Core ML. `BackgroundVoiceSession` maintient la session hors premier plan avec `VoiceActivityController` et une Live Activity du widget ; `SiriAssistant` et `VoiceActions` exposent les App Intents « Poser une question à Eudes » et « Ouvrir l'assistant vocal Eudes ». Détails : [SIRI.md](SIRI.md), [VOICE_ACTIONS.md](VOICE_ACTIONS.md), [POCKETTTS_COREML.md](POCKETTTS_COREML.md).
@@ -69,7 +75,7 @@ Transcription Apple locale, génération par le moteur sélectionné, lecture pa
 
 ## Tests
 
-`ios/EudesTests` couvre l'endpoint et les URL, le SSE, le stockage privé, le trousseau, la voix et l'audio d'arrière-plan, PocketTTS, Siri et les parcours Apple. Les services sont remplacés par des fixtures via les protocoles, jamais par des appels réseau réels. Les scripts Python de `tools/` ont leurs propres tests dans `tests/`, exécutés par `automation-checks.yml`.
+`ios/EudesTests` couvre l'endpoint et les URL, le SSE, le stockage privé, le trousseau, l'extraction des documents, la voix et l'audio d'arrière-plan, PocketTTS, Siri et les parcours Apple. Les services sont remplacés par des fixtures via les protocoles, jamais par des appels réseau réels. Les scripts Python de `tools/` ont leurs propres tests dans `tests/`, exécutés par `automation-checks.yml`.
 
 ## Scripts de livraison
 

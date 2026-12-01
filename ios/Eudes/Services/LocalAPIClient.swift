@@ -249,7 +249,7 @@ struct LocalAPIClient: EudesAPIClient {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.timeoutInterval = 5
-        var body: [String: Any] = ["model": model, "messages": messages.filter { $0.state == .complete }.map { ["role": $0.role.rawValue, "content": $0.text] }]
+        var body: [String: Any] = ["model": model, "messages": messages.filter { $0.state == .complete }.map { ["role": $0.role.rawValue, "content": $0.modelText] }]
         if !profile.effectiveInstruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { body["system"] = profile.effectiveInstruction }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let delegate = NoRedirectDelegate()
@@ -308,13 +308,17 @@ struct LocalAPIClient: EudesAPIClient {
         guard images.reduce(0, { $0 + $1.data.count }) <= 8 * 1024 * 1024 else { throw ImageAttachmentError.limit }
         for message in complete {
             let attachments = message.images ?? []
+            let documents = message.documents ?? []
             guard attachments.count <= ImageAttachment.maxCount else { throw ImageAttachmentError.limit }
+            try DocumentAttachment.validate(documents)
+            guard documents.isEmpty || message.role == .user else { throw DocumentAttachmentError.invalid }
+            let text = message.modelText
             if attachments.isEmpty {
-                wireMessages.append(["role": message.role.rawValue, "content": message.text])
+                wireMessages.append(["role": message.role.rawValue, "content": text])
             } else {
                 guard message.role == .user else { throw ImageAttachmentError.invalid }
                 var content: [[String: Any]] = []
-                if !message.text.isEmpty { content.append(["type": "text", "text": message.text]) }
+                if !text.isEmpty { content.append(["type": "text", "text": text]) }
                 for image in attachments {
                     guard image.data.count <= 2 * 1024 * 1024,
                           image.data.starts(with: [0xff, 0xd8, 0xff]) else { throw ImageAttachmentError.invalid }
