@@ -40,7 +40,7 @@ promet un écran qui n'existe pas coûte plus cher qu'elle ne rapporte.
   (avec son compte) et une ligne Apple Intelligence hors liste triée par poids. La
   section « Modèles téléchargés » et la ligne « Tous les modèles » disparaissent ; le
   troisième téléphone montre le catalogue ouvert sur « Installés » (suite de la PR #50).
-- `joindre-documents.html` — joindre un PDF, un Markdown, un CSV ou un fichier texte :
-  choix dans Fichiers, puces retirables, lecture locale, feuille « texte extrait » et
-  états d'erreur (PDF scanné, limite de trois documents, format refusé). Scénarios
-  réels et bascule clair / sombre (issue #78).
+- `joindre-documents.html` / `.png` — joindre un PDF, un Markdown, un CSV ou un fichier
+  texte : choix dans Fichiers, puces retirables, lecture locale, feuille « texte
+  extrait » et états d'erreur (PDF scanné, limite de trois documents, format refusé).
+  Scénarios réels et bascule clair / sombre (issue #78).

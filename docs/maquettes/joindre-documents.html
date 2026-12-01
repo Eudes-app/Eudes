@@ -6,6 +6,7 @@
 <title>Eudes — Joindre des documents (maquette interactive)</title>
 <style>
   /* La page suit le thème de l'hôte ; le téléphone garde les jetons Eudes. */
+  *{box-sizing:border-box;}
   html, body { background: transparent; }
   body{
     margin:0; color:var(--foreground,#171717);
@@ -16,14 +17,14 @@
   .mock{max-width:100%; margin:0 auto;}
 
   /* ===== Barre d'outils de la maquette ===== */
-  .toolbar{display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px; margin:2px 0 8px;}
+  .toolbar{display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; width:100%; margin:2px 0 8px;}
   .seg{display:inline-flex; background:var(--card,#fff); border:1px solid var(--border,#ddd); border-radius:11px; padding:3px;}
   .seg button{
     font:inherit; font-size:12.5px; font-weight:600; border:0; background:none;
     color:var(--muted-foreground,#666); padding:6px 12px; border-radius:8px; cursor:pointer;
   }
   .seg button.on{background:var(--foreground,#171717); color:var(--background,#fff);}
-  .scenarios{display:flex; flex-wrap:wrap; gap:6px; justify-content:center;}
+  .scenarios{display:flex; flex-wrap:wrap; gap:6px; justify-content:center; width:100%; padding:0 8px;}
   .chip-s{
     font:inherit; font-size:12px; font-weight:600; color:var(--foreground,#171717);
     background:var(--card,#fff); border:1px solid var(--border,#ddd); border-radius:999px;
