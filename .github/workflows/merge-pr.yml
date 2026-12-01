@@ -48,13 +48,20 @@ jobs:
           [ "$draft" = "false" ] || { echo "::error::PR #$PR_NUMBER en brouillon"; exit 1; }
           [ "$base_ref" = "main" ] || { echo "::error::base '$base_ref' interdite (main uniquement)"; exit 1; }
           [ "$head_repo" = "$REPO" ] || { echo "::error::PR issue d'un fork interdite"; exit 1; }
+          # mergeable est calculé de façon asynchrone par GitHub (null juste après
+          # un push) : attendre jusqu'à ~2 min (voir issue #76).
           mergeable="null"
-          for i in 1 2 3 4 5; do
+          mstate="unknown"
+          for i in $(seq 1 20); do
             mergeable=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .mergeable)
+            mstate=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .mergeable_state)
             [ "$mergeable" != "null" ] && break
             sleep 6
           done
-          [ "$mergeable" = "true" ] || { echo "::error::PR #$PR_NUMBER non mergeable (conflit ou exigences de protection non satisfaites)"; exit 1; }
+          if [ "$mergeable" = "null" ] && { [ "$mstate" = "clean" ] || [ "$mstate" = "unstable" ]; }; then
+            mergeable="true"
+          fi
+          [ "$mergeable" = "true" ] || { echo "::error::PR #$PR_NUMBER non mergeable (state=$mstate, conflit ou exigences de protection non satisfaites)"; exit 1; }
           required=("Workflow automation checks" "Personal data check" "iOS tests")
           for ctx in "${required[@]}"; do
             enc=$(jq -rn --arg c "$ctx" '$c|@uri')
