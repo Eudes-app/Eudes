@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		D0C000000000000000000011 /* Eudes/Services/DocumentImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C000000000000000000012 /* Eudes/Services/DocumentImport.swift */; };
+		D0C000000000000000000021 /* Eudes/UI/DocumentViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C000000000000000000022 /* Eudes/UI/DocumentViews.swift */; };
+		D0C000000000000000000031 /* EudesTests/DocumentAttachmentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C000000000000000000032 /* EudesTests/DocumentAttachmentTests.swift */; };
 		BF3400000000000000000031 /* LocalModelClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF3400000000000000000032 /* LocalModelClient.swift */; };
 		BF3400000000000000000021 /* LocalLlamaEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF3400000000000000000022 /* LocalLlamaEngine.swift */; };
 		BF3400000000000000000011 /* EudesLlama in Frameworks */ = {isa = PBXBuildFile; productRef = BF3400000000000000000012 /* EudesLlama */; };
@@ -112,6 +115,9 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		D0C000000000000000000012 /* Eudes/Services/DocumentImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/DocumentImport.swift; sourceTree = SOURCE_ROOT; };
+		D0C000000000000000000022 /* Eudes/UI/DocumentViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/UI/DocumentViews.swift; sourceTree = SOURCE_ROOT; };
+		D0C000000000000000000032 /* EudesTests/DocumentAttachmentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EudesTests/DocumentAttachmentTests.swift; sourceTree = SOURCE_ROOT; };
 		DE7200000000000000000001 /* Version.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Version.xcconfig; sourceTree = SOURCE_ROOT; };
 		BF3400000000000000000032 /* LocalModelClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/LocalModelClient.swift; sourceTree = SOURCE_ROOT; };
 		BF3400000000000000000022 /* LocalLlamaEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/LocalLlamaEngine.swift; sourceTree = SOURCE_ROOT; };
@@ -280,6 +286,7 @@
 				F0DBAE3A30991E8C00C48281 /* WebResearchModelClient.swift */,
 				F0DBAE3C30991E8F00C48281 /* WebPageReader.swift */,
 				F0DBAE443099B5D200C48281 /* AppleSpeechTranscription.swift */,
+				D0C000000000000000000012 /* Eudes/Services/DocumentImport.swift */,
 			);
 			name = Services;
 			sourceTree = "<group>";
@@ -297,6 +304,7 @@
 				A4D1840B2D848BD4684FE994 /* Eudes/UI/SettingsView.swift */,
 				BEEF00000000000000000004 /* Eudes/UI/VoiceAssistantView.swift */,
 				FACE05000000000000000021 /* Eudes/UI/VoiceActionView.swift */,
+				D0C000000000000000000022 /* Eudes/UI/DocumentViews.swift */,
 			);
 			name = UI;
 			sourceTree = "<group>";
@@ -344,6 +352,7 @@
 				F0DBAE4030991E9200C48281 /* WebPageReaderTests.swift */,
 				F0DBAE4230991EF100C48281 /* HybridWebResearchTests.swift */,
 				A88000000000000000000003 /* AppleWebResearchTests.swift */,
+				D0C000000000000000000032 /* EudesTests/DocumentAttachmentTests.swift */,
 			);
 			name = EudesTests;
 			sourceTree = "<group>";
@@ -540,6 +549,8 @@
 				DA690000000000000000000A /* Eudes/Services/BackgroundVoiceSession.swift in Sources */,
 				F0DBAE3B30991E8C00C48281 /* WebResearchModelClient.swift in Sources */,
 				DA690000000000000000000C /* Eudes/Services/BackgroundVoiceAudio.swift in Sources */,
+				D0C000000000000000000011 /* Eudes/Services/DocumentImport.swift in Sources */,
+				D0C000000000000000000021 /* Eudes/UI/DocumentViews.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -575,6 +586,7 @@
 				DA6900000000000000000010 /* EudesTests/BackgroundVoiceAudioTests.swift in Sources */,
 				F0DBAE4330991EF100C48281 /* HybridWebResearchTests.swift in Sources */,
 				A88000000000000000000004 /* AppleWebResearchTests.swift in Sources */,
+				D0C000000000000000000031 /* EudesTests/DocumentAttachmentTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

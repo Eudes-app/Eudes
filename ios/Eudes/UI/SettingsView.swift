@@ -2537,8 +2537,8 @@ struct ModelCapabilitiesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             capability("Images", status: profile.capabilities(for: model).images)
-            capability("Documents PDF", status: profile.capabilities(for: model).pdf)
-            Text("Selon les informations explicites du modèle. Eudes ne joint pas de PDF ; la prise en charge des images ne permet pas de la déduire.")
+            capability("PDF natif", status: profile.capabilities(for: model).pdf)
+            Text("Selon les informations explicites du modèle. Eudes lit le texte des PDF sur l’appareil et ne demande pas le transport natif de fichiers ; la prise en charge des images ne permet pas de déduire cette capacité.")
                 .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
 
         }
