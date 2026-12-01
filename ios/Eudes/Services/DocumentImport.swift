@@ -86,7 +86,13 @@ enum DocumentImport {
     private static func decode(_ data: Data) throws -> String {
         guard !data.isEmpty else { throw DocumentAttachmentError.unreadable }
         if let value = String(data: data, encoding: .utf8) { return value }
-        if let value = String(data: data, encoding: .utf16) { return value }
+        // A truncated UTF-16 read can yield an empty string instead of nil, which would be
+        // reported as "corrupted" rather than "unsupported encoding".
+        if data.count.isMultiple(of: 2),
+           let value = String(data: data, encoding: .utf16),
+           !value.isEmpty {
+            return value
+        }
         throw DocumentAttachmentError.encoding
     }
 
