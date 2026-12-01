@@ -9,9 +9,13 @@ enum DocumentImport {
     static let maxTextBytes = 2 * 1024 * 1024
     static let maxPages = 200
 
+    /// `UTType.markdown` requires iOS 27; resolve the public identifier on the deployment target.
+    private static let markdownType = UTType(filenameExtension: "md")
+        ?? UTType(importedAs: "net.daringfireball.markdown")
+
     /// The Files picker shows these types; validation below still checks the real type.
     static let allowedContentTypes: [UTType] = [
-        .pdf, .markdown, .plainText, .commaSeparatedText, .json, .sourceCode
+        .pdf, markdownType, .plainText, .commaSeparatedText, .json, .sourceCode
     ]
 
     static func load(_ url: URL) async throws -> DocumentAttachment {
@@ -115,7 +119,7 @@ enum DocumentImport {
     private static func documentKind(for type: UTType?) -> DocumentKind? {
         guard let type else { return nil }
         if type.conforms(to: .pdf) { return .pdf }
-        if type.conforms(to: .markdown) { return .markdown }
+        if type.conforms(to: markdownType) { return .markdown }
         if type.conforms(to: .commaSeparatedText) { return .csv }
         if type.conforms(to: .json) { return .json }
         if type.conforms(to: .sourceCode) { return .source }
