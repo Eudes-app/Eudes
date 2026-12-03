@@ -1,0 +1,788 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Eudes — Contexte plein, avant / après (maquette interactive)</title>
+<style>
+  /* La page suit le thème de l'hôte ; le téléphone garde les jetons Eudes. */
+  *{box-sizing:border-box;}
+  html, body { background: transparent; }
+  body{
+    margin:0; color:var(--foreground,#171717);
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  [hidden]{display:none !important}
+  .mock{max-width:100%; margin:0 auto;}
+
+  /* ===== En-tête de la maquette ===== */
+  .page-head{max-width:640px; margin:0 auto 14px; text-align:center; padding:0 12px;}
+  .page-head .eyebrow{font-size:9.5px; font-weight:700; letter-spacing:.1em; color:var(--muted-foreground,#6B6B6B); margin:0 0 5px;}
+  .page-head h1{font-size:23px; line-height:1.2; letter-spacing:-.02em; margin:0 0 7px;}
+  .page-head p{font-size:12.5px; line-height:1.5; color:var(--muted-foreground,#6B6B6B); margin:0;}
+
+  /* ===== Barre d'outils de la maquette ===== */
+  .toolbar{display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; width:100%; margin:0 0 6px;}
+  .seg{display:inline-flex; background:var(--card,#fff); border:1px solid var(--border,#ddd); border-radius:11px; padding:3px;}
+  .seg button{
+    font:inherit; font-size:12.5px; font-weight:600; border:0; background:none;
+    color:var(--muted-foreground,#666); padding:6px 12px; border-radius:8px; cursor:pointer;
+  }
+  .seg button.on{background:var(--foreground,#171717); color:var(--background,#fff);}
+  .scenarios{display:flex; flex-wrap:wrap; gap:6px; justify-content:center; width:100%; padding:0 8px;}
+  .chip-s{
+    font:inherit; font-size:12px; font-weight:600; color:var(--foreground,#171717);
+    background:var(--card,#fff); border:1px solid var(--border,#ddd); border-radius:999px;
+    padding:6px 11px; cursor:pointer;
+  }
+  .chip-s.on{background:var(--foreground,#171717); color:var(--background,#fff); border-color:transparent;}
+  .chip-s.before{color:var(--destructive,#B42318);}
+  .chip-s.before.on{color:var(--background,#fff); background:var(--destructive,#B42318);}
+  .hint{font-size:12px; color:var(--muted-foreground,#6B6B6B); text-align:center; margin:0 0 12px; min-height:34px; line-height:1.45; max-width:620px;}
+
+  /* ===== Téléphone ===== */
+  .stage{display:flex; justify-content:center;}
+  .phone{
+    width:340px; max-width:100%; background:#0B0B0C; border-radius:56px; padding:11px;
+    box-shadow:0 24px 50px -12px rgba(0,0,0,.45), 0 0 0 1px rgba(128,128,128,.22);
+  }
+  .screen{
+    background:linear-gradient(180deg,var(--e-bg-top) 0%,var(--e-bg-mid) 55%,var(--e-bg) 100%);
+    border-radius:46px; overflow:hidden; position:relative; height:716px;
+    display:flex; flex-direction:column; color:var(--e-ink);
+  }
+  .island{position:absolute; top:11px; left:50%; transform:translateX(-50%); width:118px; height:34px;
+          background:#000; border-radius:20px; z-index:6; pointer-events:none;}
+  .sb{display:flex; justify-content:space-between; align-items:center; padding:14px 26px 4px; flex:none;}
+  .sb .time{font-size:15px; font-weight:600;}
+  .sb .right{display:flex; gap:5px; align-items:center; font-size:11px; font-weight:600; opacity:.9;}
+
+  /* ===== Jetons Eudes (DesignSystem.swift) ===== */
+  .eudes[data-theme="light"]{
+    --e-bg:#FFFFFF; --e-bg-top:#FFFFFF; --e-bg-mid:#FFFFFF;
+    --e-surface:#F7F7F7; --e-bubble:#F0F0F0; --e-card:#FFFFFF;
+    --e-ink:#171717; --e-muted:#777777; --e-border:#E8E8E8;
+    --e-warning:#B42318; --e-warning-surface:#FBEDEC;
+    --e-accent:#171717; --e-on:#FFFFFF;
+    --e-scrim:rgba(0,0,0,.32);
+  }
+  .eudes[data-theme="dark"]{
+    --e-bg:#171717; --e-bg-top:#303030; --e-bg-mid:#242424;
+    --e-surface:#242424; --e-bubble:#343434; --e-card:#1D1D1D;
+    --e-ink:#FFFFFF; --e-muted:#A3A3A3; --e-border:#383838;
+    --e-warning:#FF6961; --e-warning-surface:#2E1D1C;
+    --e-accent:#FFFFFF; --e-on:#000000;
+    --e-scrim:rgba(0,0,0,.55);
+  }
+
+  /* ===== Icônes ===== */
+  svg.ico{width:18px; height:18px; stroke:currentColor; fill:none; stroke-width:1.8;
+          stroke-linecap:round; stroke-linejoin:round; flex:none;}
+  svg.ico-11{width:11px; height:11px;}
+  svg.ico-13{width:13px; height:13px;}
+  svg.ico-14{width:14px; height:14px;}
+  svg.ico-16{width:16px; height:16px;}
+  svg.ico-20{width:20px; height:20px;}
+  svg.ico-22{width:22px; height:22px;}
+
+  /* ===== Barre de navigation ===== */
+  .navbar{display:flex; align-items:center; justify-content:space-between; gap:8px;
+          padding:2px 12px 6px; flex:none; min-height:40px;}
+  .nav-ico{width:34px; height:34px; display:flex; align-items:center; justify-content:center;
+           color:var(--e-ink); font-size:18px; flex:none;}
+  .nav-ico.circle{width:34px; height:34px; border-radius:50%; border:1px solid var(--e-border);
+                  background:var(--e-surface);}
+  .model-pill{display:inline-flex; align-items:center; gap:5px; background:var(--e-surface);
+              border:1px solid var(--e-border); border-radius:999px; padding:5px 10px;
+              font-size:12.5px; font-weight:600; max-width:200px; overflow:hidden;
+              text-overflow:ellipsis; white-space:nowrap;}
+  .model-pill svg{color:var(--e-muted);}
+  .nav-title{font-size:16px; font-weight:600; letter-spacing:-.01em;}
+
+  /* ===== Conversation ===== */
+  .scroll{flex:1; overflow-y:auto; overscroll-behavior:contain; padding:8px 16px 10px; scrollbar-width:none;
+          display:flex; flex-direction:column;}
+  .scroll::-webkit-scrollbar{width:0;}
+  .scroll-inner{min-height:100%; display:flex; flex-direction:column; justify-content:flex-end;}
+  .msg{margin:0 0 15px;}
+  .msg.user{display:flex; justify-content:flex-end;}
+  .msg.user .bubble{max-width:86%; background:var(--e-bubble); border-radius:14px; padding:9px 13px;}
+  .utext{font-size:13.5px; line-height:1.4;}
+  .msg.assistant .bubble{
+    background:var(--e-card); border:1px solid var(--e-border);
+    border-radius:14px; padding:11px 24px 11px 12px;
+  }
+  .ahead{display:flex; align-items:center; gap:7px; color:var(--e-muted);
+         font-size:9px; font-weight:700; letter-spacing:1.5px; margin-bottom:7px;}
+  .brand-sm{width:22px; height:22px; border-radius:6px; background:var(--e-ink); color:var(--e-bg);
+            display:flex; align-items:center; justify-content:center;}
+  .brand-sm svg{width:12px; height:12px;}
+  .atext{font-size:12.5px; line-height:1.5; color:var(--e-ink);}
+  .atext + .atext{margin-top:7px;}
+  .atext b{font-weight:700;}
+  .code{
+    margin:7px 0; padding:8px 9px; border-radius:9px; background:var(--e-surface);
+    font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10px; line-height:1.5;
+    white-space:pre-wrap; color:var(--e-ink);
+  }
+  .bullets{margin:5px 0 0; padding-left:15px;}
+  .bullets li{margin-bottom:3px;}
+  .cutline{color:var(--e-muted);}
+
+  .state{display:flex; align-items:center; gap:6px; font-size:10.5px; color:var(--e-muted);
+         margin-top:9px;}
+  .state svg{flex:none;}
+  .disclosure{font-size:10.5px; color:var(--e-ink); margin-top:7px; padding-top:7px;
+              border-top:.5px solid var(--e-border);}
+  .disclosure summary{cursor:pointer; list-style:none;}
+  .disclosure summary::-webkit-details-marker{display:none;}
+  .disclosure summary::after{content:'⌄'; float:right; color:var(--e-muted);}
+  .disclosure[open] summary::after{content:'⌃';}
+  .disclosure p{margin:6px 0 0; color:var(--e-muted); line-height:1.5;}
+
+  /* ===== Conversation vide ===== */
+  .empty{flex:1; display:flex; align-items:center; justify-content:center; padding-bottom:70px;}
+  .brand-lg{width:96px; height:96px; border-radius:24px; background:var(--e-ink); color:var(--e-bg);
+            display:flex; align-items:center; justify-content:center;}
+  .brand-lg svg{width:52px; height:52px;}
+
+  /* ===== Bandeau 80 % ===== */
+  .warn-banner{
+    margin:6px 14px 8px; padding:10px 12px; border-radius:12px; flex:none;
+    background:var(--e-warning-surface); border:1px solid var(--e-warning);
+  }
+  .warn-head{display:flex; align-items:center; gap:6px; font-size:12px; font-weight:700; color:var(--e-warning);}
+  .warn-banner p{margin:4px 0 8px; font-size:10.5px; line-height:1.4; color:var(--e-ink);}
+  .warn-actions{display:flex; flex-wrap:wrap; gap:7px; align-items:center;}
+  .btn-mini{
+    border:0; border-radius:8px; padding:6px 10px; font:inherit; font-size:10.5px; font-weight:600;
+    background:var(--e-accent); color:var(--e-on); cursor:pointer; white-space:nowrap;
+  }
+  .btn-mini.quiet{background:none; color:var(--e-muted); font-weight:500; padding:6px 4px;}
+  .btn-mini.link{flex-basis:100%; margin-left:0; background:none; color:var(--e-ink);
+                 padding:4px 0 0; text-align:left; text-decoration:underline;}
+  .btn-mini:active{opacity:.75;}
+
+  /* ===== Composeur ===== */
+  .composer-area{padding:4px 14px 12px; flex:none;}
+  .composer{
+    background:var(--e-card); border:1px solid var(--e-border); border-radius:22px;
+    box-shadow:0 1px 2px rgba(0,0,0,.04); padding:2px 6px 6px;
+  }
+  .draft{
+    width:100%; border:0; background:transparent; resize:none; font:inherit;
+    font-size:14.5px; line-height:1.4; color:var(--e-ink); padding:10px 8px 2px;
+    min-height:44px; max-height:80px; outline:none; display:block;
+  }
+  .draft::placeholder{color:var(--e-muted); opacity:1;}
+  .actions{display:flex; align-items:center; gap:2px;}
+  .icon-btn{
+    width:42px; height:42px; flex:none; border:0; border-radius:50%; background:none;
+    color:var(--e-ink); display:flex; align-items:center; justify-content:center; cursor:default; padding:0;
+  }
+  .icon-btn.ghost{color:var(--e-muted);}
+  .icon-btn.sparkle{background:var(--e-ink); opacity:.04; border:1px solid var(--e-border);}
+  .send{
+    width:42px; height:42px; flex:none; border:0; border-radius:50%;
+    background:var(--e-surface); color:var(--e-muted);
+    display:flex; align-items:center; justify-content:center; padding:0; cursor:default;
+  }
+  .send.on{background:var(--e-accent); color:var(--e-on);}
+
+  /* ===== Composeur « contexte plein » ===== */
+  .full-panel{
+    margin:0 14px 12px; padding:12px; border-radius:16px; flex:none;
+    background:var(--e-card); border:1px solid var(--e-warning);
+  }
+  .full-head{display:flex; align-items:center; gap:6px; font-size:12.5px; font-weight:700; color:var(--e-warning);}
+  .full-panel p{margin:5px 0 9px; font-size:10.5px; line-height:1.45; color:var(--e-ink);}
+  .full-panel .privacy{margin-top:7px;}
+  .btn-full{
+    width:100%; border:0; border-radius:10px; padding:10px; font:inherit;
+    font-size:12.5px; font-weight:700; background:var(--e-accent); color:var(--e-on); cursor:pointer;
+  }
+  .btn-quiet{
+    width:100%; border:0; background:none; color:var(--e-muted);
+    font:inherit; font-size:11.5px; padding:8px 4px 2px; cursor:pointer;
+  }
+  .privacy{display:flex; gap:6px; align-items:flex-start; font-size:9.5px; line-height:1.4; color:var(--e-muted);}
+  .privacy svg{flex:none; margin-top:0;}
+
+  /* ===== Carte de fin de réponse ===== */
+  .endcard{
+    margin-top:9px; padding:9px 10px; border-radius:10px;
+    background:var(--e-warning-surface); border:1px solid var(--e-warning);
+  }
+  .endcard .end-head{display:flex; align-items:center; gap:6px; color:var(--e-warning);
+                     font-size:11px; font-weight:700;}
+  .endcard p{margin:4px 0 0; font-size:10.5px; line-height:1.45; color:var(--e-ink);}
+  .endcard .why{
+    margin-top:5px; border:0; background:none; padding:0; font:inherit; font-size:10px;
+    color:var(--e-muted); text-decoration:underline; cursor:pointer;
+  }
+
+  /* ===== Pied de conversation ===== */
+  .footer{padding:0 56px 4px 18px; flex:none;}
+  .regen{display:inline-flex; align-items:center; gap:6px; border:0; background:none;
+         color:var(--e-muted); font:inherit; font-size:10.5px; padding:0 0 7px; cursor:pointer;}
+  .counter-line{display:flex; align-items:center; gap:5px; font-size:10px; color:var(--e-muted);}
+  .counter-line.warn{color:var(--e-warning); font-weight:600;}
+  .counter-line .pct{margin-left:auto;}
+  .gauge{height:4px; border-radius:99px; background:var(--e-border); overflow:hidden; margin:6px 0 2px;}
+  .gauge span{display:block; height:100%; background:var(--e-ink); border-radius:99px;}
+  .gauge.warn span{background:var(--e-warning);}
+
+  /* ===== Bandeau après compactage ===== */
+  .compact-banner{
+    margin:0 16px 8px; padding:8px 10px; border-radius:10px; flex:none;
+    background:var(--e-surface); border:1px solid var(--e-border);
+    display:flex; align-items:center; gap:8px;
+  }
+  .compact-banner .grow{flex:1; min-width:0;}
+  .compact-banner b{display:block; font-size:10.5px;}
+  .compact-banner span{display:block; font-size:9.5px; color:var(--e-muted); margin-top:2px;}
+  .compact-banner button{
+    border:0; background:none; color:var(--e-ink); font:inherit; font-size:10px;
+    font-weight:600; text-decoration:underline; padding:4px; cursor:pointer; flex:none;
+  }
+  .summary-row{
+    display:flex; align-items:center; gap:8px; padding:7px 10px; margin-bottom:13px;
+    border:1px dashed var(--e-border); border-radius:10px; background:var(--e-surface);
+  }
+  .summary-row .grow{flex:1; min-width:0;}
+  .summary-row b{display:block; font-size:10.5px;}
+  .summary-row span{display:block; font-size:9.5px; color:var(--e-muted); margin-top:2px;}
+  .summary-row svg{color:var(--e-muted);}
+
+  /* ===== Contrôles flottants ===== */
+  .floating{position:absolute; right:13px; bottom:148px; display:flex; flex-direction:column; gap:8px; z-index:8;}
+  .floating span{
+    width:36px; height:36px; border-radius:50%; background:var(--e-card);
+    border:1px solid var(--e-border); box-shadow:0 3px 10px rgba(0,0,0,.12);
+    display:flex; align-items:center; justify-content:center; color:var(--e-ink);
+  }
+
+  /* ===== Alertes ===== */
+  .scrim{position:absolute; inset:0; background:var(--e-scrim); z-index:40; display:flex; align-items:center; justify-content:center; padding:24px;}
+  .alert{
+    width:100%; max-width:272px; background:var(--e-bg); border-radius:16px;
+    padding:15px 14px 12px; text-align:left; color:var(--e-ink);
+    box-shadow:0 20px 40px rgba(0,0,0,.25); animation:pop .16s ease-out;
+  }
+  @keyframes pop{from{transform:scale(.97)}to{transform:none}}
+  .alert h4{margin:0 0 7px; font-size:19px; letter-spacing:-.02em;}
+  .alert p{margin:0 0 12px; font-size:12.5px; line-height:1.45; color:var(--e-muted);}
+  .alert .alert-actions{display:flex; flex-direction:column; gap:6px;}
+  .alert button{
+    width:100%; border:0; border-radius:10px; padding:10px; background:var(--e-surface);
+    color:var(--e-ink); font:inherit; font-size:13px; font-weight:600; cursor:pointer;
+  }
+  .alert button.primary{background:var(--e-accent); color:var(--e-on);}
+  .alert button.quiet{background:none; color:var(--e-muted); font-weight:500;}
+  .alert .foot{margin:8px 2px 0; font-size:9.5px; line-height:1.4; color:var(--e-muted);}
+
+  /* ===== Réglages ===== */
+  .settings{padding:8px 16px 10px; flex:1; overflow:hidden;}
+  .group-label{font-size:9px; font-weight:700; letter-spacing:.08em; color:var(--e-muted);
+               margin:0 4px 5px;}
+  .group{background:var(--e-card); border:1px solid var(--e-border); border-radius:12px;
+         overflow:hidden; margin-bottom:14px;}
+  .set-row{display:flex; align-items:flex-start; gap:10px; padding:10px 11px;}
+  .set-row + .set-row{border-top:.5px solid var(--e-border);}
+  .set-row .grow{flex:1; min-width:0;}
+  .set-row b{display:block; font-size:12px; font-weight:600;}
+  .set-row small{display:block; font-size:9.5px; color:var(--e-muted); line-height:1.4; margin-top:3px;}
+  .set-row .value{font-size:11px; color:var(--e-muted); flex:none; padding-top:1px;}
+  .switch{
+    width:38px; height:23px; border-radius:99px; background:var(--e-border);
+    position:relative; flex:none; cursor:pointer; transition:background .15s;
+  }
+  .switch::after{
+    content:''; position:absolute; top:2px; left:2px; width:19px; height:19px;
+    border-radius:50%; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.25);
+    transition:transform .15s;
+  }
+  .switch.on{background:var(--e-ink);}
+  .switch.on::after{transform:translateX(15px);}
+  .settings .note{font-size:9.5px; line-height:1.45; color:var(--e-muted); margin:0 4px;}
+
+  /* ===== Notes ===== */
+  .notes{max-width:660px; margin:24px auto 0; font-size:13px; line-height:1.55;}
+  .notes h2{font-size:16px; margin:0 0 8px; letter-spacing:-.01em;}
+  .notes ul{margin:0 0 16px; padding-left:18px; color:var(--muted-foreground,#6B6B6B);}
+  .notes li{margin-bottom:6px;}
+  .notes b{color:var(--foreground,#171717); font-weight:600;}
+  .compare{width:100%; border-collapse:collapse; font-size:11.5px; margin:2px 0 16px;}
+  .compare th, .compare td{border-top:1px solid var(--border,#E8E8E8); padding:7px 8px; text-align:left; vertical-align:top;}
+  .compare thead th{color:var(--muted-foreground,#6B6B6B); font-size:9.5px; letter-spacing:.06em;
+                    text-transform:uppercase; border-top:0; padding-bottom:4px;}
+  .compare td:first-child{width:24%; font-weight:600;}
+  .compare td:nth-child(2){color:var(--muted-foreground,#6B6B6B);}
+  @media (prefers-reduced-motion: reduce){
+    *{animation:none !important; transition:none !important;}
+  }
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.3" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 10-2.5 6.5M20 5v6h-6"/></symbol>
+  <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+  <symbol id="i-compose" viewBox="0 0 24 24"><path d="M4 20h4l11-11a2.8 2.8 0 00-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.5 3.5 5.4 3.5 8.5s-1.1 6-3.5 8.5c-2.4-2.5-3.5-5.4-3.5-8.5s1.1-6 3.5-8.5z"/></symbol>
+  <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3.5l1.6 4.4 4.4 1.6-4.4 1.6L12 15.5l-1.6-4.4L6 9.5l4.4-1.6z"/><path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M10 9v6M14 9v6"/></symbol>
+  <symbol id="i-warning" viewBox="0 0 24 24"><path d="M12 4.5l8 14H4z"/><path d="M12 9.5v4M12 16.5h.01"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 017 0v2.5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+  <symbol id="i-ribbon" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-3.6L7 20z"/></symbol>
+</svg>
+
+<div class="mock" id="mock">
+  <header class="page-head">
+    <p class="eyebrow">MAQUETTE · CONVERSATION LOCALE</p>
+    <h1>Contexte plein : ne plus couper en silence</h1>
+    <p>Aujourd’hui, la réponse s’arrête sans explication, puis une popup l’annonce au message suivant. Voici un parcours qui prévient à 80 %, propose le compactage sans l’imposer et nomme la limite à 100 %.</p>
+  </header>
+  <div class="toolbar">
+    <div class="scenarios" role="group" aria-label="Scénario de la maquette" id="scenarios">
+      <button type="button" class="chip-s before on" data-scenario="cut">Avant · coupure</button>
+      <button type="button" class="chip-s before" data-scenario="alert">Avant · 2e message</button>
+      <button type="button" class="chip-s" data-scenario="warn80">Après · 80 %</button>
+      <button type="button" class="chip-s" data-scenario="offer">Après · popup</button>
+      <button type="button" class="chip-s" data-scenario="full">Après · limite</button>
+      <button type="button" class="chip-s" data-scenario="auto">Après · auto</button>
+      <button type="button" class="chip-s" data-scenario="settings">Après · réglage</button>
+    </div>
+    <div class="seg" role="group" aria-label="Thème de l’app">
+      <button type="button" data-theme-choice="light" class="on">Clair</button>
+      <button type="button" data-theme-choice="dark">Sombre</button>
+    </div>
+  </div>
+  <p class="hint" id="hint"></p>
+
+  <div class="stage">
+    <div class="eudes" data-theme="light" id="app">
+      <div class="phone">
+        <div class="screen" id="screen"></div>
+      </div>
+    </div>
+  </div>
+
+  <section class="notes">
+    <h2>Ce que change la maquette</h2>
+    <table class="compare">
+      <thead>
+        <tr><th>Moment</th><th>Aujourd’hui</th><th>Proposé</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>80 %</td><td>Rien. La jauge reste noire.</td><td>Jauge rouge, pourcentage et bandeau nommant le risque.</td></tr>
+        <tr><td>100 %</td><td>La réponse s’arrête au milieu d’une phrase.</td><td>Carte « Contexte plein » dans la réponse, avec la raison et les chiffres.</td></tr>
+        <tr><td>Message suivant</td><td>Une popup apprend le problème, avec « Fermer » pour seule issue.</td><td>Plus de popup surprise : les actions sont déjà dans le composeur, le brouillon est conservé.</td></tr>
+        <tr><td>Compactage</td><td>Absent ou implicite.</td><td>Désactivé par défaut, proposé une fois à 80 %, réversible dans Réglages › Conversations.</td></tr>
+      </tbody>
+    </table>
+    <h2>Règles de comportement</h2>
+    <ul>
+      <li><b>Jamais silencieux.</b> Une compaction, une coupure ou un envoi refusé laisse toujours une trace visible dans la conversation et dans le composeur.</li>
+      <li><b>80 % = prévenir.</b> Le seuil est fixe dans cette version, calculé sur la limite de contexte connue (la même que le compteur « Prochain envoi »).</li>
+      <li><b>100 % = nommer et proposer.</b> Le brouillon reste dans le composeur ; « Compacter et continuer » résume puis renvoie, « Nouvelle conversation » ouvre une fenêtre vide sans supprimer l’ancienne.</li>
+      <li><b>La popup n’est pas un péage.</b> Elle n’apparaît qu’une fois, à la première alerte de 80 %, et seulement si l’utilisateur n’a pas déjà choisi. Refuser ne rebloque pas le message suivant.</li>
+      <li><b>Rien n’est supprimé.</b> Le résumé est un texte ajouté au contexte envoyé ; l’historique affiché reste complet et consultable.</li>
+    </ul>
+    <h2>Hors périmètre</h2>
+    <ul>
+      <li>Le seuil réglable (70–90 %), la compaction par un autre modèle, le résumé automatique des conversations inactives.</li>
+      <li>Le compactage réel n’est pas implémenté : cette page ne simule que les états d’interface.</li>
+    </ul>
+  </section>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const app = $('app');
+  const screen = $('screen');
+  const hint = $('hint');
+  const BUDGET = 4096;
+
+  const state = {
+    theme: 'light',
+    scenario: 'cut',
+    auto: false,
+    manual: false,
+    dismissed: false,
+  };
+
+  const HINTS = {
+    cut: 'Aujourd’hui — la réponse s’arrête au milieu d’une phrase. Aucun message, aucune action : il faut deviner que le contexte est en cause.',
+    alert: 'Aujourd’hui — c’est le message suivant qui découvre le problème. La popup ne propose que « Fermer » : aucune action pour continuer dans cette conversation.',
+    warn80: 'Proposé — à 80 %, le compteur passe en rouge et un bandeau nomme le risque avant la coupure. Rien n’est compacté sans accord.',
+    offer: 'Proposé — le compactage automatique est proposé une fois, à la première alerte. Désactivé par défaut, refusable, réversible.',
+    full: 'Proposé — à 100 %, la coupure est nommée, le brouillon « Comment faire » reste dans le composeur et deux actions remplacent la popup.',
+    auto: 'Proposé — si l’option est activée, la compaction est annoncée avec ses chiffres. Le résumé remplace les anciens échanges dans le contexte, pas dans l’historique.',
+    settings: 'Proposé — le réglage vit dans Réglages › Conversations. Par défaut : compactage automatique désactivé, alerte à 80 %, demande à 100 %.',
+    new: 'Nouvelle conversation — l’ancienne reste dans l’historique. Rien n’a été supprimé.',
+  };
+
+  const chunk = {
+    intro: 'Vous avez Qwen3.5 2B. Vous pouvez lancer ce modèle directement avec ce prompt.',
+    list: [
+      'Installer Ollama (si vous n’en avez pas)',
+      'Lancer le modèle',
+    ],
+    code: '# Linux / Mac\nbrew install ollama\n\n# Windows : ollama.com/download',
+  };
+
+  /* ====================== Briques d’interface ====================== */
+  const ico = (name, size = '') =>
+    `<svg class="ico ${size ? 'ico-' + size : ''}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+
+  const brand = `<span class="brand-sm">${ico('ribbon', 14)}</span>`;
+
+  function statusbar() {
+    return `<div class="island"></div>
+      <div class="sb"><span class="time">9:41</span>
+        <span class="right"><span>5G</span><span>100 %</span></span>
+      </div>`;
+  }
+
+  function navbar() {
+    return `<div class="navbar">
+      <span class="nav-ico circle">${ico('menu', 20)}</span>
+      <span class="model-pill">Qwen3.5 2B ${ico('chevron-down', 11)}</span>
+      <span class="nav-ico circle">${ico('dots', 20)}</span>
+    </div>`;
+  }
+
+  function settingsNav() {
+    return `<div class="navbar" style="padding-left:22px;">
+      <span class="nav-ico" style="width:auto; gap:1px; font-size:11px;">${ico('chevron-left', 16)} Réglages</span>
+      <span class="nav-title">Conversations</span>
+      <span class="nav-ico"></span>
+    </div>`;
+  }
+
+  function assistant(inner) {
+    return `<div class="msg assistant"><div class="bubble">
+      <div class="ahead">${brand}<span>EUDES</span></div>
+      ${inner}
+    </div></div>`;
+  }
+
+  function user(text) {
+    return `<div class="msg user"><div class="bubble"><div class="utext">${text}</div></div></div>`;
+  }
+
+  function gauge(pct, warn) {
+    return `<div class="gauge ${warn ? 'warn' : ''}"><span style="width:${Math.min(100, pct)}%"></span></div>`;
+  }
+
+  function counter(count, pct, warn) {
+    return `<div class="counter-line ${warn ? 'warn' : ''}">
+      <span>Prochain envoi : ${count.toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ')} tokens</span>
+      ${ico('info', 11)}
+      ${warn ? `<span class="pct">${pct} %</span>` : ''}
+    </div>${gauge(pct, warn)}`;
+  }
+
+  function regen() {
+    return `<button class="regen" type="button">${ico('refresh', 13)} Régénérer la réponse</button>`;
+  }
+
+  function footer(count, pct, warn, showRegen = true) {
+    return `<div class="footer">${showRegen ? regen() : ''}${counter(count, pct, warn)}</div>`;
+  }
+
+  function floating(bottom = 148) {
+    return `<div class="floating" style="bottom:${bottom}px" aria-hidden="true">
+      <span>${ico('arrow-up', 16)}</span>
+      <span>${ico('arrow-down', 16)}</span>
+      <span>${ico('compose', 16)}</span>
+    </div>`;
+  }
+
+  function composer({ draft = '', placeholder = 'Écris ton message…', canSend = false } = {}) {
+    return `<div class="composer-area"><div class="composer">
+      <textarea class="draft" rows="1" placeholder="${placeholder}" aria-label="Message">${draft}</textarea>
+      <div class="actions">
+        <button class="icon-btn" type="button" aria-label="Ajouter une pièce jointe">${ico('plus', 22)}</button>
+        <button class="icon-btn ghost" type="button" aria-label="Recherche Web">${ico('globe', 20)}</button>
+        <span style="flex:1"></span>
+        <button class="icon-btn sparkle" type="button" aria-label="Améliorer le message">${ico('sparkles', 18)}</button>
+        <button class="send ${canSend ? 'on' : ''}" type="button" aria-label="Envoyer" ${canSend ? '' : 'disabled'}>${ico('arrow-up', 20)}</button>
+      </div>
+    </div></div>`;
+  }
+
+  function warnBanner() {
+    if (state.dismissed) return '';
+    if (state.auto) {
+      return `<div class="warn-banner">
+        <div class="warn-head">${ico('check', 14)} Compactage automatique activé</div>
+        <p>Eudes résumera les anciens échanges avant d’atteindre la limite. Tu peux revenir en arrière dans Réglages › Conversations.</p>
+        <div class="warn-actions"><button class="btn-mini" type="button" data-jump="settings">Voir le réglage</button></div>
+      </div>`;
+    }
+    return `<div class="warn-banner">
+      <div class="warn-head">${ico('warning', 14)} Contexte à 80 %</div>
+      <p>3 277 / 4 096 tokens. La prochaine réponse peut s’arrêter en cours de route.</p>
+      <div class="warn-actions">
+        <button class="btn-mini" type="button" data-action="compact">Compacter</button>
+        <button class="btn-mini quiet" type="button" data-action="dismiss">Plus tard</button>
+        <button class="btn-mini link" type="button" data-jump="offer">Activer le compactage automatique</button>
+      </div>
+    </div>`;
+  }
+
+  function alertCut() {
+    return `<div class="scrim"><div class="alert" role="alertdialog" aria-modal="true" aria-labelledby="a1">
+      <h4 id="a1">Eudes</h4>
+      <p>Le contexte du modèle local est trop long. Ouvre une nouvelle conversation ou raccourcis le message.</p>
+      <div class="alert-actions"><button class="quiet" type="button" data-close-alert>Fermer</button></div>
+    </div></div>`;
+  }
+
+  function offerPopup() {
+    return `<div class="scrim"><div class="alert" role="alertdialog" aria-modal="true" aria-labelledby="a2">
+      <h4 id="a2">Activer le compactage automatique ?</h4>
+      <p>À 80 % du contexte, Eudes résumera les anciens échanges avec le même modèle avant d’envoyer. La conversation complète restera visible.</p>
+      <div class="alert-actions">
+        <button class="primary" type="button" data-action="enable-auto">Activer</button>
+        <button type="button" data-action="decline-auto">Pas maintenant</button>
+      </div>
+      <div class="foot">Réversible dans Réglages › Conversations. Rien n’est supprimé de l’historique.</div>
+    </div></div>`;
+  }
+
+  function fullPanel() {
+    return `<div class="full-panel">
+      <div class="full-head">${ico('warning', 14)} Contexte plein</div>
+      <p>4 104 / 4 096 tokens. Ton message « Comment faire » est conservé.</p>
+      <button class="btn-full" type="button" data-action="compact">Compacter et continuer</button>
+      <button class="btn-quiet" type="button" data-jump="new">Nouvelle conversation</button>
+      <div class="privacy">${ico('lock', 11)}<span>Le résumé est fait avec Qwen3.5 2B. La conversation complète reste visible.</span></div>
+    </div>`;
+  }
+
+  /* ====================== Écrans ====================== */
+  function cutTranscript() {
+    return `
+      ${assistant(`
+        <div class="atext">${chunk.intro}</div>
+        <div class="atext"><b>1. ${chunk.list[0]} :</b></div>
+        <div class="code">${chunk.code}</div>
+        <div class="atext"><b>2. ${chunk.list[1]} (</b><span class="cutline">…</span></div>
+      `)}
+      ${user('Comment faire')}
+      ${assistant(`
+        <div class="state">${ico('pause', 13)} Réponse incomplète — réessaie ci-dessous</div>
+        <details class="disclosure"><summary>Détails de l’erreur</summary>
+          <p>La génération s’est arrêtée. Aucun résumé n’a été fait et rien n’a été envoyé automatiquement.</p>
+        </details>
+      `)}`;
+  }
+
+  function warnTranscript() {
+    return `
+      ${assistant(`
+        <div class="atext">Pour lancer Qwen3.5 2B en local :</div>
+        <ol class="bullets atext">
+          <li>Installe Ollama et vérifie qu’il répond.</li>
+          <li>Télécharge le modèle, puis lance-le.</li>
+          <li>Colle l’adresse locale dans Eudes et choisis Qwen3.5 2B.</li>
+        </ol>
+      `)}
+      ${user('Comment faire')}
+      ${assistant(`
+        <div class="atext">Voici les étapes, dans l’ordre. La première commande installe Ollama ; la deuxième récupère le modèle.</div>
+      `)}`;
+  }
+
+  function autoTranscript() {
+    return `
+      <div class="summary-row">
+        ${ico('list', 16)}
+        <div class="grow"><b>2 échanges résumés</b><span>La conversation complète reste visible</span></div>
+        ${ico('chevron-right', 14)}
+      </div>
+      ${user('Comment faire')}
+      ${assistant(`
+        <div class="atext">Voici les étapes, dans l’ordre :</div>
+        <ol class="bullets atext">
+          <li>Installe Ollama, puis vérifie qu’il répond bien.</li>
+          <li>Télécharge le modèle avec la commande indiquée.</li>
+          <li>Colle l’adresse locale dans Eudes et choisis Qwen3.5 2B.</li>
+        </ol>
+        <div class="atext">Si l’adresse ne répond pas, vérifie que le serveur écoute sur le réseau local.</div>
+      `)}`;
+  }
+
+  function settingsBody() {
+    return `<div class="settings">
+      <div class="group-label">CONTEXTE</div>
+      <div class="group">
+        <div class="set-row">
+          <div class="grow"><b>Compactage automatique</b>
+            <small>Désactivé par défaut. Eudes ne résume jamais la conversation sans ton accord.</small>
+          </div>
+          <button class="switch ${state.auto ? 'on' : ''}" type="button" role="switch" aria-checked="${state.auto}" data-action="toggle-auto" aria-label="Compactage automatique"></button>
+        </div>
+        <div class="set-row">
+          <div class="grow"><b>Alerte de contexte</b><small>Prévient avant la coupure.</small></div>
+          <span class="value">80 %</span>
+        </div>
+        <div class="set-row">
+          <div class="grow"><b>Quand la limite est atteinte</b><small>Le brouillon est conservé et Eudes demande avant de compacter.</small></div>
+          <span class="value">Demander</span>
+        </div>
+      </div>
+      <p class="note">Le compactage ajoute un résumé au contexte envoyé au modèle. La conversation affichée reste complète et rien n’est supprimé.</p>
+    </div>`;
+  }
+
+  /* ====================== Rendu ====================== */
+  function render() {
+    app.dataset.theme = state.theme;
+    document.querySelectorAll('[data-theme-choice]').forEach((button) => {
+      const on = button.dataset.themeChoice === state.theme;
+      button.classList.toggle('on', on);
+      button.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    document.querySelectorAll('[data-scenario]').forEach((button) => {
+      button.classList.toggle('on', button.dataset.scenario === state.scenario);
+    });
+    hint.textContent = HINTS[state.scenario];
+
+    if (state.scenario === 'settings') {
+      screen.innerHTML = `${statusbar()}${settingsNav()}${settingsBody()}`;
+      return;
+    }
+
+    if (state.scenario === 'new') {
+      screen.innerHTML = `${statusbar()}${navbar()}
+        <div class="empty"><div class="brand-lg">${ico('ribbon', 52)}</div></div>
+        ${composer()}`;
+      return;
+    }
+
+    let transcript = '';
+    let compose = '';
+    let overlay = '';
+
+    switch (state.scenario) {
+      case 'cut':
+        transcript = cutTranscript();
+        compose = composer();
+        break;
+      case 'alert':
+        transcript = cutTranscript();
+        compose = composer({ draft: 'Comment faire', canSend: true });
+        overlay = alertCut();
+        break;
+      case 'warn80':
+        transcript = warnTranscript();
+        compose = composer();
+        break;
+      case 'offer':
+        transcript = warnTranscript();
+        compose = composer();
+        overlay = offerPopup();
+        break;
+      case 'full':
+        transcript = `
+          ${assistant(`
+            <div class="atext">Pour lancer le modèle en local, commence par installer Ollama :</div>
+            <div class="code">brew install ollama\nollama pull qwen3.5:2b</div>
+            <div class="atext">Ensuite, lance le modèle et laisse le serveur tourner.</div>
+            <div class="endcard">
+              <div class="end-head">${ico('warning', 13)} Contexte plein</div>
+              <p>La réponse s’est arrêtée à 4 104 / 4 096 tokens. Eudes n’a ni résumé ni supprimé la conversation.</p>
+            </div>
+          `)}
+          ${user('Comment faire')}`;
+        compose = fullPanel();
+        break;
+      case 'auto':
+        transcript = autoTranscript();
+        compose = composer();
+        break;
+    }
+
+    const banner = (state.scenario === 'warn80' || state.scenario === 'offer') ? warnBanner() : '';
+    let foot = '';
+    if (state.scenario === 'cut' || state.scenario === 'alert') foot = footer(4104, 100, false);
+    else if (state.scenario === 'warn80' || state.scenario === 'offer') foot = footer(3277, 80, true);
+    else if (state.scenario === 'auto') foot = footer(1402, 34, false);
+    const compact = state.scenario === 'auto'
+      ? `<div class="compact-banner">
+          ${ico('check', 14)}
+          <div class="grow"><b>${state.manual ? 'Compactage manuel' : 'Compactage automatique'}</b>
+          <span>4 104 → 1 402 tokens · rien n’a été supprimé</span></div>
+          <button type="button" data-jump="settings">Voir</button>
+        </div>`
+      : '';
+
+    const floatingBottom = banner ? 292 : 180;
+    screen.innerHTML = `${statusbar()}${navbar()}
+      ${compact}
+      <div class="scroll"><div class="scroll-inner">${transcript}</div></div>
+      ${foot}
+      ${banner}
+      ${compose}
+      ${overlay}
+      ${state.scenario === 'full' ? '' : floating(floatingBottom)}`;
+
+    // Une conversation réelle est ancrée en bas : la maquette montre la fin de
+    // l'échange, comme la capture iPhone d'origine.
+    const scroller = screen.querySelector('.scroll');
+    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+  }
+
+  /* ====================== Événements ====================== */
+  function setScenario(name, manual = false) {
+    state.scenario = name;
+    state.manual = manual;
+    if (name === 'auto' && !manual) state.auto = true;
+    if (name !== 'offer') state.dismissed = false;
+    render();
+  }
+
+  document.querySelectorAll('[data-theme-choice]').forEach((button) => {
+    button.addEventListener('click', () => {
+      state.theme = button.dataset.themeChoice;
+      render();
+    });
+  });
+
+  document.querySelectorAll('[data-scenario]').forEach((button) => {
+    button.addEventListener('click', () => setScenario(button.dataset.scenario));
+  });
+
+  screen.addEventListener('click', (event) => {
+    const target = event.target.closest('[data-action], [data-jump], [data-close-alert]');
+    if (!target) return;
+    const action = target.dataset.action;
+    if (target.dataset.jump) { setScenario(target.dataset.jump); return; }
+    if (target.hasAttribute('data-close-alert')) { setScenario('cut'); return; }
+    if (action === 'dismiss') { state.dismissed = true; render(); return; }
+    if (action === 'compact') { setScenario('auto', true); return; }
+    if (action === 'enable-auto') { state.auto = true; setScenario('warn80'); return; }
+    if (action === 'decline-auto') { setScenario('warn80'); return; }
+    if (action === 'toggle-auto') { state.auto = !state.auto; render(); return; }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

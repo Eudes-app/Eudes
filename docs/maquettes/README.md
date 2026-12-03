@@ -44,3 +44,8 @@ promet un écran qui n'existe pas coûte plus cher qu'elle ne rapporte.
   texte : choix dans Fichiers, puces retirables, lecture locale, feuille « texte
   extrait » et états d'erreur (PDF scanné, limite de trois documents, format refusé).
   Scénarios réels et bascule clair / sombre (issue #78).
+- `contexte-plein-compactage.html` — avant / après de la limite de contexte : la coupure
+  silencieuse et la popup « Fermer » d'aujourd'hui ; alerte à 80 %, proposition unique
+  d'activer le compactage automatique (désactivé par défaut), puis carte « Contexte plein »
+  avec brouillon conservé et historique intact. « Réglages › Conversations » montre le
+  défaut, et la maquette est interactive (clair / sombre).
