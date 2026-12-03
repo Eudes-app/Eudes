@@ -1,12 +1,10 @@
 # Intégration de l'issue #45 — rangement automatique des conversations
 
-Ce guide accompagne la branche `vibe/rangement-automatique-45`. Les fichiers de la
-fonctionnalité sont fournis mais **pas encore enregistrés dans le projet Xcode** :
-cette étape se fait dans Xcode (les nouveaux fichiers doivent être ajoutés à la cible `Eudes`).
+État : **intégré dans le code** sur la branche `feat/rangement-automatique-45`.
 
-## 1. Enregistrer les fichiers dans `ios/Eudes.xcodeproj 
+## Fichiers enregistrés dans `ios/Eudes.xcodeproj`
 
-Ajouter à la cible `Eudes` (Sources) :
+Les six fichiers sont enregistrés dans la cible `Eudes` (phase Sources) :
 
 - `ios/Eudes/Features/AutoSort/AutoSortModels.swift`
 - `ios/Eudes/Features/AutoSort/AutoSortClassifier.swift`
@@ -15,51 +13,33 @@ Ajouter à la cible `Eudes` (Sources) :
 - `ios/Eudes/UI/AutoSortSettingsSection.swift`
 - `ios/Eudes/UI/AutoSortEntryButton.swift`
 
-## 2. Point d'entrée (fig. 1, variante PR #68 : bouton rond seul, sans carte)
+## Points d'entrée câblés
 
-Dans `ios/Eudes/UI/HistoryView.swift`, `HistoryMenuHeader` : ajouter le bouton dans le
-`HStack` à côté de « Nouvelle conversation » :
+- **Fig. 1 (variante PR #68 : bouton rond seul, sans carte)** — `HistoryView` :
+  `AutoSortEntryButton` dans `HistoryMenuHeader`, à côté de « Nouvelle conversation » ;
+  ouvre `AutoSortPlanView` en sheet et déclenche `buildPlan()` ; `AutoSortUndoBanner`
+  affiché quand l'état est `.applied`.
+- **Fig. 4** — `ConversationSettingsView` (Réglages ▸ Conversations, après « Historique ») :
+  `AutoSortSettingsSection`.
+- **Accès au modèle actif** — `AppStore.makeAutoSortClassifier()` (seul endroit avec
+  client + clé) ; `AppStore.restoreAutoSortState(...)` pour l'annulation complète.
 
-```swift
-AutoSortEntryButton(showRedDot: coordinator.showRedDot) { showingPlan = true }
-```
+## Points tranchés (issue #45)
 
-avec `@State private var coordinator = AutoSortCoordinator(store:$` au niveau de `HistoryView`,
-plus `.sheet(isPresented: $showingPlan) { AutoSortPlanView(coordinator: coordinator) }` et le
-bandeau `AutoSortUndoBanner` quand `state` est `.applied`.
-
-## 3. Réglages (fig. 4)
-
-Dans `ios/Eudes/UI/SettingsView.swift`, destination Conversations, après l'historique :
-
-```swift
-AutoSortSettingsSection(coordinator: coordinator)
-```
-
-## 4. Accès au modèle actif (dans `AppStore`, seul endroit avec client + clé)
-
-```swift
-func makeAutoSortClassifier() -> AutoSortClassifier? {
-    guard let profile = selectedServer, !currentModel.isEmpty else { return nil }
-    let key = (try? credential(for: profile)) ?? ""
-    return AutoSortClassifier(client: engine(for: profile), profile: profile, key: key, model: currentModel)
-}
-```
-
-Puis : `AutoSortCoordinator(store: self, makeClassifier: makeAutoSortClassifier)`.
-
-## 5. Évolution prévue : `parentID` sur `ConversationFolder`
-
-Issue #45, point 1 : ajouter `var parentID: UUID? = nil` dans `ConversationFolder`
-(`ios/Eudes/Core/Models.swift`), profondeur max 2 niveaux, contrôle de cycle à la
-sauvegarde, sans migration des fichiers existants. En attendant, les reparentages
-proposés sont conservés dans le sidecar `autoSort.folderParents.v1` (UserDefaults).
+1. Dossiers imbriqués : sidecar `autoSort.folderParents.v1` (UserDefaults) en attendant
+   `parentID` sur `ConversationFolder` ; profondeur max 2, contrôle de cycle à
+   l'application (`AutoSortCoordinator.wouldCreateCycle`).
+2. Jamais de déplacement silencieux : le plan est toujours proposé en v1.
+3. Classification : une requête par analyse au modèle actif, titres + `contextSummary`
+   (à défaut les trois premiers messages).
+4. Renommages toujours proposés et signalés (« Renommé depuis le nom actuel »).
+5. Confidentialité affichée sur l'écran de plan et dans les réglages.
 
 ## Contraintes rappelées
 
-- Validation sur iPhone requise avant fusion (label `à tester sur iPhone`) : installation
-  manuelle via `tools/build-device.sh` puis `tools/install-iphone.pyg`.
-- Aucun déplacement silencieux : le plan (fig. 2) est toujoours proposé, l'annulation
+- Validation sur iPhone requise avant fusion (label « à tester sur iPhone ») : installation
+  manuelle via `tools/build-device.sh` puis `tools/install-iphone.py`.
+- Aucun déplacement silencieux : le plan (fig. 2) est toujours proposé, l'annulation
   complète est possible via le bandeau (fig. 3).
-- Confidentialité : seuls les titres et `contextSummary` (`àdéfaut les 3 premiers messages)
+- Confidentialité : seuls les titres et `contextSummary` (à défaut les 3 premiers messages)
   sont envoyés au modèle d'analyse.
