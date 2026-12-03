@@ -42,6 +42,7 @@ Le même contrôle tourne en intégration continue sur le texte des issues et de
 - Pour tout changement d'interface, joins un visuel avant/après à l'issue liée.
 - Les tests automatiques partent à l'ouverture de la PR (et à chaque push) ; les brouillons ne déclenchent rien. Le check `iOS tests` est requis pour fusionner sur `main`.
 - Les pull requests venues d'un fork exigent une approbation manuelle avant le moindre job.
+- Le d\u00e9roulement attendu d'une revue (r\u00f4les, checklists, s\u00e9v\u00e9rit\u00e9s, blocage de fusion) est d\u00e9crit dans [docs/CODE_REVIEW.md](docs/CODE_REVIEW.md).
 
 ## Compiler et tester
 
