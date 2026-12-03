@@ -26,7 +26,7 @@ struct NativeAppleWebResearchSession: AppleWebResearchSession {
             transcript: Transcript(entries: Array(seed.transcript) + Array(history)))
         await onToolsOffered()
         do {
-            _ = try await session.respond(to: last.text,
+            _ = try await session.respond(to: last.modelText,
                 options: GenerationOptions(temperature: min(1, max(0, temperature)), maximumResponseTokens: maxTokens))
             try Task.checkCancellation()
         } catch {

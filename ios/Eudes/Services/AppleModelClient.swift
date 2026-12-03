@@ -74,7 +74,7 @@ struct AppleModelClient: EudesAPIClient {
             entries.append(.instructions(.init(segments: [.text(.init(content: instructions))], toolDefinitions: [])))
         }
         for message in messages where message.state == .complete {
-            let text: [Transcript.Segment] = [.text(.init(content: message.text))]
+            let text: [Transcript.Segment] = [.text(.init(content: message.modelText))]
             switch message.role {
             case .user: entries.append(.prompt(.init(segments: text)))
             case .assistant: entries.append(.response(.init(assetIDs: [], segments: text)))
@@ -83,9 +83,38 @@ struct AppleModelClient: EudesAPIClient {
         return Transcript(entries: entries)
     }
 
+    /// Compte exact d'un transcript sur iOS 26.4+ via `tokenCount(for:)` ; nil avant,
+    /// où l'estimation par octets reste la seule valeur affichée. Aucune génération :
+    /// la session ne sert qu'à mesurer le transcript.
+    static func measuredContextTokens(messages: [ChatMessage], instructions: String) async -> Int? {
+        guard #available(iOS 26.4, *), availability() == .available else { return nil }
+        let session = LanguageModelSession(model: SystemLanguageModel.default,
+                                           transcript: transcript(messages: messages, instructions: instructions))
+        return try? await SystemLanguageModel.default.tokenCount(for: session.transcript)
+    }
+
     func stream(profile: ServerProfile, key: String, model: String, messages: [ChatMessage],
                 systemPrompt: String, temperature: Double, maxTokens: Int?,
                 onText: @escaping @MainActor (String) -> Void) async throws {
+        try await streamWithReasoning(profile: profile, key: key, model: model, messages: messages,
+                                      systemPrompt: systemPrompt, temperature: temperature, maxTokens: maxTokens,
+                                      onText: onText, onReasoning: { _ in }, onUsage: { _ in })
+    }
+
+    func streamWithUsage(profile: ServerProfile, key: String, model: String, messages: [ChatMessage],
+                         systemPrompt: String, temperature: Double, maxTokens: Int?,
+                         onText: @escaping @MainActor (String) -> Void,
+                         onUsage: @escaping @MainActor (TokenUsage) -> Void) async throws {
+        try await streamWithReasoning(profile: profile, key: key, model: model, messages: messages,
+                                      systemPrompt: systemPrompt, temperature: temperature, maxTokens: maxTokens,
+                                      onText: onText, onReasoning: { _ in }, onUsage: onUsage)
+    }
+
+    func streamWithReasoning(profile: ServerProfile, key: String, model: String, messages: [ChatMessage],
+                             systemPrompt: String, temperature: Double, maxTokens: Int?,
+                             onText: @escaping @MainActor (String) -> Void,
+                             onReasoning: @escaping @MainActor (String) -> Void,
+                             onUsage: @escaping @MainActor (TokenUsage) -> Void) async throws {
         try Self.validate(model: model, messages: messages)
         _ = try await checkConnection(profile: profile, key: "")
         guard #available(iOS 26.0, *) else { throw AppleModelError.unavailable(.unsupportedOS) }
@@ -96,14 +125,30 @@ struct AppleModelClient: EudesAPIClient {
         do {
             let options = GenerationOptions(temperature: min(1, max(0, temperature)), maximumResponseTokens: profile.effectiveOutput(maxTokens, model: model))
             var received = false
-            for try await snapshot in session.streamResponse(to: last.text, options: options) {
+            var finalText = ""
+            for try await snapshot in session.streamResponse(to: last.modelText, options: options) {
                 try Task.checkCancellation()
                 received = received || !snapshot.content.isEmpty
+                finalText = snapshot.content
                 // Foundation Models emits cumulative snapshots, unlike network token deltas.
                 await onText(snapshot.content)
             }
             try Task.checkCancellation()
             guard received else { throw EudesError.emptyResponse }
+            // iOS 27+ : usage réel de la session (LanguageModelSession.Usage). iOS 26.4–26.x :
+            // pas d'API usage, mais tokenCount(for:) mesure le transcript ; on en déduit
+            // l'entrée envoyée et la sortie générée. Avant 26.4, rien n'est remonté :
+            // l'estimation existante reste affichée et identifiée comme telle.
+            if #available(iOS 27.0, *) {
+                let usage = session.usage
+                await onUsage(TokenUsage(input: usage.input.totalTokenCount, output: usage.output.totalTokenCount))
+            } else if #available(iOS 26.4, *) {
+                let model = SystemLanguageModel.default
+                if let total = try? await model.tokenCount(for: session.transcript),
+                   let output = try? await model.tokenCount(for: finalText) {
+                    await onUsage(TokenUsage(input: max(0, total - output), output: output))
+                }
+            }
         } catch {
             if Task.isCancelled || error is CancellationError { throw CancellationError() }
             throw Self.generationError(error)

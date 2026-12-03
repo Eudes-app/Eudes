@@ -366,8 +366,9 @@ final class AppStore: ObservableObject {
         guard let profile = selectedServer else { return nil }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         var messages = current?.modelMessages ?? []
-        if !trimmed.isEmpty || !draftImages.isEmpty {
-            messages.append(ChatMessage(role: .user, text: trimmed, images: draftImages))
+        if !trimmed.isEmpty || !draftImages.isEmpty || !draftDocuments.isEmpty {
+            messages.append(ChatMessage(role: .user, text: trimmed, images: draftImages,
+                                        documents: draftDocuments.isEmpty ? nil : draftDocuments))
         }
         return ContextAssessment.make(profile: profile, model: currentModel,
             messages: messages,
@@ -384,8 +385,9 @@ final class AppStore: ObservableObject {
         guard messages.allSatisfy({ ($0.images ?? []).isEmpty }) else { return nil }
         if profile.isLocalLFM {
             // Include the next user turn's template even while the draft is empty.
-            if !trimmed.isEmpty || messages.last(where: { $0.state == .complete })?.role != .user {
-                messages.append(ChatMessage(role: .user, text: trimmed))
+            if !trimmed.isEmpty || !draftDocuments.isEmpty || messages.last(where: { $0.state == .complete })?.role != .user {
+                messages.append(ChatMessage(role: .user, text: trimmed,
+                                            documents: draftDocuments.isEmpty ? nil : draftDocuments))
             }
             guard let local = localModelClient as? LocalModelClient else { return nil }
             let hasEvidence = current?.messages.contains { $0.role == .assistant && $0.state == .complete && $0.webContext != nil } ?? false
@@ -393,8 +395,21 @@ final class AppStore: ObservableObject {
             return try? await local.countIfLoaded(model: currentModel, messages: messages, instructions: instruction,
                                                   contextTokens: localContextTokens)
         }
+        if profile.isApple {
+            // iOS 26.4+ : comptage exact via tokenCount(for:). Avant 26.4, nil :
+            // l'estimation par octets reste affichée et identifiée comme une estimation.
+            if !trimmed.isEmpty || messages.last(where: { $0.state == .complete })?.role != .user {
+                messages.append(ChatMessage(role: .user, text: trimmed))
+            }
+            let hasEvidence = current?.messages.contains { $0.role == .assistant && $0.state == .complete && $0.webContext != nil } ?? false
+            let instruction = profile.effectiveInstruction + (webSearchEnabled || hasEvidence ? "\n\n" + HybridWebResearch.evidenceInstructions : "")
+            return await AppleModelClient.measuredContextTokens(messages: messages, instructions: instruction)
+        }
         guard !profile.isOnDevice else { return nil }
-        if !trimmed.isEmpty { messages.append(ChatMessage(role: .user, text: trimmed)) }
+        if !trimmed.isEmpty || !draftDocuments.isEmpty {
+            messages.append(ChatMessage(role: .user, text: trimmed,
+                                        documents: draftDocuments.isEmpty ? nil : draftDocuments))
+        }
         guard !messages.isEmpty else { return nil }
         guard let key = try? credential(for: profile) else { return nil }
         return try? await LocalAPIClient().countInput(profile: profile, key: key, model: currentModel, messages: messages)
@@ -889,10 +904,12 @@ final class AppStore: ObservableObject {
         }
         isPreparingSend = true
         defer { isPreparingSend = false }
-        let identity = connectionIdentity, conversation = data.selectedConversationID, images = draftImages
+        let identity = connectionIdentity, conversation = data.selectedConversationID
+        let images = draftImages, documents = draftDocuments
         let useWeb = webSearchEnabled
         guard await checkConnection(), identity == connectionIdentity,
-              conversation == data.selectedConversationID, images == draftImages else { return false }
+              conversation == data.selectedConversationID,
+              images == draftImages, documents == draftDocuments else { return false }
         return send(text, useWeb: useWeb)
     }
     func retryChecked(confirmedBudget: Bool = false) async {
@@ -1397,6 +1414,29 @@ final class AppStore: ObservableObject {
         _ = persist()
     }
 
+    var draftDocuments: [DocumentAttachment] { data.documentDraft ?? [] }
+    var documentExtractBytes: Int { draftDocuments.reduce(0) { $0 + $1.textBytes } }
+    var canAttachDocuments: Bool { !isGenerating }
+    func addDocument(_ document: DocumentAttachment) {
+        guard draftDocuments.count < DocumentAttachment.maxCount else {
+            notice = DocumentAttachmentError.limit.localizedDescription; return
+        }
+        guard document.textBytes <= DocumentAttachment.maxTextBytes else {
+            notice = DocumentAttachmentError.tooLong.localizedDescription; return
+        }
+        // Re-importing the same file must not duplicate its text in the message.
+        guard !draftDocuments.contains(where: { $0.name == document.name && $0.text == document.text }) else { return }
+        guard documentExtractBytes + document.textBytes <= DocumentAttachment.maxTotalTextBytes else {
+            notice = DocumentAttachmentError.limit.localizedDescription; return
+        }
+        data.documentDraft = draftDocuments + [document]
+        _ = persist()
+    }
+    func removeDocument(_ id: UUID) {
+        data.documentDraft = draftDocuments.filter { $0.id != id }
+        _ = persist()
+    }
+
     func saveNow() { _ = persist() }
     func key(for profile: ServerProfile) throws -> String { try readKey(profile.id) }
     func fetchCatalog(profile: ServerProfile, key: String) async throws -> ModelCatalog {
@@ -1645,18 +1685,22 @@ final class AppStore: ObservableObject {
     @discardableResult private func send(_ text: String, imagesOverride: [ImageAttachment]? = nil,
                                          allowContinuedProcessing: Bool = true, useWeb: Bool = false, isVoiceRequest: Bool = false) -> Bool {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard (!text.isEmpty || !draftImages.isEmpty), !isGenerating, startupError == nil else { return false }
+        let documents = imagesOverride == nil ? draftDocuments : []
+        guard (!text.isEmpty || !draftImages.isEmpty || !documents.isEmpty), !isGenerating, startupError == nil else { return false }
         guard !hasPendingRemoteResponse else {
             notice = "Une réponse est encore en attente de récupération. Attends-la ou arrête-la avant d’envoyer un nouveau message."
             return false
         }
         guard let server = selectedServer else { notice = "Ajoute ou sélectionne un serveur local."; return false }
         guard !currentModel.isEmpty else { notice = EudesError.noModel.localizedDescription; return false }
-        guard text.utf8.count <= 131_072 else { notice = "Ce message est trop long pour cette version (128 Ko maximum)."; return false }
+        do { try DocumentAttachment.validate(documents) } catch { notice = error.localizedDescription; return false }
+        let messageBytes = text.utf8.count + documents.reduce(0) { $0 + $1.wireText.utf8.count }
+        guard messageBytes <= 131_072 else { notice = "Ce message est trop long pour cette version (128 Ko maximum)."; return false }
         guard !useWeb || !text.isEmpty else { notice = "Écris une question pour lancer la recherche Web."; return false }
         let beforeSend = data
         let images = imagesOverride ?? draftImages
         let candidate = ChatMessage(role: .user, text: text, images: images.isEmpty ? nil : images,
+                                    documents: documents.isEmpty ? nil : documents,
                                     webSearchRequested: useWeb ? true : nil, isVoiceRequest: isVoiceRequest ? true : nil)
         let instructions = isVoiceRequest
             ? VoiceResponseInstruction.appending(to: server.effectiveInstruction,
@@ -1684,9 +1728,14 @@ final class AppStore: ObservableObject {
         }
         guard let index = currentIndex else { return false }
         data.conversations[index].messages.append(candidate)
-        if imagesOverride == nil { data.imageDraft = nil }
+        if imagesOverride == nil {
+            data.imageDraft = nil
+            data.documentDraft = nil
+        }
         if data.conversations[index].messages.count == 1 {
-            data.conversations[index].title = text.isEmpty ? "Image" : String(text.replacingOccurrences(of: "\n", with: " ").prefix(55))
+            data.conversations[index].title = text.isEmpty
+                ? (documents.first?.name ?? "Image")
+                : String(text.replacingOccurrences(of: "\n", with: " ").prefix(55))
         }
         data.conversations[index].updatedAt = Date()
         guard persist() else { data = beforeSend; return false }
