@@ -361,7 +361,8 @@ final class AppStore: ObservableObject {
     @Published private(set) var startupError: String?
     @Published var voiceAssistantRequested = false
     @Published var notice: String?
-    @Published var contextOverflowConversationID: UUID?
+    @Published private(set) var contextStatusNotice: String?
+    func dismissContextStatusNotice() { contextStatusNotice = nil }
     func budgetAssessment(text: String) -> ContextAssessment? {
         guard let profile = selectedServer else { return nil }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -566,6 +567,10 @@ final class AppStore: ObservableObject {
     @Published private(set) var automaticKeyboard: Bool
     @Published private(set) var hasSeenKeyboardIntroduction: Bool
     @Published private(set) var spellCheckEnabled: Bool
+    /// Désactivé par défaut : une conversation n’est jamais résumée sans accord.
+    @Published private(set) var autoCompactContext: Bool
+    private let autoCompactOfferedKey = "context.autoCompactOffered.v1"
+    private var autoCompactAttempted: Set<UUID> = []
     @Published var newConversationSwipeEnabled: Bool {
         didSet { defaults.set(newConversationSwipeEnabled, forKey: "newConversationSwipeEnabled") }
     }
@@ -578,6 +583,26 @@ final class AppStore: ObservableObject {
     func setSpellCheckEnabled(_ enabled: Bool) {
         spellCheckEnabled = enabled
         defaults.set(enabled, forKey: "composerSpellCheckEnabled")
+    }
+
+    func setAutoCompactContext(_ enabled: Bool) {
+        guard !isGenerating, !isPreparingSend else { return }
+        autoCompactContext = enabled
+        defaults.set(enabled, forKey: "context.autoCompactV1")
+    }
+
+    /// Une seule proposition par conversation : refuser ne doit pas rebloquer
+    /// chaque envoi suivant.
+    func hasOfferedAutoCompact(conversationID: UUID) -> Bool {
+        (defaults.stringArray(forKey: autoCompactOfferedKey) ?? []).contains(conversationID.uuidString)
+    }
+
+    func markAutoCompactOffered(conversationID: UUID) {
+        var ids = defaults.stringArray(forKey: autoCompactOfferedKey) ?? []
+        guard !ids.contains(conversationID.uuidString) else { return }
+        ids.append(conversationID.uuidString)
+        if ids.count > 200 { ids.removeFirst(ids.count - 200) }
+        defaults.set(ids, forKey: autoCompactOfferedKey)
     }
 
     @Published private(set) var pasteHelpPending = false
@@ -892,6 +917,19 @@ final class AppStore: ObservableObject {
             notice = "Une réponse est encore en attente de récupération. Attends-la ou arrête-la avant d’envoyer un nouveau message."
             return false
         }
+        // Le mode automatique agit avant l’envoi, à 80 % : la conversation est
+        // résumée une fois, puis le message part normalement.
+        if autoCompactContext, let conversationID = current?.id,
+           selectedServer?.isApple == false,
+           (current?.messages.filter { $0.state == .complete }.count ?? 0) >= 4,
+           let assessment = budgetAssessment(text: text),
+           let budget = assessment.budget, budget > 0 {
+            let measured = await countContext(text: text) ?? assessment.estimatedInput
+            if measured * 100 >= budget * ContextUsage.warningPercent {
+                _ = await compactContext(conversationID: conversationID, retry: false)
+                guard !isGenerating else { return false }
+            }
+        }
         isPreparingSend = true
         defer { isPreparingSend = false }
         let identity = connectionIdentity, conversation = data.selectedConversationID
@@ -988,6 +1026,7 @@ final class AppStore: ObservableObject {
         automaticKeyboard = defaults.bool(forKey: "automaticConversationKeyboard")
         hasSeenKeyboardIntroduction = defaults.bool(forKey: "keyboardIntroductionV1Seen")
         spellCheckEnabled = defaults.object(forKey: "composerSpellCheckEnabled") as? Bool ?? true
+        autoCompactContext = defaults.bool(forKey: "context.autoCompactV1")
         newConversationSwipeEnabled = defaults.bool(forKey: "newConversationSwipeEnabled")
         appearance = AppAppearance(rawValue: defaults.string(forKey: "appAppearance") ?? "") ?? .automatic
         recentConversationsExpanded = defaults.object(forKey: "recentConversationsExpanded") as? Bool ?? true
@@ -1717,6 +1756,7 @@ final class AppStore: ObservableObject {
             data.selectedConversationID = conversation.id
         }
         guard let index = currentIndex else { return false }
+        autoCompactAttempted.remove(data.conversations[index].id)
         data.conversations[index].messages.append(candidate)
         if imagesOverride == nil {
             data.imageDraft = nil
@@ -2079,7 +2119,19 @@ final class AppStore: ObservableObject {
                 if isRecoverable {
                     if self.applicationIsActive() { self.recoverPendingResponses() }
                 } else if !cancelled, case EudesError.contextExceeded = error {
-                    self.contextOverflowConversationID = conversationID
+                    if let ci = self.data.conversations.firstIndex(where: { $0.id == conversationID }),
+                       let mi = self.data.conversations[ci].messages.firstIndex(where: { $0.id == placeholder.id }) {
+                        self.data.conversations[ci].messages[mi].contextLimitReached = true
+                        self.data.conversations[ci].messages[mi].failureDetail = EudesError.contextExceeded.localizedDescription
+                        _ = self.persist()
+                    }
+                    // Le mode automatique retente une fois ; un second échec rend la
+                    // main à la carte « Contexte plein » au lieu de boucler.
+                    if self.autoCompactContext, !profile.isApple,
+                       !self.autoCompactAttempted.contains(conversationID) {
+                        self.autoCompactAttempted.insert(conversationID)
+                        Task { _ = await self.compactContext(conversationID: conversationID, retry: true) }
+                    }
                 } else if !cancelled {
                     self.notice = searchFailed ? safeSearchNotice : friendlyError(error)
                     if !searchFailed { self.connectionState = .failed(friendlyError(error)) }
@@ -2098,23 +2150,43 @@ final class AppStore: ObservableObject {
     }
 
     func compactContextAndRetry(conversationID: UUID) async {
-        contextOverflowConversationID = nil
+        _ = await compactContext(conversationID: conversationID, retry: true)
+    }
+
+    /// Résume les échanges anciens. `retry` renvoie la dernière question après un
+    /// dépassement ; sans lui, le bouton « Compacter » de l'alerte à 80 % agit seul.
+    @discardableResult
+    func compactContext(conversationID: UUID, retry: Bool) async -> Bool {
         guard !isGenerating, !isPreparingSend, !hasPendingRemoteResponse, let profile = selectedServer,
-              let original = current, original.id == conversationID, !profile.isOnDevice else { return }
+              let original = current, original.id == conversationID, !profile.isApple else { return false }
         var history = original.messages.filter { $0.state == .complete }
-        guard history.last?.role == .user, history.count >= 3 else {
-            notice = "Il n’y a pas assez d’échanges précédents à résumer. Essaie une nouvelle conversation ou réduis ton message."; return
+        var newest: ChatMessage?
+        if retry {
+            guard history.last?.role == .user, history.count >= 3 else {
+                notice = "Il n’y a pas assez d’échanges précédents à résumer. Essaie une nouvelle conversation ou réduis ton message."
+                return false
+            }
+            newest = history.removeLast()
         }
-        let newest = history.removeLast()
-        // Preserve the most recent completed exchange and the current question.
+        // Preserve the most recent completed exchange and, on retry, the current question.
         let retained = history.count >= 2 ? 2 : 0
         let older = Array(history.dropLast(retained))
-        guard let checkpoint = older.last, !older.contains(where: { !($0.images ?? []).isEmpty }) else {
-            notice = "Eudes ne peut pas encore compacter ces échanges contenant des images. L’historique est conservé."; return
+        guard let checkpoint = older.last else {
+            notice = retry
+                ? "Il n’y a pas assez d’échanges précédents à résumer. Essaie une nouvelle conversation ou réduis ton message."
+                : "Il n’y a pas encore assez d’échanges anciens à résumer. Continue la conversation ou ouvre-en une nouvelle."
+            return false
+        }
+        guard !older.contains(where: { !($0.images ?? []).isEmpty }) else {
+            notice = "Eudes ne peut pas encore compacter ces échanges contenant des images. L’historique est conservé."
+            return false
         }
         let start = original.contextSummaryThrough.flatMap { id in older.firstIndex(where: { $0.id == id }).map { $0 + 1 } } ?? 0
         let toSummarize = Array(older.dropFirst(start))
-        guard !toSummarize.isEmpty else { notice = "Aucun échange supplémentaire ne peut être résumé."; return }
+        guard !toSummarize.isEmpty else {
+            notice = "Aucun échange supplémentaire ne peut être résumé."
+            return false
+        }
         isPreparingSend = true
         defer { isPreparingSend = false }
         do {
@@ -2143,18 +2215,25 @@ final class AppStore: ObservableObject {
                 } while offset < chars.count
             }
             guard current == original, selectedServer == profile,
-                  let i = currentIndex, newest.id == data.conversations[i].messages.last(where: { $0.state == .complete })?.id else {
-                notice = "La conversation a changé pendant le résumé. Aucun compactage n’a été appliqué."; return
+                  let i = currentIndex,
+                  !retry || newest?.id == data.conversations[i].messages.last(where: { $0.state == .complete })?.id else {
+                notice = "La conversation a changé pendant le résumé. Aucun compactage n’a été appliqué."
+                return false
             }
             let old = data
             data.conversations[i].contextSummary = summary
             data.conversations[i].contextSummaryThrough = checkpoint.id
-            if data.conversations[i].messages.last?.state == .failed { data.conversations[i].messages.removeLast() }
-            guard persist() else { data = old; return }
-            beginReply()
+            if retry, data.conversations[i].messages.last?.state == .failed {
+                data.conversations[i].messages.removeLast()
+            }
+            guard persist() else { data = old; return false }
+            contextStatusNotice = "Contexte compacté. La conversation complète reste visible."
+            if retry { beginReply() }
+            return true
         } catch {
             DiagnosticLog.record(error, context: "résumé de contexte")
             notice = "Le résumé n’a pas pu être créé. La conversation est conservée. \(friendlyError(error))"
+            return false
         }
     }
 

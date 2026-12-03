@@ -292,6 +292,8 @@ struct ChatMessage: Identifiable, Codable, Equatable {
     var remoteSubmissionPending: Bool? = nil
     // Local generation was suspended safely for a foreground-only GPU.
     var resumeLocalAfterUnlock: Bool? = nil
+    // The context window stopped this reply. Kept optional so older histories decode.
+    var contextLimitReached: Bool? = nil
 
     /// Presentation only: historical source markers stay in the saved/model transcript.
     var presentationText: String {
@@ -987,6 +989,24 @@ extension ServerProfile {
         let explicit = requested.flatMap { $0 > 0 ? $0 : nil }
         return [explicit, limits(for: model).outputLimit].compactMap { $0 }.min()
     }
+}
+
+/// Rapport entre le prochain envoi et la fenêtre de contexte connue.
+/// Le seuil de 80 % est fixe dans cette version : il déclenche l'avertissement,
+/// jamais une compaction ou une troncature silencieuse.
+struct ContextUsage: Equatable {
+    static let warningPercent = 80
+
+    let count: Int
+    let budget: Int
+
+    var percent: Int {
+        guard budget > 0 else { return 0 }
+        return min(100, count * 100 / budget)
+    }
+
+    var isWarning: Bool { budget > 0 && percent >= Self.warningPercent }
+    var isFull: Bool { budget > 0 && count >= budget }
 }
 
 struct ContextAssessment: Equatable {
