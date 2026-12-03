@@ -112,6 +112,10 @@ struct ChatView: View {
                             else if store.selectedServer?.isLocalLFM == true {
                                 Text("Le prochain envoi peut être compté lorsque le modèle est chargé et que le contexte ne contient pas d’image.")
                                     .font(.footnote).foregroundStyle(.secondary)
+                            } else if store.selectedServer?.isApple == true {
+                                LabeledContent("Prochain envoi (estimation)", value: "≈ \(assessment.estimatedInput.formatted()) tokens")
+                                Text("Avant iOS 26.4, le modèle Apple ne mesure pas les tokens : cette valeur est une estimation, pas un comptage exact.")
+                                    .font(.footnote).foregroundStyle(.secondary)
                             }
                             if store.webSearchEnabled {
                                 Text("Comptage hors extraits Web à rechercher. Ils s’ajouteront au contexte avant la réponse.")
@@ -134,13 +138,15 @@ struct ChatView: View {
                                 }
                             }
                         } else if let usage = store.current?.messages.last(where: { $0.role == .assistant && $0.state == .complete })?.usage {
-                            Section("Dernière requête · données de l’API") {
+                            Section(store.selectedServer?.isApple == true ? "Dernière requête · modèle Apple" : "Dernière requête · données de l’API") {
                                 LabeledContent("Entrée envoyée", value: "\(usage.input.formatted()) tokens")
                                 LabeledContent("Sortie générée", value: "\(usage.output.formatted()) tokens")
                                 Text("Ces nombres concernent la dernière requête terminée, pas le prochain envoi.").font(.footnote).foregroundStyle(.secondary)
                             }
                         } else {
-                            Section("Dernière requête · données de l’API") { Text("Non communiquées par l’API.").foregroundStyle(.secondary) }
+                            Section(store.selectedServer?.isApple == true ? "Dernière requête · modèle Apple" : "Dernière requête · données de l’API") {
+                                Text(store.selectedServer?.isApple == true ? "Non mesurées par le modèle Apple avant iOS 26.4." : "Non communiquées par l’API.").foregroundStyle(.secondary)
+                            }
                         }
                     }.task {
                         if store.selectedServer?.isLocalLFM == true {
@@ -820,7 +826,8 @@ struct ChatView: View {
             lastInputCount: store.selectedServer?.isLocalLFM == true ? localLastUsage?.input : store.current?.messages.last(where: { $0.role == .assistant && $0.state == .complete })?.usage?.input,
             budget: assessment.budget,
             isLocalLFM: store.selectedServer?.isLocalLFM == true,
-            usage: usage)
+            usage: usage,
+            estimatedInput: store.selectedServer?.isApple == true ? assessment.estimatedInput : nil)
     }
 
     private var contextKey: String {
@@ -834,6 +841,7 @@ struct ChatView: View {
     private func contextSource(_ assessment: ContextAssessment) -> String {
         guard assessment.budget != nil, let profile = store.selectedServer else { return "Non renseignée" }
         if profile.isLocalLFM { return "Réglage du modèle local" }
+        if profile.isApple { return "Foundation Models · contextSize" }
         let limits = profile.limits(for: store.currentModel)
         if let server = limits.server.map(\.tokens).filter({ $0 > 0 }).min(), server == assessment.budget { return "API du serveur" }
         return profile.hasManualContext(for: store.currentModel) ? "Saisie manuelle" : "API du serveur"
@@ -1029,6 +1037,7 @@ private struct ConversationContextData {
     let budget: Int?
     let isLocalLFM: Bool
     let usage: ContextUsage?
+    let estimatedInput: Int?
 }
 
 private struct ConversationActionsFooter: View {
@@ -1076,6 +1085,8 @@ private struct ConversationContextIndicator: View {
                         Text("Prochain envoi : \(count.formatted()) tokens")
                     } else if let count = data.lastInputCount {
                         Text("Dernière entrée : \(count.formatted()) tokens")
+                    } else if let estimate = data.estimatedInput {
+                        Text("Prochain envoi : ≈ \(estimate.formatted()) tokens (estimation)")
                     } else if data.isLocalLFM, let budget = data.budget {
                         Text("Contexte : \(budget.formatted()) tokens max")
                     } else {

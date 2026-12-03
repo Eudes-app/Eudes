@@ -396,6 +396,16 @@ final class AppStore: ObservableObject {
             return try? await local.countIfLoaded(model: currentModel, messages: messages, instructions: instruction,
                                                   contextTokens: localContextTokens)
         }
+        if profile.isApple {
+            // iOS 26.4+ : comptage exact via tokenCount(for:). Avant 26.4, nil :
+            // l'estimation par octets reste affichée et identifiée comme une estimation.
+            if !trimmed.isEmpty || messages.last(where: { $0.state == .complete })?.role != .user {
+                messages.append(ChatMessage(role: .user, text: trimmed))
+            }
+            let hasEvidence = current?.messages.contains { $0.role == .assistant && $0.state == .complete && $0.webContext != nil } ?? false
+            let instruction = profile.effectiveInstruction + (webSearchEnabled || hasEvidence ? "\n\n" + HybridWebResearch.evidenceInstructions : "")
+            return await AppleModelClient.measuredContextTokens(messages: messages, instructions: instruction)
+        }
         guard !profile.isOnDevice else { return nil }
         if !trimmed.isEmpty || !draftDocuments.isEmpty {
             messages.append(ChatMessage(role: .user, text: trimmed,
