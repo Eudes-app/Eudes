@@ -62,6 +62,26 @@ Documented example values are allowed on purpose: `192.168.1.20`, RFC 5737 range
 A test file that must list private addresses declares `personal-data: allow-file` in
 its first lines, with a reason.
 
+## Commit and branch conventions
+
+Commits follow Conventional Commits (issue #60):
+
+- header: `<type>(<scope>): <subject>`; the scope is optional and kebab-case,
+  e.g. `feat(modeles): ajouter un provider distant`
+- allowed types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`,
+  `build`, `ci`, `chore`, `revert`
+- subject in French, imperative, no trailing period; keep it short and factual
+- issue references go in the commit body (`Closes #60`), never in the header
+- merge commits and GitHub-generated revert commits are exempt
+- branches: `<type>/<slug-kebab>-<issue number>`, e.g. `feat/apple-contexte-utilise-59`
+
+The rule is enforced, not only written: `.githooks/commit-msg` runs
+`tools/check_commit_message.py` on the commit message before the commit exists
+(same install pattern as the personal-data hook: `git config core.hooksPath .githooks`),
+with unit tests in `tests/test_commit_message.py`. `--no-verify` remains the
+deliberate escape hatch. The domain prefix ("Modèles : …") stays for pull request
+titles; in commits the domain moves to the scope.
+
 ## Language
 
 User-facing text is French. `README.md` and `docs/` are French. This file and
