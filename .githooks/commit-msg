@@ -1,0 +1,25 @@
+#!/bin/sh
+# Refuse un message de commit hors convention Conventional Commits (issue #60).
+#
+# Installation, une fois par clone :  git config core.hooksPath .githooks
+# Seule la première ligne est contrôlée ; les commits de fusion et les revert
+# générés par GitHub sont exemptés. Voir AGENTS.md, « Commit and branch conventions ».
+
+root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+
+if ! command -v python3 >/dev/null 2>&1; then
+    echo "garde-fou message de commit : python3 introuvable, contrôle ignoré." >&2
+    exit 0
+fi
+
+if ! python3 "$root/tools/check_commit_message.py" --file "$1"; then
+    echo "" >&2
+    echo "Commit refusé : l'en-tête doit suivre <type>(<scope>): <sujet>." >&2
+    echo "Types autorisés : feat fix docs style refactor perf test build ci chore revert." >&2
+    echo "Sujet en français, impératif, sans point final ; référence d'issue dans le corps." >&2
+    echo "Voir AGENTS.md, section « Commit and branch conventions »." >&2
+    echo "Contrôle ponctuel : git commit --no-verify" >&2
+    exit 1
+fi
+
+exit 0
