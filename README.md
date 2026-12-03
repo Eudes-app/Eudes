@@ -48,6 +48,7 @@ Tout le code est dans [ios/](ios/). Ouvrir `ios/Eudes.xcodeproj`, pas un fichier
 
 - Chat en streaming, Markdown et blocs de code, arrêt et régénération ; les réponses partielles ne sont pas réinjectées dans le contexte.
 - Images en entrée avec les modèles vision (`LFM3 VL 2B`, `Bonsai 2B` et `4B`, `Ministral 3 3B`) : photothèque ou presse-papiers, avec avertissement si le modèle choisi est purement textuel.
+- Documents en entrée : PDF avec couche texte, Markdown, TXT, CSV, JSON et code source. Le texte est extrait sur l'appareil, borné puis joint comme données ; le fichier d'origine n'est ni conservé ni envoyé. Fonctionne avec tous les modèles texte, y compris Apple et les GGUF ; pas d'OCR ni de DOCX/XLSX.
 - Plusieurs profils de serveurs, clé API facultative dans le trousseau, découverte via `/models`, identifiants proposés depuis le catalogue public NVIDIA Build, ou identifiant de modèle saisi à la main si la découverte n'est pas disponible.
 - Historique, recherche et suppression des conversations sur l'appareil ; le modèle est mémorisé avec chaque conversation.
 - Instruction système, température, limite de tokens et fenêtre de contexte réglables.
@@ -146,7 +147,7 @@ Le suivi du test sur iPhone se porte sur la PR avec les étiquettes `à tester s
 
 ## Périmètre
 
-Ni App Store, ni compte, ni synchronisation entre appareils. Pas de pièces jointes autres que des images, pas d'outil MCP, pas de statistiques de tokens détaillées. Le contexte complet des messages terminés est envoyé : si le serveur refuse un contexte trop long, crée une nouvelle conversation ou réduis la fenêtre. Les champs propriétaires de raisonnement sont ignorés ; le texte `delta.content` est affiché. Le serveur doit accepter `temperature`, `max_tokens` et le streaming SSE. Les modèles utilisant un autre contrat nécessiteront un adaptateur.
+Ni App Store, ni compte, ni synchronisation entre appareils. Pas d'outil MCP, pas de statistiques de tokens détaillées. Les pièces jointes sont des images ou des documents texte (PDF avec couche texte, Markdown, TXT, CSV, JSON, code source) ; pas d'OCR, pas de DOCX/XLSX ni de fichiers binaires. Le contexte complet des messages terminés est envoyé : si le serveur refuse un contexte trop long, crée une nouvelle conversation ou réduis la fenêtre. Les champs propriétaires de raisonnement sont ignorés ; le texte `delta.content` est affiché. Le serveur doit accepter `temperature`, `max_tokens` et le streaming SSE. Les modèles utilisant un autre contrat nécessiteront un adaptateur.
 
 Les réglages de génération et le budget de contexte sont décrits dans [CONTEXT.md](docs/CONTEXT.md), le rendu du texte dans [RICH_MARKDOWN.md](docs/RICH_MARKDOWN.md).
 

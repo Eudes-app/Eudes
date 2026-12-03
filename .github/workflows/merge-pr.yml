@@ -26,7 +26,9 @@ jobs:
     name: Fusion de la PR #${{ inputs.pr_number }}
     if: github.repository == 'Eudes-app/Eudes'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # La merge queue rejoue les checks requis (merge_group) avant de fusionner :
+    # prévoir large (XCTest ~15 min sur le commit de queue).
+    timeout-minutes: 120
     env:
       PR_NUMBER: ${{ inputs.pr_number }}
       REPO: ${{ github.repository }}
@@ -46,13 +48,20 @@ jobs:
           [ "$draft" = "false" ] || { echo "::error::PR #$PR_NUMBER en brouillon"; exit 1; }
           [ "$base_ref" = "main" ] || { echo "::error::base '$base_ref' interdite (main uniquement)"; exit 1; }
           [ "$head_repo" = "$REPO" ] || { echo "::error::PR issue d'un fork interdite"; exit 1; }
+          # mergeable est calculé de façon asynchrone par GitHub (null juste après
+          # un push) : attendre jusqu'à ~2 min (voir issue #76).
           mergeable="null"
-          for i in 1 2 3 4 5; do
+          mstate="unknown"
+          for i in $(seq 1 20); do
             mergeable=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .mergeable)
+            mstate=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .mergeable_state)
             [ "$mergeable" != "null" ] && break
             sleep 6
           done
-          [ "$mergeable" = "true" ] || { echo "::error::PR #$PR_NUMBER non mergeable (conflit ou exigences de protection non satisfaites)"; exit 1; }
+          if [ "$mergeable" = "null" ] && { [ "$mstate" = "clean" ] || [ "$mstate" = "unstable" ]; }; then
+            mergeable="true"
+          fi
+          [ "$mergeable" = "true" ] || { echo "::error::PR #$PR_NUMBER non mergeable (state=$mstate, conflit ou exigences de protection non satisfaites)"; exit 1; }
           required=("Workflow automation checks" "Personal data check" "iOS tests")
           for ctx in "${required[@]}"; do
             enc=$(jq -rn --arg c "$ctx" '$c|@uri')
@@ -61,10 +70,25 @@ jobs:
             [ "$conclusion" = "success" ] || { echo "::error::check requis non vert : $ctx ($conclusion)"; exit 1; }
           done
           echo "HEAD_SHA=$head_sha" >> "$GITHUB_ENV"
-      - name: Merge the PR (merge commit, branch protection untouched)
+      - name: Merge the PR (gh gère le repli vers la merge queue)
         run: |
           set -euo pipefail
+          # main exige la merge queue pour les non-admins : le REST direct renvoie
+          # 405 « Changes must be made through the merge queue » ; gh bascule alors
+          # sur l'auto-merge, qui enfile la PR dans la queue (nécessite
+          # allow_auto_merge=true sur le dépôt). La mutation GraphQL
+          # addPullRequestToMergeQueue n'existe pas dans le schéma exposé au runner.
           gh pr merge "$PR_NUMBER" --repo "$REPO" --merge
+      - name: Wait for the merge to be effective
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 160); do
+            merged=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .merged)
+            [ "$merged" = "true" ] && { echo "PR #$PR_NUMBER fusionnée"; exit 0; }
+            sleep 30
+          done
+          echo "::error::PR #$PR_NUMBER non fusionnée après 80 min d'attente"
+          exit 1
       - name: Neutral audit comment on the PR
         if: success()
         run: |

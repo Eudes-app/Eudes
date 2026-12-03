@@ -10,6 +10,7 @@ struct MessageView: View {
     var onAbandonPendingResponse: (() -> Void)? = nil
     @State private var copied = false
     @State private var showFailureDetail = false
+    @State private var previewDocument: DocumentAttachment?
 
     var body: some View {
         if message.role == .user {
@@ -22,10 +23,16 @@ struct MessageView: View {
                                 .accessibilityLabel("Image jointe au message")
                         }
                     }
+                    ForEach(message.documents ?? []) { document in
+                        DocumentMessageRow(document: document) { previewDocument = document }
+                    }
                     if !message.text.isEmpty { Text(message.text).font(.body).lineSpacing(4).textSelection(.enabled) }
                 }
                     .padding(.horizontal, 18).padding(.vertical, 14)
                     .background(Palette.userBubble, in: RoundedRectangle(cornerRadius: Palette.cornerRadius))
+            }
+            .sheet(item: $previewDocument) { document in
+                DocumentTextSheet(document: document)
             }
         } else {
             VStack(alignment: .leading, spacing: 11) {

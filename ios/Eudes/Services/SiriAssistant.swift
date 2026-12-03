@@ -308,7 +308,7 @@ final class SiriAssistantService {
                                       webContext: WebSearchContext? = nil,
                                       webResearchTrace: WebResearchTrace? = nil) throws {
         let messages = modelMessages(question: question, conversation: session.conversation, webContext: webContext)
-        let bytes = messages.reduce(0) { $0 + $1.text.utf8.count }
+        let bytes = messages.reduce(0) { $0 + $1.modelText.utf8.count }
         var prospective = session.conversation
         var pendingReply = ChatMessage(role: .assistant, text: "")
         pendingReply.webContext = webContext

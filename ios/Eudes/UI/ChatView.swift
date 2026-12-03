@@ -1,5 +1,6 @@
 import SwiftUI
 import CryptoKit
+import Foundation
 import PhotosUI
 import UniformTypeIdentifiers
 
@@ -18,7 +19,10 @@ struct ChatView: View {
     @State private var improvementResult: String?
     @State private var selectedPhotos: [PhotosPickerItem] = []
     @State private var showPhotoPicker = false
+    @State private var showFileImporter = false
     @State private var showCamera = false
+    @State private var importingDocuments = false
+    @State private var documentPreview: DocumentAttachment?
     @State private var attachmentExplanation: String?
     @State private var showContextSummary = false
     @State private var editingSummary = ""
@@ -108,6 +112,10 @@ struct ChatView: View {
                             else if store.selectedServer?.isLocalLFM == true {
                                 Text("Le prochain envoi peut être compté lorsque le modèle est chargé et que le contexte ne contient pas d’image.")
                                     .font(.footnote).foregroundStyle(.secondary)
+                            } else if store.selectedServer?.isApple == true {
+                                LabeledContent("Prochain envoi (estimation)", value: "≈ \(assessment.estimatedInput.formatted()) tokens")
+                                Text("Avant iOS 26.4, le modèle Apple ne mesure pas les tokens : cette valeur est une estimation, pas un comptage exact.")
+                                    .font(.footnote).foregroundStyle(.secondary)
                             }
                             if store.webSearchEnabled {
                                 Text("Comptage hors extraits Web à rechercher. Ils s’ajouteront au contexte avant la réponse.")
@@ -130,13 +138,15 @@ struct ChatView: View {
                                 }
                             }
                         } else if let usage = store.current?.messages.last(where: { $0.role == .assistant && $0.state == .complete })?.usage {
-                            Section("Dernière requête · données de l’API") {
+                            Section(store.selectedServer?.isApple == true ? "Dernière requête · modèle Apple" : "Dernière requête · données de l’API") {
                                 LabeledContent("Entrée envoyée", value: "\(usage.input.formatted()) tokens")
                                 LabeledContent("Sortie générée", value: "\(usage.output.formatted()) tokens")
                                 Text("Ces nombres concernent la dernière requête terminée, pas le prochain envoi.").font(.footnote).foregroundStyle(.secondary)
                             }
                         } else {
-                            Section("Dernière requête · données de l’API") { Text("Non communiquées par l’API.").foregroundStyle(.secondary) }
+                            Section(store.selectedServer?.isApple == true ? "Dernière requête · modèle Apple" : "Dernière requête · données de l’API") {
+                                Text(store.selectedServer?.isApple == true ? "Non mesurées par le modèle Apple avant iOS 26.4." : "Non communiquées par l’API.").foregroundStyle(.secondary)
+                            }
                         }
                     }.task {
                         if store.selectedServer?.isLocalLFM == true {
@@ -186,7 +196,7 @@ struct ChatView: View {
         }) { KeyboardIntroductionView() }
 
          .onChange(of: store.data.selectedConversationID) { _, _ in
-            if !store.voiceAssistantRequested && store.draftImages.isEmpty { draft = "" }
+            if !store.voiceAssistantRequested && store.draftImages.isEmpty && store.draftDocuments.isEmpty { draft = "" }
             followsLatest = true
         }
         .onChange(of: composerFocused) { _, focused in
@@ -198,6 +208,11 @@ struct ChatView: View {
         .onChange(of: store.draftImages) { _, images in
             // An image-only draft must also refresh an expired connection check.
             if !images.isEmpty && !store.connectionReady {
+                Task { _ = await store.checkConnection() }
+            }
+        }
+        .onChange(of: store.draftDocuments) { _, documents in
+            if !documents.isEmpty && !store.connectionReady {
                 Task { _ = await store.checkConnection() }
             }
         }
@@ -223,7 +238,14 @@ struct ChatView: View {
         } else {
             VStack(spacing: 0) {
                 EmptyConversationView(topControlsHeight: topControlsHeight,
-                                      needsServer: store.selectedServer == nil) {
+                                      needsServer: store.selectedServer == nil,
+                                      documents: store.draftDocuments,
+                                      modelLabel: store.currentModelDisplayName,
+                                      serverLabel: emptyStateServerLabel,
+                                      onSuggestion: { suggestion in
+                                          draft = suggestion
+                                          composerFocused = true
+                                      }) {
                     await store.refreshConnectionFromConversation()
                 }
                 .frame(maxHeight: .infinity)
@@ -246,7 +268,8 @@ struct ChatView: View {
             .onEnded { value in
                 guard scenePhase == .active, !covered, store.notice == nil,
                       !showKeyboardIntroduction, !showContextSummary, !showContextDetails,
-                      !showPasteHelp, !showPhotoPicker, !showCamera, !importingImages,
+                      !showPasteHelp, !showPhotoPicker, !showFileImporter, !showCamera,
+                      !importingImages, !importingDocuments,
                       attachmentExplanation == nil, store.contextOverflowConversationID == nil,
                       value.startLocation.y > topControlsHeight else { return }
                 let action = ConversationEdgeSwipe.action(
@@ -262,8 +285,21 @@ struct ChatView: View {
             }
     }
 
-    /// Le composeur annonce ce qu'il attend : une question sur la photo jointe, sinon un message.
+    /// Nom court du serveur affiché sous le modèle sur l’accueil d’une conversation vide.
+    private var emptyStateServerLabel: String {
+        guard let server = store.selectedServer, !server.isApple else { return "" }
+        if server.isLocalLFM { return "Serveur local" }
+        return server.name
+    }
+
+    /// Le composeur annonce ce qu'il attend : une question sur les pièces jointes, sinon un message.
     private var composerPlaceholder: String {
+        if !store.draftDocuments.isEmpty {
+            if !store.draftImages.isEmpty { return "Pose ta question sur ces pièces jointes…" }
+            return store.draftDocuments.count == 1
+                ? "Pose ta question sur ce document…"
+                : "Pose ta question sur ces documents…"
+        }
         switch store.draftImages.count {
         case 0: return "Écris ton message…"
         case 1: return "Pose ta question sur cette photo…"
@@ -271,9 +307,18 @@ struct ChatView: View {
         }
     }
 
+    private var documentExtractSummary: String {
+        let count = store.draftDocuments.count
+        let label = count == 1 ? "1 document" : "\(count) documents"
+        let total = DocumentPresentation.bytes(store.documentExtractBytes)
+        let cap = count > 1 ? " / \(DocumentPresentation.bytes(DocumentAttachment.maxTotalTextBytes))" : ""
+        return "\(label) · \(total)\(cap) de texte extrait · lu sur l’appareil"
+    }
+
     private var pasteHelpCanPresent: Bool {
         store.pasteHelpPending && scenePhase == .active && !covered && !showKeyboardIntroduction
-        && !showPhotoPicker && !showCamera && !importingImages && attachmentExplanation == nil
+        && !showPhotoPicker && !showFileImporter && !showCamera && !importingImages
+        && !importingDocuments && attachmentExplanation == nil
     }
 
     private func refreshClipboardPresence() {
@@ -417,7 +462,26 @@ struct ChatView: View {
                         .font(.caption).foregroundStyle(Palette.muted).padding(.horizontal, 20)
                 }
             }
-            if store.current?.messages.isEmpty == false && store.selectedServer?.isApple == true && !store.canAttachImages && !store.isGenerating && store.draftImages.isEmpty {
+            if !store.draftDocuments.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 10) {
+                        ForEach(store.draftDocuments) { document in
+                            DraftDocumentChip(document: document,
+                                              onOpen: { documentPreview = document },
+                                              onRemove: { store.removeDocument(document.id) })
+                                .disabled(store.isGenerating)
+                        }
+                    }.padding(.horizontal, 20)
+                }
+                HStack(spacing: 4) {
+                    Image(systemName: "lock").font(.system(size: 9, weight: .semibold))
+                    Text(documentExtractSummary)
+                }
+                .font(.caption2).foregroundStyle(Palette.muted)
+                .padding(.horizontal, 20)
+            }
+            if store.current?.messages.isEmpty == false && store.selectedServer?.isApple == true && !store.canAttachImages && !store.isGenerating
+                && store.draftImages.isEmpty && store.draftDocuments.isEmpty {
                 Text("Modèle Apple : texte uniquement dans Eudes.")
                     .font(.caption2).foregroundStyle(Palette.muted).padding(.horizontal, 20)
             }
@@ -439,6 +503,7 @@ struct ChatView: View {
             }
             #endif
             if importingImages { ProgressView("Préparation des images…") }
+            if importingDocuments { ProgressView("Lecture du document…") }
             if composerFocused && clipboardPreview.hasImage && !covered && scenePhase == .active {
                 HStack(spacing: 12) {
                     if let attachment = clipboardPreview.image, let image = UIImage(data: attachment.data) {
@@ -523,7 +588,7 @@ struct ChatView: View {
                         if draft.isEmpty {
                             ViewThatFits(in: .horizontal) {
                                 Text(composerPlaceholder).fixedSize(horizontal: true, vertical: false)
-                                Text(store.draftImages.isEmpty ? "Message…" : "Ta question…").lineLimit(1)
+                                Text(store.draftImages.isEmpty && store.draftDocuments.isEmpty ? "Message…" : "Ta question…").lineLimit(1)
                             }
                             .foregroundStyle(Palette.muted)
                             .padding(.top, 11).padding(.leading, 5)
@@ -560,8 +625,22 @@ struct ChatView: View {
                             }
                         }
                         .disabled(store.selectedServer?.isLocalLFM == true && !store.canAttachImages)
+                        Button("Ajouter un fichier", systemImage: "doc") {
+                            if !store.canAttachDocuments {
+                                attachmentExplanation = "Attends la fin de la réponse pour ajouter un document."
+                            } else if importingDocuments {
+                                attachmentExplanation = "Lecture d’un document en cours."
+                            } else if store.draftDocuments.count >= DocumentAttachment.maxCount
+                                        || store.documentExtractBytes >= DocumentAttachment.maxTotalTextBytes {
+                                attachmentExplanation = DocumentAttachmentError.limit.localizedDescription
+                            } else {
+                                composerFocused = false
+                                showFileImporter = true
+                            }
+                        }
+                        .accessibilityIdentifier("composer.addDocument")
                         if store.selectedServer?.isLocalLFM == true && !store.canAttachImages && !store.isGenerating {
-                            Text("Ce modèle accepte uniquement du texte.")
+                            Text("Ce modèle accepte uniquement du texte. Les documents restent disponibles.")
                         }
                         Button("Serveur", systemImage: "server.rack") {
                             composerFocused = false
@@ -573,11 +652,15 @@ struct ChatView: View {
                             .frame(width: 44, height: 44)
                             .contentShape(Circle())
                     }
-                    .accessibilityLabel("Ajouter une photo ou une image, ou ouvrir les réglages du serveur")
+                    .accessibilityLabel("Ajouter une photo, une image ou un fichier, ou ouvrir les réglages du serveur")
                     .accessibilityIdentifier("composer.actions")
                     .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhotos,
                                   maxSelectionCount: max(1, ImageAttachment.maxCount - store.draftImages.count),
                                   matching: .images, preferredItemEncoding: .current)
+                    .fileImporter(isPresented: $showFileImporter,
+                                  allowedContentTypes: DocumentImport.allowedContentTypes,
+                                  allowsMultipleSelection: true,
+                                  onCompletion: importDocuments)
                     .fullScreenCover(isPresented: $showCamera) {
                         CameraPicker { data in
                             showCamera = false
@@ -669,6 +752,10 @@ struct ChatView: View {
         }
         .padding(.top, 10).frame(maxWidth: .infinity)
         .background(Palette.background.opacity(composerGlassAvailable ? 0.9 : 1))
+        .sheet(item: $documentPreview) { document in
+            DocumentTextSheet(document: document,
+                              onRemove: { store.removeDocument(document.id) })
+        }
     }
 
     private var composerGlassAvailable: Bool {
@@ -691,27 +778,32 @@ struct ChatView: View {
             nextInputCount: currentContextCount,
             lastInputCount: store.selectedServer?.isLocalLFM == true ? localLastUsage?.input : store.current?.messages.last(where: { $0.role == .assistant && $0.state == .complete })?.usage?.input,
             budget: assessment.budget,
-            isLocalLFM: store.selectedServer?.isLocalLFM == true)
+            isLocalLFM: store.selectedServer?.isLocalLFM == true,
+            estimatedInput: store.selectedServer?.isApple == true ? assessment.estimatedInput : nil)
     }
 
     private var contextKey: String {
         let messages = (store.current?.modelMessages ?? []).filter { $0.state == .complete }
-        let parts = messages.map { "\($0.role.rawValue):\($0.images?.count ?? 0):\($0.text)" }
+        let parts = messages.map { "\($0.role.rawValue):\($0.images?.count ?? 0):\($0.documents?.count ?? 0):\($0.text)" }
         return ([store.connectionIdentity, store.currentModel, store.selectedServer?.effectiveInstruction ?? "", draft,
-                 String(store.isGenerating), String(store.draftImages.count), String(store.webSearchEnabled), String(store.localContextTokens)] + parts).joined(separator: "\u{0}")
+                 String(store.isGenerating), String(store.draftImages.count), String(store.draftDocuments.count),
+                 String(store.documentExtractBytes), String(store.webSearchEnabled), String(store.localContextTokens)] + parts).joined(separator: "\u{0}")
     }
 
     private func contextSource(_ assessment: ContextAssessment) -> String {
         guard assessment.budget != nil, let profile = store.selectedServer else { return "Non renseignée" }
         if profile.isLocalLFM { return "Réglage du modèle local" }
+        if profile.isApple { return "Foundation Models · contextSize" }
         let limits = profile.limits(for: store.currentModel)
         if let server = limits.server.map(\.tokens).filter({ $0 > 0 }).min(), server == assessment.budget { return "API du serveur" }
         return profile.hasManualContext(for: store.currentModel) ? "Saisie manuelle" : "API du serveur"
     }
 
     private var canSend: Bool {
-        (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !store.draftImages.isEmpty)
-        && store.selectedServer != nil && !importingImages && store.connectionReady && !store.isPreparingSend
+        (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !store.draftImages.isEmpty || !store.draftDocuments.isEmpty)
+        && store.selectedServer != nil && !importingImages && !importingDocuments
+        && store.connectionReady && !store.isPreparingSend
         && (store.draftImages.isEmpty || store.canAttachImages)
     }
 
@@ -750,6 +842,33 @@ struct ChatView: View {
             }
             importingImages = false
             refreshClipboardPresence()
+        }
+    }
+
+    private func importDocuments(_ result: Result<[URL], Error>) {
+        switch result {
+        case .success(let urls):
+            guard !urls.isEmpty, !importingDocuments else { return }
+            let remaining = DocumentAttachment.maxCount - store.draftDocuments.count
+            guard remaining > 0 else {
+                store.notice = DocumentAttachmentError.limit.localizedDescription
+                return
+            }
+            importingDocuments = true
+            Task { @MainActor in
+                for url in urls.prefix(remaining) {
+                    do {
+                        let document = try await DocumentImport.load(url)
+                        store.addDocument(document)
+                    } catch {
+                        store.notice = error.localizedDescription
+                    }
+                }
+                importingDocuments = false
+            }
+        case .failure(let error):
+            if (error as NSError).code == NSUserCancelledError { return }
+            store.notice = error.localizedDescription
         }
     }
 
@@ -800,6 +919,7 @@ private struct ConversationContextData {
     let lastInputCount: Int?
     let budget: Int?
     let isLocalLFM: Bool
+    let estimatedInput: Int?
 }
 
 private struct ConversationActionsFooter: View {
@@ -847,6 +967,8 @@ private struct ConversationContextIndicator: View {
                         Text("Prochain envoi : \(count.formatted()) tokens")
                     } else if let count = data.lastInputCount {
                         Text("Dernière entrée : \(count.formatted()) tokens")
+                    } else if let estimate = data.estimatedInput {
+                        Text("Prochain envoi : ≈ \(estimate.formatted()) tokens (estimation)")
                     } else if data.isLocalLFM, let budget = data.budget {
                         Text("Contexte : \(budget.formatted()) tokens max")
                     } else {
@@ -876,7 +998,22 @@ private struct ConversationContextIndicator: View {
 private struct EmptyConversationView: View {
     let topControlsHeight: CGFloat
     let needsServer: Bool
+    let documents: [DocumentAttachment]
+    let modelLabel: String
+    let serverLabel: String
+    let onSuggestion: (String) -> Void
     let refreshConnection: @MainActor () async -> Void
+
+    /// Libellé affiché et texte inséré : la puce reste courte, le message est une phrase complète.
+    private static let documentSuggestions: [(label: String, prompt: String)] = [
+        ("Résume le document en trois points", "Résume le document en trois points."),
+        ("Cite les pages qui parlent des priorités", "Cite les pages qui parlent des priorités."),
+        ("Explique les chiffres principaux", "Explique les chiffres principaux."),
+    ]
+
+    private var subtitle: String {
+        [modelLabel, serverLabel].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -888,11 +1025,15 @@ private struct EmptyConversationView: View {
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Eudes, conversation vide")
                     .accessibilityIdentifier("conversation.emptyLogo")
-                    if needsServer {
-                        Text("Ajoute un serveur pour commencer une conversation.")
-                            .font(.callout)
-                            .foregroundStyle(Palette.muted)
-                            .multilineTextAlignment(.center)
+                    if documents.isEmpty {
+                        if needsServer {
+                            Text("Ajoute un serveur pour commencer une conversation.")
+                                .font(.callout)
+                                .foregroundStyle(Palette.muted)
+                                .multilineTextAlignment(.center)
+                        }
+                    } else {
+                        documentReady
                     }
                 }
                 .frame(maxWidth: 620)
@@ -906,6 +1047,50 @@ private struct EmptyConversationView: View {
             .refreshable { await refreshConnection() }
             .accessibilityAction(named: "Vérifier la connexion") { Task { await refreshConnection() } }
             .scrollDismissesKeyboard(.interactively)
+        }
+    }
+
+    private var documentReady: some View {
+        VStack(spacing: 12) {
+            VStack(spacing: 5) {
+                Text("Document prêt")
+                    .font(.title3.bold())
+                    .accessibilityAddTraits(.isHeader)
+                if !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Palette.muted)
+                }
+                Text("Le texte a été extrait sur cet iPhone. Touche la puce pour le vérifier, ou écris ta question.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Palette.muted)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 262)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("conversation.documentReady")
+            VStack(spacing: 8) {
+                ForEach(Array(Self.documentSuggestions.enumerated()), id: \.offset) { index, suggestion in
+                    Button { onSuggestion(suggestion.prompt) } label: {
+                        Text(suggestion.label)
+                            .font(.system(size: 13))
+                            .foregroundStyle(Palette.ink)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .frame(minHeight: 44, alignment: .leading)
+                            .background(Palette.surface,
+                                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(Palette.border, lineWidth: 0.5))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("conversation.suggestion.\(index)")
+                    .accessibilityHint("Remplit le message avec cette question")
+                }
+            }
+            .frame(maxWidth: 280)
         }
     }
 }
