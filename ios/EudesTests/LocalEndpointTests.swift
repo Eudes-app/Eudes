@@ -1338,6 +1338,21 @@ final class ContextSizingTests: XCTestCase {
         XCTAssertEqual(apple.maximumContext(for: ServerProfile.appleModel), 4_096)
     }
 
+    func testContextUsageWarnsAtEightyPercent() {
+        XCTAssertEqual(ContextUsage(count: 3_276, budget: 4_096).percent, 79)
+        XCTAssertFalse(ContextUsage(count: 3_276, budget: 4_096).isWarning)
+        XCTAssertEqual(ContextUsage(count: 3_277, budget: 4_096).percent, 80)
+        XCTAssertTrue(ContextUsage(count: 3_277, budget: 4_096).isWarning)
+        XCTAssertFalse(ContextUsage(count: 3_277, budget: 4_096).isFull)
+    }
+
+    func testContextUsageNeverExceedsOneHundredPercent() {
+        let full = ContextUsage(count: 4_104, budget: 4_096)
+        XCTAssertEqual(full.percent, 100)
+        XCTAssertTrue(full.isFull)
+        XCTAssertFalse(ContextUsage(count: 10, budget: 0).isWarning)
+    }
+
     func testStoredAutomaticResolvesToAnAllowedOption() {
         let resolved = LocalModelCatalog.resolvedContextSize(LocalModelCatalog.automaticContext,
                                                              modelID: LocalModelCatalog.text.id)
