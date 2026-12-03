@@ -13,6 +13,9 @@ final class AutoSortCoordinator: ObservableObject {
         case applied(appliedCount: Int)
     }
 
+    /// Sidecar des parents de dossiers, en attendant `parentID` sur `ConversationFolder`.
+    static let folderParentsKey = "autoSort.folderParents.v1"
+
     @Published private(set) var state: State = .idle
     @Published var plan: AutoSortPlan?
     @Published var settings: AutoSortSettings
@@ -20,6 +23,7 @@ final class AutoSortCoordinator: ObservableObject {
     private let store: AppStore
     private let makeClassifier: () -> AutoSortClassifier?
     private var lastSnapshot: AutoSortSnapshot?
+    private var lastParentsSnapshot: [String: String?]?
     private let defaults: UserDefaults
 
     init(store: AppStore, makeClassifier: @escaping () -> AutoSortClassifier?,
@@ -48,17 +52,24 @@ final class AutoSortCoordinator: ObservableObject {
     }
 
     func buildPlan() async {
-        guard case .idle = state, let classifier = makeClassifier() else { return }
+        switch state {
+        case .analyzing, .planReady: return
+        case .idle, .error, .applied: break
+        }
+        guard let classifier = makeClassifier() else {
+            state = .error(AutoSortError.noModel.errorDescription ?? "")
+            return
+        }
         state = .analyzing
         do {
             let plan = try await classifier.proposePlan(
                 conversations: unfiledConversations,
-                 existingFolders: store.data.folders ?? [],
-                 depth: settings.depth)
-             self.plan = plan
-             state = .planReady
+                existingFolders: store.data.folders ?? [],
+                depth: settings.depth)
+            self.plan = plan
+            state = .planReady
         } catch {
-            state = .error(error.localisedDescription)
+            state = .error(error.localizedDescription)
         }
     }
 
@@ -67,41 +78,99 @@ final class AutoSortCoordinator: ObservableObject {
         state = .idle
     }
 
-    /// Applique uniquement les lignes cochÃ©es. Rien n'est dÃ©placÃ© sans le bouton Â» Ranger Â».
+    /// Applique uniquement les lignes cochÃ©es. Rien n'est dÃ©placÃ© sans le bouton Â« Ranger Â».
     func applyChecked() {
-        guard case .planReady = state, var plan = plan else { return }
-        let snapshot = AutoSortS[˜\ÚÝ
-ˆ›Û\œÎˆÝÜ™K™]K™›Û\œÈÏÈ×KˆÛÛ™\œØ][Û‘›Û\’QÎˆXÝ[Û˜\žJ[š\]YRÙ^\ÕÚ]˜[Y\Î‚ˆÝÜ™K™]K˜ÛÛ™\œØ][ÛœË›X\È
-	šY]ZYÝš[™Ë	™›Û\’QË]ZYÝš[™ÊHJJBˆ\ÝÖæ6†÷BÒ6æ:Ý‚ˆËÈKˆÜ°êX][ÛœÈHÜÜÚY\œÈ
-Û0êHH[ˆOˆURQ°êY[
-K‚ˆ˜\ˆÙ^UÒQˆÔÝš[™ÎˆURQHHÎ—Bˆ›ÜˆXÝ[Ûˆ[ˆ[‹˜ÚXÚÙY›Û\XÝ[ÛœÈÂˆYˆØ\ÙH˜Ü™X]J]Ù^K]˜[YKÊHHXÝ[Û‹šÚ[™ÂˆYˆ]YHÝÜ™K˜Ü™X]Q›Û\Š˜[YNˆ˜[YJHÈÙ^UÒQÚÙ^WHHYBˆBˆBˆËÈ‹ˆ™[›Û[XYÙ\È
-ÝZ›Ý\œÈ›ÜÜðê\Ë˜[XZ\ÈÚ[[˜ÚY]^
-K‚ˆ›ÜˆXÝ[Ûˆ[ˆ[‹˜ÚÚÙY›Û\XÝ[ÛœÈÂˆYˆØ\ÙHœ™[˜[YJ]›Û\’Q]™]Ó˜[YJHHXÝ[Û‹šÚ[™ÂˆÈHÝÜ™Kœ™[˜[YQ›Û\Š›Û\’Q˜[YNˆ™]Ó˜[YJBˆBˆBˆËÈËˆ\XÙ[Y[ÈHÛÛ™\œØ][ÛœÈÛØÚ0êY\Ë‚ˆ][Ý™\ÈH[‹˜ÚXÚÙY[Ý™\Âˆ]žRQHXÝ[Û˜\žJ[š\]YRÙ^\ÕÚ]˜[Y\ÎˆÝÜ™K™]K˜ÛÛ™\œØ][ÛœË›X\È
-	šY	
-HJBˆ›Üˆ[Ý™H[ˆ[Ý™\ÈÂˆÝX\™]ÛÛ™\œØ][ÛˆHžRQÛ[Ý™K˜ÛÛ™\œØ][Û’QH[ÙHÈÛÛ[YHBˆ]\™Ù]ˆURQÈHÂˆÝX\™]Ù^HH[Ý™K™›Û\’Ù^H[ÙHÈ™]\›ˆš[BˆYˆ]YHÚÙ^UÒQÚÙ^WHÈ™]\›ˆYBˆ™]\›ˆURQ
-]ZYÝš[™ÎˆÙ^JBˆJ
-BˆYˆÛÛ™\œØ][Û‹™›Û\’QOH\™Ù]ÂˆÈHÝÜ™K›[Ý™PÛÛ™\œØ][ÛœÊYÎˆÛ[Ý™K˜ÛÛ™\œØ][Û’QKÎˆ\™Ù]
-BˆBˆBˆËÈ\È™\\™[YÙ\ÈÛÛ[œ™YÚ\Ý°ê\È[œÈHÚYXØ\ˆ
-›Ú\ˆÝZYH	Ú[0êYÜ˜][ÛˆÝ\ˆH\™[Q˜]YŠK‚ˆ\œÚ\Ý™\\™[Ê[‹Ù^UÒQˆÙ^UÒQ
-B‚ˆ˜\ˆ\]YHÙ][™ÜÂˆ\]Yš\Ñ]™\\YYHYBˆÙ][™ÜÈH\]YˆØ]™TÙ][™ÜÊ
-BˆÈHÝÜ™Kœ\œÚ\Ý
+        guard case .planReady = state, let plan = plan else { return }
+        lastSnapshot = AutoSortSnapshot(
+            folders: store.data.folders ?? [],
+            conversationFolderIDs: Dictionary(uniqueKeysWithValues: store.data.conversations.map {
+                ($0.id.uuidString, $0.folderID?.uuidString)
+            }))
+        lastParentsSnapshot = Self.loadParents(defaults)
 
-BˆÝ]HH˜\YY
-\YYÛÝ[ˆ[Ý™\Ë˜ÛÝ[
-BˆB‚ˆËËÈ[›[][ÛˆÛÛ\0êHˆ™\Ý]\˜][ÛœÈ\ÈÜÜÚY\œÈ]\È˜]XÚ[Y[È	Ø]˜[H[ˆ
-šYËˆÊK‚ˆ[˜È[™Ó\Ý\XØ][ÛŠ
-HÂˆÝX\™Ø\ÙH˜\YYHÝ]K]Û˜\ÚÝH\ÝÛ˜\ÚÝ[ÙHÈ™]\›ˆBˆ]Ý\œ™[›Û\’QÈHÙ]
+        var keyToID: [String: UUID] = [:]
+        for action in plan.checkedFolderActions {
+            if case .create(let key, let name, _) = action.kind {
+                keyToID[key] = store.createFolder(name: name) ?? UUID()
+            }
+        }
+        for action in plan.checkedFolderActions {
+            switch action.kind {
+            case .create(let key, _, let parentKey):
+                guard let id = keyToID[key] else { continue }
+                setFolderParent(id, key: parentKey, keyToID: keyToID)
+            case .rename(let folderID, let newName):
+                _ = store.renameFolder(folderID, name: newName)
+            case .reparent(let folderID, let newParentKey):
+                setFolderParent(folderID, key: newParentKey, keyToID: keyToID)
+            }
+        }
+        let applied = plan.checkedMoves.filter { move in
+            store.moveConversations(ids: [move.conversationID],
+                                    to: resolveFolderKey(move.folderKey, keyToID: keyToID))
+        }
+        settings.hasEverApplied = true
+        saveSettings()
+        self.plan = nil
+        state = .applied(appliedCount: applied.count)
+    }
 
-ÝÜ™K™]K™›Û\œÈÏÈ×JK›X\È	šYJBˆËÈÜÜÚY\œÈÜ°êpê\È\ˆH[ˆˆÝ\™\Üê\È
-]\œÈÛÛ™\œØ][ÛœÈ™Y]šY[›™[Ø[œÈÜÜÚY\ŠK‚ˆ›Üˆ›Û\ˆ[ˆÝÜ™K™]K™›Û\œÈÏÈ×HÚ\™H\Û˜\ÚÝ™›Û\œË˜ÛÛZ[œÊÚ\™NˆÈ	šYOH›Û\‹šYJHÂˆÈHÝÜ™K™[]Q›Û\Š›Û\‹šY
-BˆBˆËÈ™[›Û[XYÙ\È[›[0ê\Ë‚ˆ›ÜˆÛ[ˆÛ˜\ÚÝ™›Û\œÈÂˆYˆ]Ý\œ™[H
-ÝÜ™K™]K™›Û\œÈÏÈ×JK™š\œÝ
-Ú\™NˆÈ	šYOHÛšYJKÝ\œ™[›˜[YHOHÛ›˜[YHÂˆÈHÝÜ™Kœ™[˜[YQ›Û\ŠÛšY˜[YNˆÛ›˜[YJBˆBˆBˆËÈ˜]XÚ[Y[È™\Ý]\°ê\ÈÛÛ™\œØ][Ûˆ\ˆÛÛ™\œØ][Û‹‚ˆ]Ý\œ™[QÈHÙ]
-ÝÜ™K™]K˜ÛÛ™\œØ][ÛœË›X\È	šYJBˆ›ÜˆÛÛ™\œØ][Ûˆ[ˆÝÜ™K™]K˜ÛÛ™\œØ][ÛœÈÚ\™HÝ\œ™[QË˜ÛÛZ[œÊÛÛ™\œØ][Û‹šY
-HÂˆ]™]š[Ý\ÈHÛ˜\ÚÝ˜ÛÛ™\œØ][Û‘›Û\’QÖØÛÛ™\œØ][Û‹šY]ZYÝš[™×HÏHš[ˆ]™]š[Ý\ÒQH™]š[Ý\Ë™›]X\
-URQš[š]
-]ZYÝš[™ÎŠJBˆYˆÛÛ™\œØ][Û‹™›Û\’QOH™]š[Ý\ÒQÂˆÈHÝÜ™K›[Ý™PÛÛ™\œØ][ÛœÊYÎˆØÛÛ™\œØ][Û‹šYKÎˆ™]š[Ý\ÒQ
-BˆBˆBˆÛX\”™\\™[Ê
-BˆÈHÝÜ™Kœ\œÚ\Ý
+    /// Annulation complÃ¨te de la derniÃ¨re application (fig. 3) :
+    /// dossiers, parents et rangements retrouvent leur instantanÃ© d'avant-plan.
+    func undo() {
+        defer {
+            lastSnapshot = nil
+            lastParentsSnapshot = nil
+            state = .idle
+        }
+        guard let snapshot = lastSnapshot else { return }
+        guard store.restoreAutoSortState(folders: snapshot.folders,
+                                         conversationFolderIDs: snapshot.conversationFolderIDs) else { return }
+        if let parents = lastParentsSnapshot {
+            Self.saveParents(parents, defaults)
+        } else {
+            defaults.removeObject(forKey: Self.folderParentsKey)
+        }
+    }
 
-Bˆ\ÝÖæ6†÷BÒæ–À¢7FFRÒæ–FÆP¢Ð ¢òòÔ$²¢Ò6–FV6"FRæW7F–ær‡&VçD”B’ÂVâGFVæFçBÆR6†×æF–b7W"6öçfW'6F–öäföÆFW"à ¢&—fFR7FF–2ÆWB&W&VçD¶W’Ò&WFõ6÷'BæföÆFW%&VçG2çc  ¢&—fFRgVæ2W'6—7E&W&VçG2…ÂÆã¢WFõ6÷'EÆâÂ¶W•Fô”C¢µ7G&–æs¢UT”EÒ’°¢f"&VçG3¢µ7G&–æs¢7G&–æsõÒÒ³£¥Ð¢f÷"7F–öâ–âÆâæ6†V6¶VDföÆFW$7F–öç2°¢–b66Ræ7&VFR†ÆWB¶W’ÂòÂÆWB&VçD¶W’’Ò7F–öâæ¶–æBÂÆWB–BÒ¶W•Fô”E¶¶W•Ò°¢ÆWB&VçD”C¢7G&–æsòÒ&VçD¶W’æfÆDÖ²¶W•Fô”E²CÓòçWV–E7G&–æróòUT”B‡WV–E7G&–æs¢C“òçWV–E7G&–ærÐ¢&VçG5¶–BçWV–E7G&–æuÒÒ&VçD”@¢Ð¢–b66Rç&W&VçB†ÆWBföÆFW$”BÂÆWB&VçD¶W’’Ò7F–öâæ¶–æB°¢ÆWB&VçD”C¢7G&–æsòÒ&VçD¶W’æfÆDÖ²¶W•Fô”E²CÓòçWV–E7G&–æróòUT”B‡WV–E7G&–æs¢C“òçWV–E7G&–ærÐ¢&VçG5¶föÆFW$”BçWV–E7G&–æuÒÒ&VçD”@¢Ð¢Ð¢wV&B&VçG2æ—4V×G’ÂÆWBFFÒG'“ò¥4ôäVæ6öFW"‚’æVæ6öFR‡&VçG2’VÇ6R²&WGW&âÐ¢FVfVÇG2ç6WB†FFÂf÷$¶W“¢6VÆbç&W&VçD¶W’¢Ð ¢&—fFRgVæ26ÆV%&W&VçG2‚’²FVfVÇG2ç&VÖ÷fTö&¦V7B†f÷$¶W“¢6VÆbç&W&VçD¶W’’Ð§Ð
+    private func resolveFolderKey(_ key: String?, keyToID: [String: UUID]) -> UUID? {
+        guard let key else { return nil }
+        if let id = keyToID[key] { return id }
+        guard let id = UUID(uuidString: key), folders.contains(where: { $0.id == id }) else { return nil }
+        return id
+    }
+
+    private func setFolderParent(_ folderID: UUID, key: String?, keyToID: [String: UUID]) {
+        var parents = Self.loadParents(defaults)
+        if let key {
+            guard let parentID = keyToID[key] ?? UUID(uuidString: key), parentID != folderID else { return }
+            parents[folderID.uuidString] = parentID.uuidString
+            guard !wouldCreateCycle(folderID: folderID, parents: parents) else { return }
+        } else {
+            parents[folderID.uuidString] = nil
+        }
+        Self.saveParents(parents, defaults)
+    }
+
+    private func wouldCreateCycle(folderID: UUID, parents: [String: String?]) -> Bool {
+        var current = parents[folderID.uuidString].flatMap({ $0 }).flatMap({ UUID(uuidString: $0) })
+        var seen: Set<UUID> = []
+        while let next = current {
+            if next == folderID || !seen.insert(next).inserted { return true }
+            current = parents[next.uuidString].flatMap({ $0 }).flatMap({ UUID(uuidString: $0) })
+        }
+        return false
+    }
+
+    private static func loadParents(_ defaults: UserDefaults) -> [String: String?] {
+        guard let data = defaults.data(forKey: folderParentsKey),
+              let parents = try? JSONDecoder().decode([String: String?].self, from: data) else { return [:] }
+        return parents
+    }
+
+    private static func saveParents(_ parents: [String: String?], _ defaults: UserDefaults) {
+        if let data = try? JSONEncoder().encode(parents) {
+            defaults.set(data, forKey: folderParentsKey)
+        }
+    }
+}

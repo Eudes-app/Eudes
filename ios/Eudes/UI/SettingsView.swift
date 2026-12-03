@@ -1460,6 +1460,7 @@ private struct AppearanceSettingsView: View {
 private struct ConversationSettingsView: View {
     @EnvironmentObject private var store: AppStore
     @State private var confirmErase = false
+    @State private var autoSortCoordinator: AutoSortCoordinator?
 
     var body: some View {
         SettingsForm {
@@ -1505,6 +1506,13 @@ private struct ConversationSettingsView: View {
                 Button("Effacer toutes les conversations", role: .destructive) { confirmErase = true }
             }
             .listRowBackground(Palette.surface)
+            if let autoSort = autoSortCoordinator {
+                AutoSortSettingsSection(coordinator: autoSort)
+                    .listRowBackground(Palette.surface)
+            }
+        }
+        .task {
+            autoSortCoordinator ??= AutoSortCoordinator(store: store, makeClassifier: store.makeAutoSortClassifier)
         }
         .alert("Effacer l’historique ?", isPresented: $confirmErase) {
             Button("Annuler", role: .cancel) {}

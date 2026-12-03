@@ -79,6 +79,8 @@ struct HistoryView: View {
     @State private var folderToDelete: ConversationFolder?
     @State private var movingSelection: HistoryMoveSelection?
     @State private var menu = HistoryMenuSnapshot()
+    @State private var autoSortCoordinator: AutoSortCoordinator?
+    @State private var showingAutoSortPlan = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -150,6 +152,13 @@ struct HistoryView: View {
                             }
                         }
                     }
+                    if let autoSort = autoSortCoordinator, case .applied(let count) = autoSort.state {
+                        Section {
+                            AutoSortUndoBanner(appliedCount: count, onUndo: autoSort.undo)
+                                .listRowInsets(EdgeInsets())
+                                .listRowBackground(Palette.historyBackground)
+                        }
+                    }
                     if menu.isSearching && menu.matchingCount == 0 {
                         Text("Aucun résultat.").foregroundStyle(Palette.muted)
                             .listRowBackground(Palette.historyBackground)
@@ -173,6 +182,10 @@ struct HistoryView: View {
                         store.newConversation(); close()
                     }, cancelSelection: {
                         selecting = false; selectedIDs.removeAll()
+                    }, autoSortDot: autoSortCoordinator?.showRedDot ?? false, autoSort: {
+                        guard let autoSort = autoSortCoordinator else { return }
+                        showingAutoSortPlan = true
+                        Task { await autoSort.buildPlan() }
                     }, close: close)
                 }
                 .toolbar {
@@ -204,6 +217,12 @@ struct HistoryView: View {
             }
         }
         .background(Palette.historyBackground)
+        .task {
+            autoSortCoordinator ??= AutoSortCoordinator(store: store, makeClassifier: store.makeAutoSortClassifier)
+        }
+        .sheet(isPresented: $showingAutoSortPlan) {
+            if let autoSort = autoSortCoordinator { AutoSortPlanView(coordinator: autoSort) }
+        }
         .sheet(item: $pendingDeletion) { conversation in
             ConversationDeletionSheet(conversation: conversation)
         }
@@ -290,6 +309,8 @@ private struct HistoryMenuHeader: View {
     let selecting: Bool
     let newConversation: () -> Void
     let cancelSelection: () -> Void
+    let autoSortDot: Bool
+    let autoSort: () -> Void
     let close: () -> Void
 
     var body: some View {
@@ -301,6 +322,7 @@ private struct HistoryMenuHeader: View {
                     RoundButton(symbol: "arrow.uturn.backward", label: "Annuler la sélection", action: cancelSelection)
                         .accessibilityIdentifier("history.cancelSelection")
                 } else {
+                    AutoSortEntryButton(showRedDot: autoSortDot, action: autoSort)
                     RoundButton(symbol: "square.and.pencil", label: "Nouvelle conversation", action: newConversation)
                         .accessibilityIdentifier("history.newConversation")
                 }
