@@ -1,0 +1,12 @@
+[project]
+name = "eudes-analyst"
+version = "0.1.0"
+description = "Agent conversationnel d'analyse de donnees, specialise Swift et le depot Eudes-app/Eudes"
+requires-python = ">=3.12"
+dependencies = [
+    "mistralai-agents[koyeb]>=1.1.2,<1.2",
+    "opentelemetry-sdk>=1.33,<1.46",
+]
+
+[tool.mistralai.agents]
+entrypoint = "main:agent"
