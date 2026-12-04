@@ -22,18 +22,18 @@ struct AutoSortPlanView: View {
                     }
                     .listRowBackground(Palette.surface)
                 }
-                if let plan = coordinator.$plan, !plan.wrappedValue.folderActions.isEmpty {
-                    Section("Arborescence proposée · \(plan.wrappedValue.checkedFolderActions.count) action(s)") {
-                        ForEach(plan.folderActions) { $action in
-                            PlanActionRow(action: $action)
+                if let plan = coordinator.plan, !plan.folderActions.isEmpty {
+                    Section("Arborescence proposée · \(plan.checkedFolderActions.count) action(s)") {
+                        ForEach(plan.folderActions) { action in
+                            PlanActionRow(action: binding(for: action, in: \.folderActions))
                                 .listRowBackground(Palette.surface)
                         }
                     }
                 }
-                if let plan = coordinator.$plan {
-                    Section("Conversations à ranger · \(plan.wrappedValue.moves.count) dont \(plan.wrappedValue.checkedMoves.count) proposées") {
-                        ForEach(plan.moves) { $move in
-                            PlanMoveRow(move: $move, coordinator: coordinator)
+                if let plan = coordinator.plan {
+                    Section("Conversations à ranger · \(plan.moves.count) dont \(plan.checkedMoves.count) proposées") {
+                        ForEach(plan.moves) { move in
+                            PlanMoveRow(move: binding(for: move, in: \.moves), coordinator: coordinator)
                                 .listRowBackground(Palette.surface)
                         }
                     }
@@ -57,6 +57,17 @@ struct AutoSortPlanView: View {
                 }
             }
         }
+    }
+}
+
+private extension AutoSortPlanView {
+    func binding<T: Identifiable>(for item: T, in keyPath: WritableKeyPath<AutoSortPlan, [T]>) -> Binding<T> {
+        Binding(
+            get: { coordinator.plan?.[keyPath: keyPath].first { $0.id == item.id } ?? item },
+            set: { newValue in
+                guard let index = coordinator.plan?.[keyPath: keyPath].firstIndex(where: { $0.id == item.id }) else { return }
+                coordinator.plan?.[keyPath: keyPath][index] = newValue
+            })
     }
 }
 
