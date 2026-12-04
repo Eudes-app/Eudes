@@ -81,6 +81,12 @@
 		CA1100000000000000000032 /* Eudes/Services/PocketCoreML/SentencePieceProto.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1100000000000000000031 /* Eudes/Services/PocketCoreML/SentencePieceProto.swift */; };
 		CA1100000000000000000042 /* Eudes/Services/PocketCoreML/SentencePieceTokenizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1100000000000000000041 /* Eudes/Services/PocketCoreML/SentencePieceTokenizer.swift */; };
 		CAFE00000000000000000004 /* Eudes/Resources/Licenses in Resources */ = {isa = PBXBuildFile; fileRef = CAFE00000000000000000005 /* Eudes/Resources/Licenses */; };
+		EA7E00000000000000000021 /* Eudes/Features/AutoSort/AutoSortModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7E00000000000000000011 /* Eudes/Features/AutoSort/AutoSortModels.swift */; };
+		EA7E00000000000000000022 /* Eudes/Features/AutoSort/AutoSortClassifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7E00000000000000000012 /* Eudes/Features/AutoSort/AutoSortClassifier.swift */; };
+		EA7E00000000000000000023 /* Eudes/Features/AutoSort/AutoSortCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7E00000000000000000013 /* Eudes/Features/AutoSort/AutoSortCoordinator.swift */; };
+		EA7E00000000000000000024 /* Eudes/UI/AutoSortPlanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7E00000000000000000014 /* Eudes/UI/AutoSortPlanView.swift */; };
+		EA7E00000000000000000025 /* Eudes/UI/AutoSortSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7E00000000000000000015 /* Eudes/UI/AutoSortSettingsSection.swift */; };
+		EA7E00000000000000000026 /* Eudes/UI/AutoSortEntryButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7E00000000000000000016 /* Eudes/UI/AutoSortEntryButton.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -192,6 +198,12 @@
 		CA1100000000000000000031 /* Eudes/Services/PocketCoreML/SentencePieceProto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/PocketCoreML/SentencePieceProto.swift; sourceTree = SOURCE_ROOT; };
 		CA1100000000000000000041 /* Eudes/Services/PocketCoreML/SentencePieceTokenizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/PocketCoreML/SentencePieceTokenizer.swift; sourceTree = SOURCE_ROOT; };
 		CAFE00000000000000000005 /* Eudes/Resources/Licenses */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Eudes/Resources/Licenses; sourceTree = SOURCE_ROOT; };
+		EA7E00000000000000000011 /* Eudes/Features/AutoSort/AutoSortModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Features/AutoSort/AutoSortModels.swift; sourceTree = SOURCE_ROOT; };
+		EA7E00000000000000000012 /* Eudes/Features/AutoSort/AutoSortClassifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Features/AutoSort/AutoSortClassifier.swift; sourceTree = SOURCE_ROOT; };
+		EA7E00000000000000000013 /* Eudes/Features/AutoSort/AutoSortCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Features/AutoSort/AutoSortCoordinator.swift; sourceTree = SOURCE_ROOT; };
+		EA7E00000000000000000014 /* Eudes/UI/AutoSortPlanView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/UI/AutoSortPlanView.swift; sourceTree = SOURCE_ROOT; };
+		EA7E00000000000000000015 /* Eudes/UI/AutoSortSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/UI/AutoSortSettingsSection.swift; sourceTree = SOURCE_ROOT; };
+		EA7E00000000000000000016 /* Eudes/UI/AutoSortEntryButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/UI/AutoSortEntryButton.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -225,6 +237,7 @@
 			children = (
 				13C4608B5138EBE9B3A45A55 /* App */,
 				2BA340BF271E1A0E2D6B10FC /* Core */,
+				EA7E00000000000000000001 /* Features */,
 				6B8B2B5CD808F874BF4EE1BA /* Services */,
 				6BCFDF74E09E3385B1DD91B6 /* UI */,
 				A4FF486DACFC029802E7AED6 /* Eudes/Assets.xcassets */,
@@ -291,6 +304,16 @@
 			name = Services;
 			sourceTree = "<group>";
 		};
+		EA7E00000000000000000001 /* Features */ = {
+			isa = PBXGroup;
+			children = (
+				EA7E00000000000000000011 /* Eudes/Features/AutoSort/AutoSortModels.swift */,
+				EA7E00000000000000000012 /* Eudes/Features/AutoSort/AutoSortClassifier.swift */,
+				EA7E00000000000000000013 /* Eudes/Features/AutoSort/AutoSortCoordinator.swift */,
+			);
+			name = Features;
+			sourceTree = "<group>";
+		};
 		6BCFDF74E09E3385B1DD91B6 /* UI */ = {
 			isa = PBXGroup;
 			children = (
@@ -305,6 +328,9 @@
 				BEEF00000000000000000004 /* Eudes/UI/VoiceAssistantView.swift */,
 				FACE05000000000000000021 /* Eudes/UI/VoiceActionView.swift */,
 				D0C000000000000000000022 /* Eudes/UI/DocumentViews.swift */,
+				EA7E00000000000000000014 /* Eudes/UI/AutoSortPlanView.swift */,
+				EA7E00000000000000000015 /* Eudes/UI/AutoSortSettingsSection.swift */,
+				EA7E00000000000000000016 /* Eudes/UI/AutoSortEntryButton.swift */,
 			);
 			name = UI;
 			sourceTree = "<group>";
@@ -525,6 +551,12 @@
 				CA4E0A0000000000000002 /* Eudes/UI/CameraPicker.swift in Sources */,
 				5BC1563BBA5197C59FE230D7 /* Eudes/UI/DesignSystem.swift in Sources */,
 				A7E0650EFFE7DA3BB61C5CF8 /* Eudes/UI/HistoryView.swift in Sources */,
+				EA7E00000000000000000021 /* Eudes/Features/AutoSort/AutoSortModels.swift in Sources */,
+				EA7E00000000000000000022 /* Eudes/Features/AutoSort/AutoSortClassifier.swift in Sources */,
+				EA7E00000000000000000023 /* Eudes/Features/AutoSort/AutoSortCoordinator.swift in Sources */,
+				EA7E00000000000000000024 /* Eudes/UI/AutoSortPlanView.swift in Sources */,
+				EA7E00000000000000000025 /* Eudes/UI/AutoSortSettingsSection.swift in Sources */,
+				EA7E00000000000000000026 /* Eudes/UI/AutoSortEntryButton.swift in Sources */,
 				C0CF018B6F6DCA4857B98F19 /* Eudes/UI/MessageView.swift in Sources */,
 				0DBD19FA00E702E581585D9C /* Eudes/UI/RootView.swift in Sources */,
 				F0DBAE453099B5D200C48281 /* AppleSpeechTranscription.swift in Sources */,

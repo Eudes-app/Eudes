@@ -115,6 +115,24 @@ class StagedTests(unittest.TestCase):
             self.assertEqual(results[0][0], "notes.md")
             self.assertIn("adresse réseau privée", results[0][2])
 
+    def test_non_utf8_bytes_in_the_diff_do_not_crash(self):
+        with tempfile.TemporaryDirectory() as directory:
+            def git(*args):
+                subprocess.run(["git", *args], cwd=directory, check=True, capture_output=True)
+
+            git("init", "-q")
+            git("config", "user.email", "12345+example@users.noreply.github.com")
+            git("config", "user.name", "guard")
+            with open(os.path.join(directory, "blob.bin"), "wb") as handle:
+                handle.write(b"prefix \xe9\x08 binary \xff tail\n")
+            git("add", "blob.bin")
+            previous = os.getcwd()
+            os.chdir(directory)
+            try:
+                self.assertEqual(guard.scan_staged(), [])
+            finally:
+                os.chdir(previous)
+
 
 if __name__ == "__main__":
     unittest.main()

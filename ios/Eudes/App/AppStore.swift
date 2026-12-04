@@ -1628,6 +1628,26 @@ final class AppStore: ObservableObject {
         return true
     }
 
+    /// Classifieur du rangement automatique (issue #45) : seul endroit avec client + clé.
+    func makeAutoSortClassifier() -> AutoSortClassifier? {
+        guard let profile = selectedServer, !currentModel.isEmpty else { return nil }
+        let key = (try? credential(for: profile)) ?? ""
+        return AutoSortClassifier(client: engine(for: profile), profile: profile, key: key, model: currentModel)
+    }
+
+    /// Restaure dossiers et rangements d'un instantané (annulation du plan, issue #45).
+    @discardableResult
+    func restoreAutoSortState(folders: [ConversationFolder], conversationFolderIDs: [String: String?]) -> Bool {
+        let previous = data
+        data.folders = folders
+        for index in data.conversations.indices {
+            let key = data.conversations[index].id.uuidString
+            data.conversations[index].folderID = conversationFolderIDs[key].flatMap({ $0 }).flatMap({ UUID(uuidString: $0) })
+        }
+        guard persistFolderChanges(previous: previous) else { return false }
+        return true
+    }
+
     @discardableResult private func deleteConversation(_ conversation: Conversation) -> Bool {
         guard let stored = data.conversations.first(where: { $0.id == conversation.id }),
               !stored.messages.contains(where: { $0.remoteResponse != nil || $0.remoteSubmissionPending == true }),
