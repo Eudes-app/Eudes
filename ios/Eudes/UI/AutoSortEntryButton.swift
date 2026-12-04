@@ -18,7 +18,7 @@ struct AutoSortEntryButton: View {
                     .offset(x: 1, y: -1)
                      .accessibilityHidden(true)
             }
-        .}
-         .accessibilityIdentifier("history.autoSort")
+        }
+        .accessibilityIdentifier("history.autoSort")
     }
 }
