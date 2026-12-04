@@ -216,8 +216,9 @@ final class WebSearchTests: XCTestCase {
         XCTAssertThrowsError(try WebSearchClient.parse("<html>Unexpected HTML</html>")) {
             XCTAssertEqual($0 as? WebSearchError, .invalidResponse)
         }
-        XCTAssertThrowsError(try WebSearchClient.parse(String(repeating: "a", count: DirectWebSearchTransport.maximumBytes + 1))) {
-            XCTAssertEqual($0 as? WebSearchError, .responseTooLarge)
+        // No size ceiling anymore: a huge HTML answer is parsed, not rejected for its size.
+        XCTAssertThrowsError(try WebSearchClient.parse(String(repeating: "a", count: 10 * 1_024 * 1_024))) {
+            XCTAssertEqual($0 as? WebSearchError, .invalidResponse)
         }
     }
 
@@ -241,9 +242,7 @@ final class WebSearchTests: XCTestCase {
         }
         XCTAssertThrowsError(try DirectWebSearchTransport.validate(response(mime: "application/json")))
         XCTAssertThrowsError(try DirectWebSearchTransport.validate(response(host: "localhost")))
-        XCTAssertThrowsError(try DirectWebSearchTransport.validate(response(length: DirectWebSearchTransport.maximumBytes + 1))) {
-            XCTAssertEqual($0 as? WebSearchError, .responseTooLarge)
-        }
+        XCTAssertNoThrow(try DirectWebSearchTransport.validate(response(length: 10 * 1_024 * 1_024)))
     }
 
     func testRedirectDelegateRejectsEvenPublicRedirects() {

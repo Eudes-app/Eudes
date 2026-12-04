@@ -52,7 +52,7 @@ Après envoi, Eudes prépare la recherche avant la synthèse du modèle. Déplie
 
 Le moteur HTML n’offre pas de contrat d’API stable. Un CAPTCHA, HTTP 202/403/429, un changement de format, l’absence de résultats ou une panne fait échouer la recherche. En mode outils, le modèle peut reformuler dans les limites prévues. Si aucune recherche n’aboutit, la synthèse est arrêtée avec une erreur ; Eudes ne la présente pas comme documentée. Une page illisible laisse son extrait disponible, clairement identifié comme tel. Hors commande explicite reconnue, une décision du modèle de ne lancer aucun outil permet une réponse ordinaire sans nouvelles sources.
 
-Une recherche a un délai d’inactivité de 15 secondes, un délai total de 25 secondes et une limite de réponse de 512 Kio. Chaque résultat fournit son extrait complet et un titre de 300 caractères.
+Une recherche a un délai d’inactivité de 15 secondes et un délai total de 25 secondes, sans plafond de taille sur la réponse HTML. Chaque résultat fournit son extrait complet et un titre de 300 caractères.
 
 `web_fetch` accepte uniquement le numéro d’une source obtenue pendant ce tour, jamais une URL inventée par le modèle. HTTPS sur le port 443 est obligatoire. Toutes les adresses DNS doivent être publiques ; la connexion utilise une adresse IP validée, avec vérification du certificat TLS pour le nom du site, afin d’éviter une seconde résolution. Les redirections, cookies, identifiants, réponses comprimées, PDF et JavaScript sont refusés. HTML, XHTML, texte brut et Markdown sont acceptés. Le délai total est de 15 secondes, résolution DNS comprise. Le résultat est le texte extrait de la page, sans garantie de lecture intégrale.
 

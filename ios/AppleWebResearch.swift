@@ -184,8 +184,6 @@ actor AppleWebToolExecution {
     static let payloadOverheadBytes = 1_500
     /// A result table only needs its first entries; later results are rarely read.
     static let maximumSourcesPerSearch = 4
-    /// One fetched page is capped so a single read cannot consume the whole allowance.
-    static let maximumPageBytes = 2_400
     private var tail: Task<Void, Never>?
 
     init(search: any WebSearching, pageReader: any WebPageReading, budget: Int, byteBudget: Int?,
@@ -296,11 +294,10 @@ actor AppleWebToolExecution {
                     try Task.checkCancellation()
                     guard !closed else { throw CancellationError() }
                     guard page.url == source.url, page.kind == .page else { throw WebSearchError.invalidResponse }
-                    // Keep the page inside what the model can still accept; a single page
-                    // never needs more than the shared page allowance.
+                    // Only the model window's remaining budget may shorten a page:
+                    // there is no fixed per-page ceiling anymore.
                     if let remaining = remainingToolBytes {
-                        page.excerpt = UTF8Text.shortened(page.excerpt,
-                                                          toByteCount: min(remaining, Self.maximumPageBytes))
+                        page.excerpt = UTF8Text.shortened(page.excerpt, toByteCount: remaining)
                     }
                     context.sources[number - 1] = page
                     HybridWebResearch.transition(activity, to: .succeeded, trace: &trace)
