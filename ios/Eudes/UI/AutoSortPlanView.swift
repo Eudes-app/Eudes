@@ -22,17 +22,17 @@ struct AutoSortPlanView: View {
                     }
                     .listRowBackground(Palette.surface)
                 }
-                if let plan = coordinator.plan, !plan.folderActions.isEmpty {
-                    Section("Arborescence proposée · \(plan.checkedFolderActions.count) action(s)") {
-                        ForEach($plan.folderActions) { $action in
+                if let plan = coordinator.$plan, !plan.wrappedValue.folderActions.isEmpty {
+                    Section("Arborescence proposée · \(plan.wrappedValue.checkedFolderActions.count) action(s)") {
+                        ForEach(plan.folderActions) { $action in
                             PlanActionRow(action: $action)
                                 .listRowBackground(Palette.surface)
                         }
                     }
                 }
-                if let plan = coordinator.plan {
-                    Section("Conversations à ranger · \(plan.moves.count) dont \(plan.checkedMoves.count) proposées") {
-                        ForEach($plan.moves) { $move in
+                if let plan = coordinator.$plan {
+                    Section("Conversations à ranger · \(plan.wrappedValue.moves.count) dont \(plan.wrappedValue.checkedMoves.count) proposées") {
+                        ForEach(plan.moves) { $move in
                             PlanMoveRow(move: $move, coordinator: coordinator)
                                 .listRowBackground(Palette.surface)
                         }

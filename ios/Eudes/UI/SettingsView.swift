@@ -1512,7 +1512,9 @@ private struct ConversationSettingsView: View {
             }
         }
         .task {
-            autoSortCoordinator ??= AutoSortCoordinator(store: store, makeClassifier: store.makeAutoSortClassifier)
+            if autoSortCoordinator == nil {
+                autoSortCoordinator = AutoSortCoordinator(store: store, makeClassifier: store.makeAutoSortClassifier)
+            }
         }
         .alert("Effacer l’historique ?", isPresented: $confirmErase) {
             Button("Annuler", role: .cancel) {}

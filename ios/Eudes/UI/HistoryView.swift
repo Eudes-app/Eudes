@@ -218,7 +218,9 @@ struct HistoryView: View {
         }
         .background(Palette.historyBackground)
         .task {
-            autoSortCoordinator ??= AutoSortCoordinator(store: store, makeClassifier: store.makeAutoSortClassifier)
+            if autoSortCoordinator == nil {
+                autoSortCoordinator = AutoSortCoordinator(store: store, makeClassifier: store.makeAutoSortClassifier)
+            }
         }
         .sheet(isPresented: $showingAutoSortPlan) {
             if let autoSort = autoSortCoordinator { AutoSortPlanView(coordinator: autoSort) }

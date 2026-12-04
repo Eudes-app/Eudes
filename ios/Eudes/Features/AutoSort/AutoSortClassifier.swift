@@ -140,8 +140,8 @@ final class AutoSortClassifier {
     private static func extractJSON(_ text: String) -> String? {
         var cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if cleaned.hasPrefix("```") {
-            cleaned = cleaned.dropFirst(3)
-            if cleaned.hasPrefix("json") { cleaned = cleaned.dropFirst(4) }
+            cleaned = String(cleaned.dropFirst(3))
+            if cleaned.hasPrefix("json") { cleaned = String(cleaned.dropFirst(4)) }
             if let end = cleaned.lastIndex(of: "`") { cleaned = String(cleaned[..<end]) }
         }
         guard let start = cleaned.firstIndex(of: "{"), let end = cleaned.lastIndex(of: "}") else { return nil }
