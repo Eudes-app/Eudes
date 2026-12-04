@@ -68,7 +68,7 @@ struct VoiceAssistantView: View {
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                                 .accessibilityIdentifier("voice.currentModel")
-                            VoiceWebSearchIndicator(mode: store.voiceWebSearchMode)
+                            VoiceWebSearchIndicator(mode: store.effectiveVoiceWebSearchMode)
                             if !model.transcript.isEmpty, currentWebResearchTrace != nil,
                                model.phase == .thinking || model.phase == .speaking || model.phase == .complete || model.phase.isFailure {
                                 WebResearchActivityView(trace: currentWebResearchTrace)
@@ -153,7 +153,7 @@ struct VoiceAssistantView: View {
                     return "Action annulée."
                 }
                 if !VoiceAction.shouldInterpretAction(question, hasClarification: !clarificationContext.isEmpty,
-                                                      voiceWebMode: store.voiceWebSearchMode) {
+                                                      voiceWebMode: store.effectiveVoiceWebSearchMode) {
                     return try await answerInVoiceConversation(question)
                 }
                 let direct = VoiceAction.direct(question)

@@ -720,6 +720,44 @@ final class WebSearchStoreTests: XCTestCase {
         // This fixture does not summarize semantically: only the summarizer's input is verified.
     }
 
+    func testMasterSwitchDisablesAllWebSearchAndPersists() async throws {
+        let fixture = try makeFixture()
+        defer { fixture.cleanUp() }
+        XCTAssertTrue(fixture.store.webSearchMasterEnabled)
+        fixture.store.setChatWebSearchMode(.allConversations)
+        XCTAssertTrue(fixture.store.webSearchEnabled)
+        fixture.store.setWebSearchMasterEnabled(false)
+        XCTAssertFalse(fixture.store.webSearchEnabled)
+        fixture.store.setVoiceWebSearchMode(.always)
+        XCTAssertEqual(fixture.store.effectiveVoiceWebSearchMode, .disabled)
+        let sent = await fixture.store.sendChecked("Recherche les trains")
+        XCTAssertTrue(sent)
+        await finish(fixture.store)
+        let queries = await fixture.web.queries
+        XCTAssertTrue(queries.isEmpty)
+
+        let reopened = reopen(fixture)
+        XCTAssertFalse(reopened.webSearchMasterEnabled)
+        XCTAssertFalse(reopened.webSearchEnabled)
+        XCTAssertEqual(reopened.effectiveVoiceWebSearchMode, .disabled)
+    }
+
+    func testFirstWebActivationShowsEngineNoticeOnlyOnce() throws {
+        let fixture = try makeFixture()
+        defer { fixture.cleanUp() }
+        XCTAssertFalse(fixture.store.showWebSearchEngineNotice)
+        fixture.store.webSearchEnabled = true
+        XCTAssertTrue(fixture.store.showWebSearchEngineNotice)
+        fixture.store.dismissWebSearchEngineNotice()
+        fixture.store.webSearchEnabled = false
+        fixture.store.webSearchEnabled = true
+        XCTAssertFalse(fixture.store.showWebSearchEngineNotice, "La notice moteur ne doit apparaître qu'une fois")
+
+        let reopened = reopen(fixture)
+        reopened.setVoiceWebSearchMode(.always)
+        XCTAssertFalse(reopened.showWebSearchEngineNotice)
+    }
+
     private func finish(_ store: AppStore) async {
         for _ in 0..<2000 where store.isGenerating { await Task.yield() }
         XCTAssertFalse(store.isGenerating, "The deterministic fixture should finish")
