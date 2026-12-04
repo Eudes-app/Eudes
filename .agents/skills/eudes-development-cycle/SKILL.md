@@ -11,6 +11,8 @@ Use this skill to report progress during Eudes development. It provides developm
 
 Identify the relevant checkout and preserve unrelated work. Use an issue with acceptance criteria, a dedicated issue-linked branch and a linked pull request; avoid duplicates. Present a new issue's title and content for agreement before creation unless that agreement is already given. Link the PR with a GitHub closing reference such as `Closes #123`. Review the changes and make the necessary corrections, or state that Corrections is not needed.
 
+Commits and branches follow Conventional Commits (issue #60): commit header `<type>(<scope>): <sujet>` with type among `feat fix docs style refactor perf test build ci chore revert`, subject in French, imperative, no trailing period, issue references in the body; branch `<type>/<slug-kebab>-<issue number>`. The rule is enforced by `.githooks/commit-msg` and documented in [AGENTS.md](../../../AGENTS.md#commit-and-branch-conventions).
+
 The repository is public: never write a real name, e-mail, postal address, phone number, device identifier, Apple Team ID, private network address, token or key in code, docs, commits, issues, pull requests, review comments, screenshots or artifacts. See [AGENTS.md](../../../AGENTS.md#never-publish-personal-data) for the neutral labels and example values to use instead.
 
 ## Separation from GitHub Actions
@@ -29,7 +31,8 @@ Verify the issue, current PR SHA, Actions runs and actual project values before 
 
 The **Développement** view uses `Workflow développement`. **Validation iPhone** uses the field of the same name. `Livraison finale` records manual validation, compilation and fusion. **Historique livraison** and the legacy `Status` preserve older tracking. Read and explain discrepancies; this skill does not move or delete their cards.
 
-Installation on a device is manual (`tools/build-device.sh`, then `tools/install-iphone.py`); it produces no CI evidence, and final validation is satisfied by a human approval of the pull request at the exact commit. Neither an unsigned Release build nor a merge proves installation, and installation itself does not prove launch, gestures, Siri, microphone, VoiceOver or acceptance of a feature. If `iphone-requis` is present, report iPhone validation as required. Otherwise, state when the iPhone path was not requested or is unnecessary; do not present it as an automatic blocker.
+Installation on a device is manual (`tools/build-device.sh`, then `
+tools/install-iphone.py`); it produces no CI evidence, and final validation is satisfied by a human approval of the pull request at the exact commit. Neither an unsigned Release build nor a merge proves installation, and installation itself does not prove launch, gestures, Siri, microphone, VoiceOver or acceptance of a feature. If `iphone-requis` is present, report iPhone validation as required. Otherwise, state when the iPhone path was not requested or is unnecessary; do not present it as an automatic blocker.
 
 When code changes or a defect is reported, reflect the current Corrections/review/validation state and evidence. Changing the displayed circles does not change GitHub labels, approvals or project fields. Leave enforcement of invalidations and transitions to Actions.
 
@@ -37,6 +40,6 @@ When code changes or a defect is reported, reflect the current Corrections/revie
 
 When reporting the state of an issue or PR in chat, identify/link it and show one compact Markdown line in this exact shape:
 
-🟢 Issue #N ──► 🟢 Branche + PR ──► 🟢 CI n/n ──► 🟢 Review ──► 🔘 Merge main ──► 🔘 Build IPA
+🟢 Issue #N ──▶ 🟢 Branche + PR ──▶ 🟢 CI n/n ──▶ 🟢 Review ──▶ 🔓 Merge main ──▶ 🔓 Build IPA
 
-Each stage carries a short annotation underneath (branch name, checks passed, label name, merge mode, workflow name). Legend: 🟢 completed, 🔘 pending, 🔵 in progress, 🔴 blocked/failed. Base statuses on verified evidence for the relevant revision; do not invent completed actions. Show regression or invalidated evidence in the displayed statuses, without triggering corrective automation from this skill.
+Each stage carries a short annotation underneath (branch name, checks passed, label name, merge mode, workflow name). Legend: 🟢 completed, 🔓 pending, 🟡 in progress, 🔴 blocked/failed. Base statuses on verified evidence for the relevant revision; do not invent completed actions. Show regression or invalidated evidence in the displayed statuses, without triggering corrective automation from this skill.
