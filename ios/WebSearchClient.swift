@@ -199,6 +199,10 @@ enum WebSearchError: LocalizedError, Equatable {
 struct WebSearchClient: WebSearching {
     var transport: any WebSearchTransport = DirectWebSearchTransport()
 
+    /// Results kept per search: more sources give the model better recall, while the
+    /// excerpt budget still caps what actually reaches the context window.
+    static let maximumResults = 10
+
     /// The engine's anti-abuse edge occasionally drops the TLS handshake (`-1200`) or the
     /// connection (`-1005`). One short retry separates that transient refusal from a device
     /// that is really offline, instead of blaming the user's network for a server-side drop.
@@ -291,7 +295,7 @@ struct WebSearchClient: WebSearching {
             guard !title.isEmpty, !snippet.isEmpty else { continue }
             seen.insert(url.absoluteString)
             sources.append(WebSource(url: url, title: title, excerpt: snippet, kind: .searchSnippet))
-            if sources.count == 5 { break }
+            if sources.count == maximumResults { break }
         }
         guard !sources.isEmpty else {
             if lower.contains("no-results") || lower.contains("no results found") { throw WebSearchError.noResults }

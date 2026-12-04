@@ -170,11 +170,16 @@ final class AppStore: ObservableObject {
     @Published private(set) var isGenerating = false
     @Published private(set) var chatWebSearchMode: ChatWebSearchMode
     @Published private(set) var voiceWebSearchMode: VoiceWebSearchMode
+    @Published private(set) var webSearchMasterEnabled: Bool
+    @Published private(set) var showWebSearchEngineNotice = false
     @Published private(set) var webToolCallLimit: Int
+    private let webSearchMasterEnabledKey = "webSearchMasterEnabled"
+    private let webSearchEngineNoticeKey = "webSearchEngineNoticeSeenV1"
     @Published private var draftWebSearchEnabled = false
     var canToggleConversationWebSearch: Bool { chatWebSearchMode == .perConversation }
     var webSearchEnabled: Bool {
         get {
+            guard webSearchMasterEnabled else { return false }
             switch chatWebSearchMode {
             case .disabled: return false
             case .allConversations: return true
@@ -183,6 +188,7 @@ final class AppStore: ObservableObject {
         }
         set {
             guard canToggleConversationWebSearch, !isGenerating, !isPreparingSend else { return }
+            if newValue { maybeShowWebSearchEngineNotice() }
             if let index = currentIndex {
                 let previous = data.conversations[index].webSearchEnabled
                 data.conversations[index].webSearchEnabled = newValue
@@ -192,20 +198,39 @@ final class AppStore: ObservableObject {
             }
         }
     }
+    /// Voice search actually allowed right now: a fully disabled Web overrides the mode.
+    var effectiveVoiceWebSearchMode: VoiceWebSearchMode {
+        webSearchMasterEnabled ? voiceWebSearchMode : .disabled
+    }
     var retryUsesWebSearch: Bool {
         guard let question = current?.messages.last(where: { $0.role == .user }) else { return false }
-        return question.isVoiceRequest == true ? voiceWebSearchMode.shouldSearch(for: question.text) : webSearchEnabled
+        return question.isVoiceRequest == true ? effectiveVoiceWebSearchMode.shouldSearch(for: question.text) : webSearchEnabled
     }
     func setChatWebSearchMode(_ mode: ChatWebSearchMode) {
         guard !isGenerating, !isPreparingSend else { return }
         chatWebSearchMode = mode
         defaults.set(mode.rawValue, forKey: "chatWebSearchMode")
+        if mode != .disabled { maybeShowWebSearchEngineNotice() }
     }
     func setVoiceWebSearchMode(_ mode: VoiceWebSearchMode) {
         guard !isGenerating, !isPreparingSend else { return }
         voiceWebSearchMode = mode
         defaults.set(mode.rawValue, forKey: "voiceWebSearchMode")
+        if mode != .disabled { maybeShowWebSearchEngineNotice() }
     }
+    func setWebSearchMasterEnabled(_ enabled: Bool) {
+        guard !isGenerating, !isPreparingSend, enabled != webSearchMasterEnabled else { return }
+        webSearchMasterEnabled = enabled
+        defaults.set(enabled, forKey: webSearchMasterEnabledKey)
+        if enabled { maybeShowWebSearchEngineNotice() }
+    }
+    /// One-time notice: searches go straight from the iPhone to DuckDuckGo's HTML engine.
+    private func maybeShowWebSearchEngineNotice() {
+        guard !defaults.bool(forKey: webSearchEngineNoticeKey) else { return }
+        defaults.set(true, forKey: webSearchEngineNoticeKey)
+        showWebSearchEngineNotice = true
+    }
+    func dismissWebSearchEngineNotice() { showWebSearchEngineNotice = false }
     func setWebToolCallLimit(_ value: Int) {
         guard !isGenerating, !isPreparingSend else { return }
         webToolCallLimit = WebResearchBudget.normalized(value)
@@ -993,6 +1018,7 @@ final class AppStore: ObservableObject {
         voiceResponseInstruction = VoiceResponseInstruction.selected(defaults: defaults)
         chatWebSearchMode = ChatWebSearchMode(rawValue: defaults.string(forKey: "chatWebSearchMode") ?? "") ?? .perConversation
         voiceWebSearchMode = VoiceWebSearchMode(rawValue: defaults.string(forKey: "voiceWebSearchMode") ?? "") ?? .disabled
+        webSearchMasterEnabled = defaults.object(forKey: webSearchMasterEnabledKey) as? Bool ?? true
         webToolCallLimit = WebResearchBudget.selected(defaults: defaults)
         liquidGlassEnabled = defaults.object(forKey: "liquidGlassEnabled") as? Bool ?? true
         automaticKeyboard = defaults.bool(forKey: "automaticConversationKeyboard")
@@ -1812,7 +1838,7 @@ final class AppStore: ObservableObject {
         }
         data.selectedConversationID = conversation.id
         guard send(text, imagesOverride: [], allowContinuedProcessing: false,
-                   useWeb: voiceWebSearchMode.shouldSearch(for: text), isVoiceRequest: true) else {
+                   useWeb: effectiveVoiceWebSearchMode.shouldSearch(for: text), isVoiceRequest: true) else {
             data = previous
             throw EudesShortcutError.sendFailed
         }

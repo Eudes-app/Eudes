@@ -673,12 +673,14 @@ struct ChatView: View {
                     .alert("Pièces jointes", isPresented: Binding(get: { attachmentExplanation != nil }, set: { if !$0 { attachmentExplanation = nil } })) {
                         Button("OK", role: .cancel) { attachmentExplanation = nil }
                     } message: { Text(attachmentExplanation ?? "") }
-                    WebSearchComposerButton(enabled: Binding(
-                                                get: { store.webSearchEnabled },
-                                                set: { store.webSearchEnabled = $0 }
-                                            ), mode: store.chatWebSearchMode,
-                                            canToggle: store.canToggleConversationWebSearch,
-                                            disabled: store.isGenerating || store.isPreparingSend)
+                    if store.webSearchMasterEnabled {
+                        WebSearchComposerButton(enabled: Binding(
+                                                    get: { store.webSearchEnabled },
+                                                    set: { store.webSearchEnabled = $0 }
+                                                ), mode: store.chatWebSearchMode,
+                                                canToggle: store.canToggleConversationWebSearch,
+                                                disabled: store.isGenerating || store.isPreparingSend)
+                    }
                     Spacer(minLength: 8)
                     Button {
                         let current = draft
