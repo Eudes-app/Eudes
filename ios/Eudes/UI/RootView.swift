@@ -150,6 +150,11 @@ struct RootView: View {
         .alert("Eudes", isPresented: Binding(get: { store.notice != nil }, set: { if !$0 { store.notice = nil } })) {
             Button("Fermer", role: .cancel) { store.notice = nil }
         } message: { Text(store.notice ?? "") }
+        .alert("Recherche Web", isPresented: Binding(get: { store.showWebSearchEngineNotice }, set: { if !$0 { store.dismissWebSearchEngineNotice() } })) {
+            Button("OK", role: .cancel) { store.dismissWebSearchEngineNotice() }
+        } message: {
+            Text("Tes recherches partent directement de ton iPhone vers DuckDuckGo, sans compte ni clé API. Le moteur voit ta requête et l'adresse IP de ton iPhone. Tu peux couper complètement la recherche Web dans Réglages → Recherche Web.")
+        }
     }
 
     /// En-tête de session : rend le journal relisible des jours plus tard.
@@ -527,7 +532,7 @@ private struct BackgroundVoiceVisual: View {
                 }
                 HStack(spacing: 6) {
                     Label("Web", systemImage: "globe")
-                    Text(store.voiceWebSearchMode.title)
+                    Text(store.effectiveVoiceWebSearchMode.title)
                 }
                 .font(.caption).foregroundStyle(Palette.muted)
                 .padding(.top, 12)
@@ -602,7 +607,7 @@ private struct BackgroundVoiceVisual: View {
     private func routeAction(_ question: String) async throws -> String? {
         guard scenePhase == .active, UIApplication.shared.isProtectedDataAvailable else { return nil }
         guard VoiceAction.shouldInterpretAction(question, hasClarification: !clarificationContext.isEmpty,
-                                                voiceWebMode: store.voiceWebSearchMode) else { return nil }
+                                                voiceWebMode: store.effectiveVoiceWebSearchMode) else { return nil }
         let direct = VoiceAction.direct(question)
         let request = clarificationContext.isEmpty ? question : clarificationContext + "\nPrécision : " + question
         let action: VoiceAction
