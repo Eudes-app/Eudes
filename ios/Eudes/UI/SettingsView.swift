@@ -1555,6 +1555,14 @@ private struct WebSearchSettingsSection: View {
 
     var body: some View {
         Section {
+            Toggle(isOn: Binding(
+                get: { store.webSearchMasterEnabled },
+                set: { store.setWebSearchMasterEnabled($0) }
+            )) {
+                Text("Recherche Web")
+            }
+            .accessibilityIdentifier("webSearch.masterToggle")
+
             Picker("Chat", selection: Binding(
                 get: { store.chatWebSearchMode },
                 set: { store.setChatWebSearchMode($0) }
@@ -1564,6 +1572,7 @@ private struct WebSearchSettingsSection: View {
                 }
             }
             .pickerStyle(.navigationLink)
+            .disabled(!store.webSearchMasterEnabled)
             .accessibilityIdentifier("webSearch.chatMode")
 
             Picker("Vocal", selection: Binding(
@@ -1575,7 +1584,10 @@ private struct WebSearchSettingsSection: View {
                 }
             }
             .pickerStyle(.navigationLink)
+            .disabled(!store.webSearchMasterEnabled)
             .accessibilityIdentifier("webSearch.voiceMode")
+        } footer: {
+            Text("Désactivée, la recherche Internet est complètement coupée : aucune recherche, et le bouton globe disparaît du chat. Les recherches partent directement de l'iPhone vers DuckDuckGo, sans compte ni clé.")
         }
         .listRowBackground(Palette.surface)
         .listRowSeparatorTint(Palette.border)
