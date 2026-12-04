@@ -25,7 +25,7 @@ struct AutoSortPlanView: View {
                 if let plan = coordinator.plan, !plan.folderActions.isEmpty {
                     Section("Arborescence proposée · \(plan.checkedFolderActions.count) action(s)") {
                         ForEach(plan.folderActions) { action in
-                            PlanActionRow(action: binding(for: action, in: \.folderActions))
+                            PlanActionRow(action: folderActionBinding(action))
                                 .listRowBackground(Palette.surface)
                         }
                     }
@@ -33,7 +33,7 @@ struct AutoSortPlanView: View {
                 if let plan = coordinator.plan {
                     Section("Conversations à ranger · \(plan.moves.count) dont \(plan.checkedMoves.count) proposées") {
                         ForEach(plan.moves) { move in
-                            PlanMoveRow(move: binding(for: move, in: \.moves), coordinator: coordinator)
+                            PlanMoveRow(move: moveBinding(move), coordinator: coordinator)
                                 .listRowBackground(Palette.surface)
                         }
                     }
@@ -61,12 +61,21 @@ struct AutoSortPlanView: View {
 }
 
 private extension AutoSortPlanView {
-    func binding<T: Identifiable>(for item: T, in keyPath: WritableKeyPath<AutoSortPlan, [T]>) -> Binding<T> {
+    func folderActionBinding(_ action: PlanFolderNode) -> Binding<PlanFolderNode> {
         Binding(
-            get: { coordinator.plan?.[keyPath: keyPath].first { $0.id == item.id } ?? item },
+            get: { coordinator.plan?.folderActions.first { $0.id == action.id } ?? action },
             set: { newValue in
-                guard let index = coordinator.plan?.[keyPath: keyPath].firstIndex(where: { $0.id == item.id }) else { return }
-                coordinator.plan?.[keyPath: keyPath][index] = newValue
+                guard let index = coordinator.plan?.folderActions.firstIndex(where: { $0.id == action.id }) else { return }
+                coordinator.plan?.folderActions[index] = newValue
+            })
+    }
+
+    func moveBinding(_ move: PlanMove) -> Binding<PlanMove> {
+        Binding(
+            get: { coordinator.plan?.moves.first { $0.id == move.id } ?? move },
+            set: { newValue in
+                guard let index = coordinator.plan?.moves.firstIndex(where: { $0.id == move.id }) else { return }
+                coordinator.plan?.moves[index] = newValue
             })
     }
 }
