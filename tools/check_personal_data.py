@@ -71,7 +71,7 @@ def findings(line: str) -> list[str]:
 
 def scan_staged() -> list[tuple[str, int, list[str]]]:
     diff = subprocess.run(["git", "diff", "--cached", "--unified=0", "--no-color", "--no-ext-diff"],
-                          capture_output=True, text=True, check=True).stdout
+                          capture_output=True, check=True).stdout.decode("utf-8", errors="replace")
     results, current, last_line, checked = [], None, 0, {}
     for raw in diff.splitlines():
         if raw.startswith("+++ "):
