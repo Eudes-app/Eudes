@@ -16,64 +16,68 @@ struct AutoSortPlanView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Le modèle actif propose un plan pour tes \(coordinator.unfiledCount) conversations sans dossier.")
                                 .font(.subheadline)
-                              Text("Analyse à partir des titres et des résumés de contexte. Juste les cases, puis applique.")
+                            Text("Analyse à partir des titres et des résumés de contexte. Juste les cases, puis applique.")
                                 .font(.caption).foregroundStyle(Palette.muted)
-                     }
+                        }
+                    }
                     .listRowBackground(Palette.surface)
                 }
                 if let plan = coordinator.plan, !plan.folderActions.isEmpty {
                     Section("Arborescence proposée · \(plan.checkedFolderActions.count) action(s)") {
                         ForEach($plan.folderActions) { $action in
                             PlanActionRow(action: $action)
-                               .listRowBackground(Palette.surface)
+                                .listRowBackground(Palette.surface)
                         }
-                     }
+                    }
+                }
                 if let plan = coordinator.plan {
                     Section("Conversations à ranger · \(plan.moves.count) dont \(plan.checkedMoves.count) proposées") {
                         ForEach($plan.moves) { $move in
                             PlanMoveRow(move: $move, coordinator: coordinator)
-                               .listRowBackground(Palette.surface)
-                       }
+                                .listRowBackground(Palette.surface)
+                        }
+                    }
                 }
-              }
-           .listStyle(.insetGrouped)
+            }
+            .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
-             .themedPanel(background: Palette.historyBackground)
+            .themedPanel(background: Palette.historyBackground)
             .navigationTitle("Plan de rangement")
-             .navigationBarTitleDisplayMode(.inline)
-             .toolbar {
-                 ToolbarItem(placement: .cancellationAction) {
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
                     Button("Annuler") { coordinator.dismissPlan(); dismiss() }
                 }
-                 ToolbarItem(placement: .confirmationAction) {
-                   Button("Ranger \(coordinator.plan?.checkedMoves.count ?? 0) conversations") {
-                      coordinator.applyChecked()
-                      dismiss()
-                   }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Ranger \(coordinator.plan?.checkedMoves.count ?? 0) conversations") {
+                        coordinator.applyChecked()
+                        dismiss()
+                    }
                     .disabled(coordinator.plan?.checkedMoves.isEmpty != false)
-                 }
-             }
-          }
+                }
+            }
+        }
     }
 }
 
 private struct PlanActionRow: View {
     @Binding var action: PlanFolderNode
+
     var body: some View {
         Button { action.isChecked.toggle() } label: {
             HStack(spacing: 11) {
                 Image(systemName: action.isChecked ? "checkmark.circle.fill" : "circle")
-                   .foregroundStyle(Palette.accent)
+                    .foregroundStyle(Palette.accent)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(action.title).font(.body).foregroundStyle(Palette.ink)
                     Text(action.subtitle).font(.caption).foregroundStyle(Palette.muted)
                 }
-             }
-             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-              .contentShape(Rectangle())
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
             .opacity(action.isChecked ? 1 : 0.45)
-           }
-          .buttonStyle(.plain)
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -104,11 +108,11 @@ private struct PlanMoveRow: View {
                     .padding(.horizontal, 8).padding(.vertical, 5)
                     .background(Palette.userBubble, in: RoundedRectangle(cornerRadius: 8))
             }
-             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-              .contentShape(Rectangle())
-             .opacity(move.isChecked ? 1 : 0.45)
-          }
-          .buttonStyle(.plain)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+            .opacity(move.isChecked ? 1 : 0.45)
+        }
+        .buttonStyle(.plain)
     }
 
     private var conversationTitle: String {
@@ -123,8 +127,8 @@ struct AutoSortUndoBanner: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "checkmark.circle.fill") .foregroundStyle(Palette.ink).accessibilityHidden(true)
-            Text("\(appliedCount) conversation(s) rangée(s")).font(.subheadline).fontWeight(.semibold)
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.ink).accessibilityHidden(true)
+            Text("\(appliedCount) conversation(s) rangée(s)").font(.subheadline).fontWeight(.semibold)
             Spacer(minLength: 0)
             Button("Annuler", action: onUndo)
                 .font(.subheadline).fontWeight(.bold).foregroundStyle(Palette.warningText)
