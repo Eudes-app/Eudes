@@ -112,7 +112,7 @@ private struct PlanMoveRow: View {
     }
 
     private var conversationTitle: String {
-        coordinator.unfiledConversations.first { $0.id == move.conversationID }?.title ?= "Conversation"
+        coordinator.unfiledConversations.first { $0.id == move.conversationID }?.title ?? "Conversation"
     }
 }
 
