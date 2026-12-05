@@ -1,0 +1,73 @@
+appId: fr.eudes.app
+---
+# 1. Seuil 80 % : popup unique, bandeau d'avertissement et compactage manuel
+- launchApp:
+    appId: fr.eudes.app
+    clearState: true
+    arguments:
+      EUDES_QA_CONTEXT: "warning"
+
+- extendedWaitUntil:
+    visible: "Activer le compactage automatique ?"
+    timeout: 15000
+
+- takeScreenshot: "01-auto-compact-popup"
+
+- tapOn: "Pas maintenant"
+
+- extendedWaitUntil:
+    visible:
+      id: "context.warning"
+    timeout: 10000
+
+- takeScreenshot: "02-context-warning-80"
+
+- tapOn: "Compacter"
+
+- extendedWaitUntil:
+    visible:
+      id: "context.compacted"
+    timeout: 15000
+
+- takeScreenshot: "03-context-compacted"
+
+# 2. Réglages › Conversations : toggle compactage automatique et seuil à 80 %
+- tapOn:
+    id: "conversation.actions"
+
+- tapOn: "Réglages"
+
+- extendedWaitUntil:
+    visible: "Conversations"
+    timeout: 10000
+
+- tapOn: "Conversations"
+
+- scrollUntilVisible:
+    element:
+      id: "context.autoCompact"
+    direction: DOWN
+    timeout: 10000
+
+- assertVisible: "Alerte de contexte"
+- assertVisible: "80 %"
+
+- takeScreenshot: "04-settings-conversations"
+
+# 3. Seuil 100 % : carte « Contexte plein »
+- launchApp:
+    appId: fr.eudes.app
+    clearState: true
+    arguments:
+      EUDES_QA_CONTEXT: "full"
+
+- extendedWaitUntil:
+    visible:
+      id: "context.full"
+    timeout: 15000
+
+- assertVisible: "Contexte plein"
+- assertVisible: "Compacter et continuer"
+- assertVisible: "Nouvelle conversation"
+
+- takeScreenshot: "05-context-full-100"
