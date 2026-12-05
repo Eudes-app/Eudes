@@ -404,6 +404,11 @@ final class AppStore: ObservableObject {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--lue-isolated-qa"),
            ProcessInfo.processInfo.environment["EUDES_QA_VOICE"] != nil { return nil }
+        if (ProcessInfo.processInfo.arguments.contains("--lue-isolated-qa")
+                && ProcessInfo.processInfo.environment["EUDES_QA_CONTEXT"] != nil)
+            || UserDefaults.standard.string(forKey: "EUDES_QA_CONTEXT") != nil {
+            return budgetAssessment(text: text)?.estimatedInput
+        }
         #endif
         guard !isGenerating, let profile = selectedServer, draftImages.isEmpty else { return nil }
         var messages = current?.modelMessages ?? []

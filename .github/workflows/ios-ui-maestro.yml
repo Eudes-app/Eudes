@@ -1,0 +1,121 @@
+name: iOS UI tests (Maestro)
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "ios/**"
+      - ".maestro/**"
+      - ".github/workflows/ios-ui-maestro.yml"
+      - "tools/prepare-llama-simulator.sh"
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ios-ui-maestro-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  maestro:
+    if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
+    name: iOS UI tests (Maestro)
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      LLAMA_BUILD_SLICES: simulator
+    steps:
+      - name: Check out current sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Read toolchain version
+        id: toolchain
+        run: echo "xcode=$(xcodebuild -version | head -1 | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the llama.cpp simulator build
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ios/Packages/EudesLlama/Artifacts
+          key: llama-sim-${{ runner.os }}-${{ steps.toolchain.outputs.xcode }}-${{ env.LLAMA_BUILD_SLICES }}-${{ hashFiles('tools/prepare-llama-simulator.sh') }}
+
+      - name: Restore DerivedData
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: build/DerivedData
+          key: derived-data-${{ runner.os }}-${{ steps.toolchain.outputs.xcode }}-${{ hashFiles('ios/**/*.swift', 'ios/**/*.xcodeproj/**', 'ios/Packages/**/Package.swift', 'ios/**/*.xcconfig') }}
+          restore-keys: |
+            derived-data-${{ runner.os }}-${{ steps.toolchain.outputs.xcode }}-
+
+      - name: Prepare llama.cpp simulator slice
+        run: bash tools/prepare-llama-simulator.sh
+
+      - name: Boot iOS Simulator
+        run: |
+          xcrun simctl list devices available --json > simulators.json
+          SIM_ID="$(python3 - simulators.json <<'PY'
+          import json, re, sys
+          with open(sys.argv[1]) as f:
+              devices = json.load(f)["devices"]
+          candidates = []
+          for runtime, entries in devices.items():
+              m = re.search(r"\.iOS-(\d+)-(\d+)(?:-(\d+))?$", runtime)
+              if not m:
+                  continue
+              version = tuple(int(p or 0) for p in m.groups())
+              if version[0] < 27:
+                  continue
+              for d in entries:
+                  if d.get("isAvailable") and "iPhone" in d["name"]:
+                      candidates.append((version, d["state"] == "Booted", d["udid"]))
+          if not candidates:
+              raise SystemExit("No available iPhone simulator (iOS 27+) found.")
+          print(max(candidates)[2])
+          PY
+          )"
+          echo "SIM_ID=$SIM_ID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$SIM_ID" || true
+          xcrun simctl bootstatus "$SIM_ID" -b
+
+      - name: Build Eudes.app for Simulator
+        run: |
+          xcodebuild \
+            -packageAuthorizationProvider netrc \
+            -project ios/Eudes.xcodeproj \
+            -scheme Eudes \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIM_ID" \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=YES \
+            CODE_SIGN_IDENTITY=- \
+            build
+          APP_PATH="build/DerivedData/Build/Products/Debug-iphonesimulator/Eudes.app"
+          test -d "$APP_PATH"
+          xcrun simctl install "$SIM_ID" "$APP_PATH"
+
+      - name: Install Maestro
+        run: |
+          curl -Ls "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Run Maestro UI tests
+        run: |
+          mkdir -p build/maestro-results
+          maestro test .maestro/ \
+            --format junit \
+            --output build/maestro-results/report.xml \
+            --debug-output build/maestro-results/debug
+          find . -maxdepth 2 -name "*.png" -exec mv {} build/maestro-results/ \;
+
+      - name: Upload Maestro screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: maestro-ui-screenshots-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/maestro-results/
+          if-no-files-found: warn
+          retention-days: 14
