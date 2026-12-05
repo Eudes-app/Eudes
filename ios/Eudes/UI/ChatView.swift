@@ -863,6 +863,7 @@ struct ChatView: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
                 .tint(Palette.accent)
+                .foregroundStyle(Palette.onAccent)
                 .disabled(store.isPreparingSend)
                 Button("Plus tard") { contextWarningDismissed = true }
                     .buttonStyle(.plain)
@@ -899,6 +900,7 @@ struct ChatView: View {
             }
             .buttonStyle(.borderedProminent)
             .tint(Palette.accent)
+            .foregroundStyle(Palette.onAccent)
             .disabled(store.isPreparingSend)
             Button("Nouvelle conversation") { store.newConversation() }
                 .buttonStyle(.plain)
