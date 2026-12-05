@@ -818,11 +818,16 @@ struct ChatView: View {
     private var hasContextLimitFailure: Bool { store.current?.messages.last?.contextLimitReached == true }
     private var canCompactCurrentConversation: Bool {
         guard store.selectedServer?.isApple != true,
-              let messages = store.current?.messages else { return false }
-        let history = messages.filter { $0.state == .complete }
+              let conversation = store.current else { return false }
+        let history = conversation.messages.filter { $0.state == .complete }
         let retained = history.count >= 2 ? 2 : 0
-        let older = history.dropLast(retained)
-        return !older.contains(where: { !($0.images ?? []).isEmpty })
+        let older = Array(history.dropLast(retained))
+        guard !older.isEmpty,
+              !older.contains(where: { !($0.images ?? []).isEmpty }) else { return false }
+        let start = conversation.contextSummaryThrough.flatMap { id in
+            older.firstIndex(where: { $0.id == id }).map { $0 + 1 }
+        } ?? 0
+        return start < older.count
     }
     private var localLastUsage: TokenUsage? {
         guard let profile = store.selectedServer, profile.isLocalLFM else { return nil }
