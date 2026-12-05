@@ -175,15 +175,15 @@ final class WebSearchTests: XCTestCase {
         XCTAssertEqual(sources[0].id, sources[0].url.absoluteString)
     }
 
-    func testLimitsToFiveSourcesAndDeduplicates() throws {
+    func testLimitsToTenSourcesAndDeduplicates() throws {
         let longSnippet = String(repeating: "a", count: 2_500)
         let duplicate = #"<a class="result__a" href="https://example.com/0#duplicate">Duplicate</a><a class="result__snippet">Duplicate snippet</a>"#
-        let html = (0..<9).map { index in
+        let html = (0..<14).map { index in
             "<a class='result__a' href='https://example.com/\(index)'>\(String(repeating: "T", count: 400))</a><a class='result__snippet'>\(longSnippet)</a>" + (index == 0 ? duplicate : "")
         }.joined()
         let sources = try WebSearchClient.parse(html)
-        XCTAssertEqual(sources.count, 5)
-        XCTAssertEqual(Set(sources.map(\.url)).count, 5)
+        XCTAssertEqual(sources.count, WebSearchClient.maximumResults)
+        XCTAssertEqual(Set(sources.map(\.url)).count, WebSearchClient.maximumResults)
         XCTAssertTrue(sources.allSatisfy { $0.excerpt.count == 2_500 && $0.title.count == 300 && $0.kind == .searchSnippet })
     }
 
@@ -216,8 +216,9 @@ final class WebSearchTests: XCTestCase {
         XCTAssertThrowsError(try WebSearchClient.parse("<html>Unexpected HTML</html>")) {
             XCTAssertEqual($0 as? WebSearchError, .invalidResponse)
         }
-        XCTAssertThrowsError(try WebSearchClient.parse(String(repeating: "a", count: DirectWebSearchTransport.maximumBytes + 1))) {
-            XCTAssertEqual($0 as? WebSearchError, .responseTooLarge)
+        // No size ceiling anymore: a huge HTML answer is parsed, not rejected for its size.
+        XCTAssertThrowsError(try WebSearchClient.parse(String(repeating: "a", count: 10 * 1_024 * 1_024))) {
+            XCTAssertEqual($0 as? WebSearchError, .invalidResponse)
         }
     }
 
@@ -241,9 +242,7 @@ final class WebSearchTests: XCTestCase {
         }
         XCTAssertThrowsError(try DirectWebSearchTransport.validate(response(mime: "application/json")))
         XCTAssertThrowsError(try DirectWebSearchTransport.validate(response(host: "localhost")))
-        XCTAssertThrowsError(try DirectWebSearchTransport.validate(response(length: DirectWebSearchTransport.maximumBytes + 1))) {
-            XCTAssertEqual($0 as? WebSearchError, .responseTooLarge)
-        }
+        XCTAssertNoThrow(try DirectWebSearchTransport.validate(response(length: 10 * 1_024 * 1_024)))
     }
 
     func testRedirectDelegateRejectsEvenPublicRedirects() {

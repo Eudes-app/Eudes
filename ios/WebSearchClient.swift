@@ -199,6 +199,10 @@ enum WebSearchError: LocalizedError, Equatable {
 struct WebSearchClient: WebSearching {
     var transport: any WebSearchTransport = DirectWebSearchTransport()
 
+    /// Results kept per search: more sources give the model better recall, while the
+    /// excerpt budget still caps what actually reaches the context window.
+    static let maximumResults = 10
+
     /// The engine's anti-abuse edge occasionally drops the TLS handshake (`-1200`) or the
     /// connection (`-1005`). One short retry separates that transient refusal from a device
     /// that is really offline, instead of blaming the user's network for a server-side drop.
@@ -266,7 +270,7 @@ struct WebSearchClient: WebSearching {
     }
 
     static func parse(_ html: String) throws -> [WebSource] {
-        guard html.utf8.count <= DirectWebSearchTransport.maximumBytes else { throw WebSearchError.responseTooLarge }
+        // No size ceiling: the response is bounded only by the 15 s/25 s timeouts.
         let lower = html.lowercased()
         if ["anomaly.js", "anomaly-modal", "challenge-form", "bots use duckduckgo"].contains(where: lower.contains) {
             throw WebSearchError.blocked
@@ -291,7 +295,7 @@ struct WebSearchClient: WebSearching {
             guard !title.isEmpty, !snippet.isEmpty else { continue }
             seen.insert(url.absoluteString)
             sources.append(WebSource(url: url, title: title, excerpt: snippet, kind: .searchSnippet))
-            if sources.count == 5 { break }
+            if sources.count == maximumResults { break }
         }
         guard !sources.isEmpty else {
             if lower.contains("no-results") || lower.contains("no results found") { throw WebSearchError.noResults }
@@ -386,8 +390,6 @@ protocol WebSearchTransport: Sendable {
 }
 
 struct DirectWebSearchTransport: WebSearchTransport {
-    static let maximumBytes = 512 * 1_024
-
     static func configuration() -> URLSessionConfiguration {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 15
@@ -406,7 +408,6 @@ struct DirectWebSearchTransport: WebSearchTransport {
         if [202, 403, 429].contains(http.statusCode) { throw WebSearchError.blocked }
         guard http.statusCode == 200 else { throw WebSearchError.httpStatus(http.statusCode) }
         guard ["text/html", "application/xhtml+xml"].contains(http.mimeType?.lowercased() ?? "") else { throw WebSearchError.invalidResponse }
-        guard http.expectedContentLength <= Int64(maximumBytes) else { throw WebSearchError.responseTooLarge }
     }
 
     static func validateRequest(_ request: URLRequest) throws {
@@ -429,7 +430,6 @@ struct DirectWebSearchTransport: WebSearchTransport {
         var data = Data()
         for try await byte in bytes {
             try Task.checkCancellation()
-            guard data.count < Self.maximumBytes else { throw WebSearchError.responseTooLarge }
             data.append(byte)
         }
         try Task.checkCancellation()
