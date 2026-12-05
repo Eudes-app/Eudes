@@ -19,7 +19,9 @@ export PATH="$DEVELOPER_DIR/usr/bin:$DEVELOPER_DIR/Toolchains/XcodeDefault.xctoo
 bash tools/prepare-llama-simulator.sh
 
 results_dir="$repo_root/build/test-results/$(date -u +%Y%m%dT%H%M%SZ)-$$"
-mkdir -p "$results_dir"
+screenshots_dir="$repo_root/build/test-results/screenshots"
+rm -rf "$screenshots_dir"
+mkdir -p "$results_dir" "$screenshots_dir"
 {
     xcodebuild -version
     printf 'Developer directory: %s\n' "$DEVELOPER_DIR"
@@ -74,6 +76,7 @@ xcrun simctl bootstatus "$simulator_id" -b
 
 # Ad-hoc signing lets the test host exercise Keychain on the simulator.
 # It does not require an Apple account, certificate, or provisioning profile.
+TEST_RUNNER_EUDES_SCREENSHOT_DIR="$screenshots_dir" \
 xcodebuild \
     -packageAuthorizationProvider netrc \
     -project ios/Eudes.xcodeproj \

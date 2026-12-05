@@ -12,6 +12,7 @@ on:
       - 'ios/**'
       - 'tools/test-ios.sh'
       - 'tools/prepare-llama-simulator.sh'
+      - 'tools/ci_screenshots.py'
       - '.github/workflows/ios.yml'
       - '.github/workflows/ios-cache.yml'
   workflow_dispatch:
@@ -72,3 +73,41 @@ jobs:
           path: build/test-results/
           if-no-files-found: warn
           retention-days: 7
+
+      - name: Upload baseline screenshots
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-baseline-screenshots-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/test-results/screenshots/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  publish-baseline-screenshots:
+    name: Mettre à jour les captures de référence (main)
+    needs: baseline
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: true
+
+      - name: Download baseline screenshots
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_NAME: ios-baseline-screenshots-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          mkdir -p build/baseline-screenshots
+          gh run download "${{ github.run_id }}" --name "$ARTIFACT_NAME" --dir build/baseline-screenshots || true
+
+      - name: Publish baseline screenshots to ci-screenshots
+        run: |
+          if ls build/baseline-screenshots/*.png >/dev/null 2>&1; then
+            python3 tools/ci_screenshots.py sync-branch \
+              --mode baseline \
+              --source build/baseline-screenshots
+          fi
