@@ -150,6 +150,9 @@ actor LocalLlamaEngine {
     init(modelURL: URL, projectorURL: URL?, useGPU: Bool, contextTokens: Int = LocalModelCatalog.allocatedContextTokens,
          modelID: String = "") throws {
         self.modelID = modelID
+        guard FileManager.default.fileExists(atPath: modelURL.path) else {
+            throw EngineError.modelLoad
+        }
         _ = Self.backend
         var modelParameters = llama_model_default_params()
         #if targetEnvironment(simulator)
