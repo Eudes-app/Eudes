@@ -103,13 +103,23 @@ jobs:
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
 
       - name: Run Maestro UI tests
+        env:
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: "300000"
+          MAESTRO_CLI_NO_ANALYTICS: "1"
         run: |
           mkdir -p build/maestro-results
-          maestro test .maestro/ \
+          set +e
+          maestro --udid "$SIM_ID" test .maestro/ \
             --format junit \
             --output build/maestro-results/report.xml \
             --debug-output build/maestro-results/debug
+          STATUS=$?
+          set -e
           find . -maxdepth 2 -name "*.png" -exec mv {} build/maestro-results/ \;
+          if [ -d "$HOME/.maestro/tests" ]; then
+            cp -R "$HOME/.maestro/tests" build/maestro-results/maestro-logs || true
+          fi
+          exit "$STATUS"
 
       - name: Upload Maestro screenshots and logs
         if: always()
