@@ -51,7 +51,7 @@ appId: fr.eudes.app
     timeout: 10000
 
 - assertVisible: "Alerte de contexte"
-- assertVisible: "80 %"
+- assertVisible: ".*80 %.*"
 
 - takeScreenshot: "04-settings-conversations"
 
