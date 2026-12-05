@@ -73,8 +73,12 @@ final class UIScreenshotTests: XCTestCase {
         var writtenFiles: [URL] = []
         for (name, view) in screens {
             for (suffix, scheme) in [("light", ColorScheme.light), ("dark", ColorScheme.dark)] {
-                let png = try await renderPNG(view: view, colorScheme: scheme)
+                let (image, png) = try await renderPNG(view: view, colorScheme: scheme)
                 XCTAssertGreaterThan(png.count, 1024, "La capture \(name)-\(suffix) est vide ou trop petite.")
+                XCTAssertTrue(
+                    hasVisibleContent(image),
+                    "La capture \(name)-\(suffix) est uniforme (écran noir ou vide)."
+                )
                 let fileURL = outputDir.appendingPathComponent("\(name)-\(suffix).png")
                 try png.write(to: fileURL, options: .atomic)
                 writtenFiles.append(fileURL)
@@ -254,14 +258,24 @@ final class UIScreenshotTests: XCTestCase {
         )
     }
 
-    private func renderPNG(view: AnyView, colorScheme: ColorScheme) async throws -> Data {
+    private func renderPNG(view: AnyView, colorScheme: ColorScheme) async throws -> (UIImage, Data) {
         let configured = view
             .environment(\.colorScheme, colorScheme)
             .environment(\.locale, Locale(identifier: "fr_FR"))
             .environment(\.dynamicTypeSize, .large)
 
         let controller = UIHostingController(rootView: configured)
-        let window = UIWindow(frame: CGRect(origin: .zero, size: Self.frameSize))
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let windowScene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
+
+        let window: UIWindow
+        if let windowScene {
+            window = UIWindow(windowScene: windowScene)
+        } else {
+            window = UIWindow(frame: CGRect(origin: .zero, size: Self.frameSize))
+        }
+        window.frame = CGRect(origin: .zero, size: Self.frameSize)
+        window.windowLevel = .alert + 1
         window.overrideUserInterfaceStyle = colorScheme == .dark ? .dark : .light
         window.backgroundColor = colorScheme == .dark ? .black : .white
         window.rootViewController = controller
@@ -272,19 +286,55 @@ final class UIScreenshotTests: XCTestCase {
         }
 
         controller.view.frame = window.bounds
+        window.layoutIfNeeded()
         controller.view.setNeedsLayout()
         controller.view.layoutIfNeeded()
         // Laisse les hooks .onAppear et les listes SwiftUI terminer leur première passe de mise en page.
-        try await Task.sleep(nanoseconds: 150_000_000)
+        try await Task.sleep(nanoseconds: 250_000_000)
+        CATransaction.flush()
         controller.view.layoutIfNeeded()
 
         let format = UIGraphicsImageRendererFormat()
         format.scale = Self.renderScale
         format.opaque = true
         let renderer = UIGraphicsImageRenderer(bounds: window.bounds, format: format)
-        let image = renderer.image { _ in
-            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        let image = renderer.image { context in
+            if !window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) {
+                window.layer.render(in: context.cgContext)
+            }
         }
-        return try XCTUnwrap(image.pngData(), "Impossible d'encoder la capture en PNG.")
+        let png = try XCTUnwrap(image.pngData(), "Impossible d'encoder la capture en PNG.")
+        return (image, png)
+    }
+
+    private func hasVisibleContent(_ image: UIImage) -> Bool {
+        guard let cgImage = image.cgImage else { return false }
+        let width = 32
+        let height = 32
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let context = CGContext(
+            data: &pixels,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        ) else {
+            return false
+        }
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+        let first = (pixels[0], pixels[1], pixels[2])
+        for index in stride(from: 4, to: pixels.count, by: 4) {
+            if abs(Int(pixels[index]) - Int(first.0)) > 4
+                || abs(Int(pixels[index + 1]) - Int(first.1)) > 4
+                || abs(Int(pixels[index + 2]) - Int(first.2)) > 4 {
+                return true
+            }
+        }
+        return false
     }
 }
