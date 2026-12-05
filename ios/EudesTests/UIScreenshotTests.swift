@@ -314,27 +314,30 @@ final class UIScreenshotTests: XCTestCase {
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
-        guard let context = CGContext(
-            data: &pixels,
-            width: width,
-            height: height,
-            bitsPerComponent: 8,
-            bytesPerRow: width * 4,
-            space: colorSpace,
-            bitmapInfo: bitmapInfo
-        ) else {
+        return pixels.withUnsafeMutableBytes { buffer in
+            guard let baseAddress = buffer.baseAddress,
+                  let context = CGContext(
+                      data: baseAddress,
+                      width: width,
+                      height: height,
+                      bitsPerComponent: 8,
+                      bytesPerRow: width * 4,
+                      space: colorSpace,
+                      bitmapInfo: bitmapInfo
+                  ) else {
+                return false
+            }
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+            let first = (buffer[0], buffer[1], buffer[2])
+            for index in stride(from: 4, to: buffer.count, by: 4) {
+                if abs(Int(buffer[index]) - Int(first.0)) > 4
+                    || abs(Int(buffer[index + 1]) - Int(first.1)) > 4
+                    || abs(Int(buffer[index + 2]) - Int(first.2)) > 4 {
+                    return true
+                }
+            }
             return false
         }
-        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
-
-        let first = (pixels[0], pixels[1], pixels[2])
-        for index in stride(from: 4, to: pixels.count, by: 4) {
-            if abs(Int(pixels[index]) - Int(first.0)) > 4
-                || abs(Int(pixels[index + 1]) - Int(first.1)) > 4
-                || abs(Int(pixels[index + 2]) - Int(first.2)) > 4 {
-                return true
-            }
-        }
-        return false
     }
 }
