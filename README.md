@@ -4,6 +4,12 @@ Projet natif SwiftUI : discuter avec un serveur compatible OpenAI (vLLM, llama.c
 
 **État : application en développement, distribuée hors App Store par sideloading. Version 1.111 (build 113).** GitHub Actions lance les tests après validation de la review ; la compilation de livraison et la fusion suivent une validation finale manuelle, selon [les parcours de livraison](docs/DELIVERY_WORKFLOWS.md). Les résultats réels sont dans [Actions](https://github.com/Eudes-app/Eudes/actions), l'histoire des versions dans [CHANGELOG.md](CHANGELOG.md).
 
+| Conversation | Historique | Réglages | Serveur local |
+| :---: | :---: | :---: | :---: |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/conversation-sombre-107.png"><img src="docs/screenshots/conversation-clair-107.png" alt="Conversation avec Eudes" width="190"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/historique-sombre-107.png"><img src="docs/screenshots/historique-clair-107.png" alt="Historique et dossiers" width="190"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/reglages-sombre-107.png"><img src="docs/screenshots/reglages-clair-107.png" alt="Réglages Eudes" width="190"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/serveur-sombre-107.png"><img src="docs/screenshots/serveur-clair-107.png" alt="Configuration d'un serveur local" width="190"></picture> |
+
+*Aperçu en thème clair ou sombre selon l'apparence GitHub (données de démonstration). D'autres écrans sont disponibles dans [la galerie](docs/GALLERY.md).*
+
 ## Instructions pour les assistants IA
 
 Lire [AGENTS.md](AGENTS.md), puis le [skill de suivi Eudes](.agents/skills/eudes-development-cycle/SKILL.md)
@@ -61,10 +67,7 @@ Tout le code est dans [ios/](ios/). Ouvrir `ios/Eudes.xcodeproj`, pas un fichier
 
 ## Captures
 
-[La galerie](docs/GALLERY.md) rassemble les captures de l'application, ajoutées au fil des pull
-requests qui touchent un écran. Son tableau de couverture indique les écrans déjà documentés et
-ceux qui n'ont pas encore d'image ; les captures sont réelles, avec des données de démonstration,
-sans conversation personnelle, sans adresse réseau réelle et sans clé.
+[La galerie](docs/GALLERY.md) rassemble les captures de l'application (thèmes clair et sombre), ajoutées au fil des pull requests qui touchent un écran. Son tableau de couverture indique les écrans déjà documentés et ceux qui n'ont pas encore d'image ; toutes les captures utilisent des données de démonstration, sans conversation personnelle, sans adresse réseau réelle et sans clé.
 
 ## Installer sans Mac
 
