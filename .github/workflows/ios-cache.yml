@@ -32,6 +32,8 @@ jobs:
     # Même mode que ios.yml : la PR restaure exactement ce que main a publié.
     env:
       LLAMA_BUILD_SLICES: simulator
+    outputs:
+      screenshots_artifact_name: ${{ steps.upload_baseline_screenshots.outputs.artifact-id != '' && format('ios-baseline-screenshots-{0}-{1}', github.run_id, github.run_attempt) || '' }}
     steps:
       - name: Check out current sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -75,6 +77,7 @@ jobs:
           retention-days: 7
 
       - name: Upload baseline screenshots
+        id: upload_baseline_screenshots
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ios-baseline-screenshots-${{ github.run_id }}-${{ github.run_attempt }}
@@ -85,6 +88,7 @@ jobs:
   publish-baseline-screenshots:
     name: Mettre à jour les captures de référence (main)
     needs: baseline
+    if: github.ref == 'refs/heads/main' && needs.baseline.outputs.screenshots_artifact_name != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -99,10 +103,10 @@ jobs:
       - name: Download baseline screenshots
         env:
           GH_TOKEN: ${{ github.token }}
-          ARTIFACT_NAME: ios-baseline-screenshots-${{ github.run_id }}-${{ github.run_attempt }}
+          ARTIFACT_NAME: ${{ needs.baseline.outputs.screenshots_artifact_name }}
         run: |
           mkdir -p build/baseline-screenshots
-          gh run download "${{ github.run_id }}" --name "$ARTIFACT_NAME" --dir build/baseline-screenshots || true
+          gh run download "${{ github.run_id }}" --name "$ARTIFACT_NAME" --dir build/baseline-screenshots
 
       - name: Publish baseline screenshots to ci-screenshots
         run: |

@@ -59,13 +59,18 @@ def decode_png_rgba(path: Path) -> tuple[int, int, bytes]:
         chunk_data = data[pos : pos + length]
         pos += length + 4  # skip CRC
         if chunk_type == b"IHDR":
-            if length != 13:
+            if length != 13 or len(chunk_data) != 13:
                 raise PNGDecodeError(f"Malformed IHDR chunk: {path}")
-            width, height, bit_depth, color_type, compression, filter_method, interlace = (
-                struct.unpack(">IIBBBBB", chunk_data)
-            )
+            try:
+                width, height, bit_depth, color_type, compression, filter_method, interlace = (
+                    struct.unpack(">IIBBBBB", chunk_data)
+                )
+            except struct.error as exc:
+                raise PNGDecodeError(f"Malformed IHDR payload: {path}") from exc
             if compression != 0 or filter_method != 0:
                 raise PNGDecodeError(f"Unsupported PNG compression/filter: {path}")
+        elif chunk_type == b"tRNS":
+            raise PNGDecodeError(f"Unsupported PNG tRNS chunk: {path}")
         elif chunk_type == b"IDAT":
             idat_parts.append(chunk_data)
         elif chunk_type == b"IEND":
@@ -83,7 +88,10 @@ def decode_png_rgba(path: Path) -> tuple[int, int, bytes]:
         raise PNGDecodeError(f"Unsupported PNG color type {color_type}: {path}")
     channels = channels_by_type[color_type]
 
-    raw = zlib.decompress(b"".join(idat_parts))
+    try:
+        raw = zlib.decompress(b"".join(idat_parts))
+    except zlib.error as exc:
+        raise PNGDecodeError(f"Failed to decompress PNG IDAT data: {path}") from exc
     stride = width * channels
     expected_len = height * (stride + 1)
     if len(raw) != expected_len:
@@ -204,7 +212,7 @@ def compare_png_files(
             diff_pixels += 1
 
     ratio = diff_pixels / total_pixels
-    return ratio >= threshold, ratio
+    return ratio > threshold, ratio
 
 
 def compare_directories(
@@ -269,6 +277,7 @@ def render_pr_comment(
     pr_number: int,
     head_sha: str,
     screenshots_sha: str,
+    baseline_sha: str | None = None,
     run_url: str | None = None,
     threshold: float = DEFAULT_THRESHOLD,
 ) -> str:
@@ -304,19 +313,20 @@ def render_pr_comment(
         )
         lines.append("")
 
-        raw_base = f"https://raw.githubusercontent.com/{repo}/{screenshots_sha}"
+        after_raw_base = f"https://raw.githubusercontent.com/{repo}/{screenshots_sha}"
+        before_raw_base = f"https://raw.githubusercontent.com/{repo}/{baseline_sha or screenshots_sha}"
         visual_items = changed + added
         if visual_items:
             lines.append("| Écran | Avant (`main`) | Après (PR) | Diff |")
             lines.append("| :--- | :---: | :---: | ---: |")
             for item in visual_items:
-                after_url = f"{raw_base}/pr-{pr_number}/{item.name}"
+                after_url = f"{after_raw_base}/pr-{pr_number}/{item.name}"
                 after_cell = f'<img src="{after_url}" width="240" alt="{item.name} (PR)" />'
                 if item.status == "added":
                     before_cell = "_(nouveau)_"
                     diff_cell = "nouveau"
                 else:
-                    before_url = f"{raw_base}/main/{item.name}"
+                    before_url = f"{before_raw_base}/main/{item.name}"
                     before_cell = (
                         f'<img src="{before_url}" width="240" alt="{item.name} (main)" />'
                     )
@@ -464,6 +474,7 @@ def main(argv: list[str] | None = None) -> int:
     diff_p.add_argument("--pr", type=int, default=0)
     diff_p.add_argument("--head-sha", default="")
     diff_p.add_argument("--screenshots-sha", default="")
+    diff_p.add_argument("--baseline-sha", default="")
     diff_p.add_argument("--run-url", default=None)
 
     sync_p = subparsers.add_parser("sync-branch", help="Update the orphan screenshots branch.")
@@ -500,6 +511,7 @@ def main(argv: list[str] | None = None) -> int:
                 pr_number=args.pr,
                 head_sha=args.head_sha,
                 screenshots_sha=args.screenshots_sha,
+                baseline_sha=args.baseline_sha or None,
                 run_url=args.run_url,
                 threshold=args.threshold,
             )

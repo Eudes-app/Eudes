@@ -153,6 +153,73 @@ class CIScreenshotsTest(unittest.TestCase):
         self.assertIn("Aucun changement visuel détecté sur les **2** captures iOS", md)
         self.assertNotIn("<img ", md)
 
+    def test_threshold_is_strict_and_zero_threshold_ignores_zero_ratio(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            a = Path(tmp) / "a.png"
+            b = Path(tmp) / "b.png"
+            base = [(100, 100, 100, 255)] * 100
+            within_tol = [(101, 100, 100, 255)] * 100
+            a.write_bytes(_make_png(10, 10, base))
+            b.write_bytes(_make_png(10, 10, within_tol))
+
+            changed, ratio = mod.compare_png_files(a, b, threshold=0.0)
+            self.assertFalse(changed)
+            self.assertEqual(ratio, 0.0)
+
+            one_diff = list(base)
+            one_diff[0] = (255, 0, 0, 255)  # 1/100 == 0.01
+            b.write_bytes(_make_png(10, 10, one_diff))
+            changed_eq, ratio_eq = mod.compare_png_files(a, b, threshold=0.01)
+            self.assertFalse(changed_eq)
+            self.assertAlmostEqual(ratio_eq, 0.01, places=4)
+
+    def test_corrupted_or_trns_png_uses_conservative_fallback(self) -> None:
+        def chunk(tag: bytes, payload: bytes) -> bytes:
+            crc = zlib.crc32(tag + payload) & 0xFFFFFFFF
+            return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", crc)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            valid = Path(tmp) / "valid.png"
+            bad_idat = Path(tmp) / "bad_idat.png"
+            trunc_ihdr = Path(tmp) / "trunc_ihdr.png"
+            trns_png = Path(tmp) / "trns.png"
+
+            valid.write_bytes(_make_png(4, 4, [(10, 20, 30, 255)] * 16))
+            ihdr = struct.pack(">IIBBBBB", 4, 4, 8, 2, 0, 0, 0)
+            bad_idat.write_bytes(
+                mod.PNG_SIGNATURE + chunk(b"IHDR", ihdr) + chunk(b"IDAT", b"not-zlib") + chunk(b"IEND", b"")
+            )
+            trunc_ihdr.write_bytes(mod.PNG_SIGNATURE + struct.pack(">I4s", 13, b"IHDR") + b"\x00\x00")
+            trns_png.write_bytes(
+                mod.PNG_SIGNATURE
+                + chunk(b"IHDR", ihdr)
+                + chunk(b"tRNS", struct.pack(">HHH", 10, 20, 30))
+                + chunk(b"IDAT", zlib.compress(b"\x00" + b"\x0a\x14\x1e" * 4))
+                + chunk(b"IEND", b"")
+            )
+
+            for broken in (bad_idat, trunc_ihdr, trns_png):
+                with self.assertRaises(mod.PNGDecodeError):
+                    mod.decode_png_rgba(broken)
+                changed, ratio = mod.compare_png_files(valid, broken)
+                self.assertTrue(changed)
+                self.assertEqual(ratio, 1.0)
+
+    def test_render_pr_comment_uses_baseline_sha_for_before_url(self) -> None:
+        diffs = [
+            mod.ScreenDiff(name="02-settings-dark.png", status="changed", diff_ratio=0.05),
+        ]
+        md = mod.render_pr_comment(
+            diffs,
+            repo="Eudes-app/Eudes",
+            pr_number=104,
+            head_sha="abcdef1234567890",
+            screenshots_sha="aftersha9999",
+            baseline_sha="beforesha1111",
+        )
+        self.assertIn("https://raw.githubusercontent.com/Eudes-app/Eudes/beforesha1111/main/02-settings-dark.png", md)
+        self.assertIn("https://raw.githubusercontent.com/Eudes-app/Eudes/aftersha9999/pr-104/02-settings-dark.png", md)
+
     def test_sync_screenshots_branch_lifecycle(self) -> None:
         import subprocess
 
