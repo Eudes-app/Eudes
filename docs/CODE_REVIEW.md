@@ -97,3 +97,14 @@ Une pull request ne fusionne que si :
 - **Délai** : première revue sous 48 h ouvrées ; l'auteur répond à chaque commentaire (corrigé ou discuté).
 - **Auto-revue** : l'auteur relit son propre diff avant de demander la revue.
 - **Historique** : ne pas réécrire une PR déjà relue sans le dire, cela invalide la revue.
+
+## Revues périodiques du dépôt
+
+En complément de la revue par PR, des passes périodiques couvrent l'ensemble du code en lecture seule (issues #92 et #83). Une passe ne modifie aucun fichier : elle produit une issue de suivi ou des commentaires.
+
+- **Déclenchement** : une passe s'ouvre quand 10 pull requests fusionnées touchant `ios/` ou `docs/` se sont accumulées depuis la dernière passe, avec un plafond de 30 jours si le dépôt ralentit. Le volume, pas le calendrier, déclenche la revue.
+- **Comptage** : en git, sur les commits du premier parent de `main` (diff `^1..commit` pour chaque merge, plus les commits directs) ; pas par l'API, dont la liste des fichiers d'une PR est plafonnée. Une PR ne compte que si elle touche `ios/` ou `docs/`.
+- **Périmètre et compteurs** : tout le code Swift hors paquet `ios/Packages` et hors tests, racine d'`ios/` incluse. Les compteurs sont calculés avec cette définition unique et consignés à chaque passe (repère initial : 67 fichiers, 23 348 lignes).
+- **Contenu d'une passe** : sécurité, refactorisation, code mort, confidentialité. La confidentialité comprend un scan plein arbre avec `tools/check_personal_data.py` (tout l'arbre et l'historique, pas seulement le diff d'une PR). Le balayage des symboles morts inclut une confirmation manuelle des symboles imposés par des protocoles.
+- **Rotation** : une passe sur quatre lit un module en rotation listé dans [ARCHITECTURE.md](ARCHITECTURE.md) ; la refactorisation est traitée à une passe sur trois.
+- **Journal** : la date et le commit de la dernière passe sont consignés dans une issue journal dédiée, référence du comptage suivant.
