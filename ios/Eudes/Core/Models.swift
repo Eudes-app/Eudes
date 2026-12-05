@@ -999,6 +999,13 @@ struct ContextUsage: Equatable {
 
     let count: Int
     let budget: Int
+    let isEstimated: Bool
+
+    init(count: Int, budget: Int, isEstimated: Bool = false) {
+        self.count = count
+        self.budget = budget
+        self.isEstimated = isEstimated
+    }
 
     var percent: Int {
         guard budget > 0 else { return 0 }

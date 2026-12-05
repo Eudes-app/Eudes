@@ -1353,6 +1353,15 @@ final class ContextSizingTests: XCTestCase {
         XCTAssertFalse(ContextUsage(count: 10, budget: 0).isWarning)
     }
 
+    func testContextUsageDistinguishesEstimatedFromExact() {
+        let exact = ContextUsage(count: 3_277, budget: 4_096)
+        let estimated = ContextUsage(count: 3_277, budget: 4_096, isEstimated: true)
+        XCTAssertFalse(exact.isEstimated)
+        XCTAssertTrue(estimated.isEstimated)
+        XCTAssertTrue(estimated.isWarning)
+        XCTAssertNotEqual(exact, estimated)
+    }
+
     func testStoredAutomaticResolvesToAnAllowedOption() {
         let resolved = LocalModelCatalog.resolvedContextSize(LocalModelCatalog.automaticContext,
                                                              modelID: LocalModelCatalog.text.id)

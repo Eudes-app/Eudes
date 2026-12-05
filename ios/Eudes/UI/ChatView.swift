@@ -208,8 +208,9 @@ struct ChatView: View {
                 contextWarningDismissed = false
                 return
             }
-            guard !store.autoCompactContext, !store.isGenerating, !store.isPreparingSend,
-                  store.selectedServer?.isApple != true,
+            guard let usage = contextUsage, !usage.isFull, !hasContextLimitFailure,
+                  canCompactCurrentConversation,
+                  !store.autoCompactContext, !store.isGenerating, !store.isPreparingSend,
                   let id = store.current?.id,
                   !store.hasOfferedAutoCompact(conversationID: id) else { return }
             store.markAutoCompactOffered(conversationID: id)
@@ -465,10 +466,11 @@ struct ChatView: View {
                 .padding(.horizontal, 18)
                 .accessibilityIdentifier("context.compacted")
             }
-            if let usage = contextUsage, usage.isWarning, !contextWarningDismissed,
+            if let usage = contextUsage, usage.isWarning, !hasContextLimitFailure, !contextWarningDismissed,
                !store.autoCompactContext, !store.isGenerating, !store.isPreparingSend,
                store.selectedServer?.isApple != true, store.current != nil {
-                contextWarningBanner(usage)
+                contextWarningBanner(usage, hasImages: contextIndicatorData?.hasImages == true,
+                                     canCompact: canCompactCurrentConversation)
             }
             if !store.draftImages.isEmpty {
                 ScrollView(.horizontal) {
@@ -811,7 +813,17 @@ struct ChatView: View {
     }
 
     private var currentContextCount: Int? { countedKey == contextKey ? contextCount : nil }
+    private var contextCountResolved: Bool { countedKey == contextKey }
     private var contextUsage: ContextUsage? { contextIndicatorData?.usage }
+    private var hasContextLimitFailure: Bool { store.current?.messages.last?.contextLimitReached == true }
+    private var canCompactCurrentConversation: Bool {
+        guard store.selectedServer?.isApple != true,
+              let messages = store.current?.messages else { return false }
+        let history = messages.filter { $0.state == .complete }
+        let retained = history.count >= 2 ? 2 : 0
+        let older = history.dropLast(retained)
+        return !older.contains(where: { !($0.images ?? []).isEmpty })
+    }
     private var localLastUsage: TokenUsage? {
         guard let profile = store.selectedServer, profile.isLocalLFM else { return nil }
         return store.current?.messages.last(where: {
@@ -820,16 +832,29 @@ struct ChatView: View {
     }
     private var contextIndicatorData: ConversationContextData? {
         guard let assessment = store.budgetAssessment(text: draft) else { return nil }
-        let usage = currentContextCount.flatMap { count in
-            assessment.budget.flatMap { budget in budget > 0 ? ContextUsage(count: count, budget: budget) : nil }
+        let usage: ContextUsage?
+        if let budget = assessment.budget, budget > 0 {
+            if let count = currentContextCount {
+                usage = ContextUsage(count: count, budget: budget, isEstimated: false)
+            } else if contextCountResolved, !store.isGenerating {
+                usage = ContextUsage(count: assessment.estimatedInput, budget: budget, isEstimated: true)
+            } else {
+                usage = nil
+            }
+        } else {
+            usage = nil
         }
+        let estimatedInput: Int? = (currentContextCount == nil
+            && (store.selectedServer?.isApple == true || usage?.isWarning == true))
+            ? assessment.estimatedInput : nil
         return ConversationContextData(
             nextInputCount: currentContextCount,
             lastInputCount: store.selectedServer?.isLocalLFM == true ? localLastUsage?.input : store.current?.messages.last(where: { $0.role == .assistant && $0.state == .complete })?.usage?.input,
             budget: assessment.budget,
             isLocalLFM: store.selectedServer?.isLocalLFM == true,
             usage: usage,
-            estimatedInput: store.selectedServer?.isApple == true ? assessment.estimatedInput : nil)
+            estimatedInput: estimatedInput,
+            hasImages: assessment.images > 0)
     }
 
     private var contextKey: String {
@@ -849,33 +874,51 @@ struct ChatView: View {
         return profile.hasManualContext(for: store.currentModel) ? "Saisie manuelle" : "API du serveur"
     }
 
-    private func contextWarningBanner(_ usage: ContextUsage) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Label("Contexte à \(usage.percent) %", systemImage: "exclamationmark.triangle")
+    private func contextWarningBanner(_ usage: ContextUsage, hasImages: Bool, canCompact: Bool) -> some View {
+        let title = usage.isEstimated ? "Contexte estimé à ≈ \(usage.percent) %" : "Contexte à \(usage.percent) %"
+        let detail: String
+        if usage.isEstimated {
+            let scope = hasImages ? "estimation texte, hors images" : "estimation texte"
+            detail = "≈ \(usage.count.formatted()) / \(usage.budget.formatted()) tokens (\(scope)). La prochaine réponse peut s’arrêter en cours de route."
+        } else {
+            detail = "\(usage.count.formatted()) / \(usage.budget.formatted()) tokens. La prochaine réponse peut s’arrêter en cours de route."
+        }
+        return VStack(alignment: .leading, spacing: 7) {
+            Label(title, systemImage: "exclamationmark.triangle")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Palette.warningText)
-            Text("\(usage.count.formatted()) / \(usage.budget.formatted()) tokens. La prochaine réponse peut s’arrêter en cours de route.")
+            Text(detail)
                 .font(.caption2)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 12) {
-                Button("Compacter") {
-                    guard let id = store.current?.id else { return }
-                    Task { _ = await store.compactContext(conversationID: id, retry: false) }
+                if canCompact {
+                    Button("Compacter") {
+                        guard let id = store.current?.id else { return }
+                        Task { _ = await store.compactContext(conversationID: id, retry: false) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .tint(Palette.accent)
+                    .foregroundStyle(Palette.onAccent)
+                    .disabled(store.isPreparingSend)
+                } else {
+                    Button("Nouvelle conversation") { store.newConversation() }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .tint(Palette.accent)
+                        .foregroundStyle(Palette.onAccent)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .tint(Palette.accent)
-                .foregroundStyle(Palette.onAccent)
-                .disabled(store.isPreparingSend)
                 Button("Plus tard") { contextWarningDismissed = true }
                     .buttonStyle(.plain)
                     .font(.caption)
                     .foregroundStyle(Palette.muted)
                 Spacer(minLength: 4)
-                Button("Activer l’automatique") { showAutoCompactOffer = true }
-                    .buttonStyle(.plain)
-                    .font(.caption)
-                    .foregroundStyle(Palette.ink)
+                if canCompact {
+                    Button("Activer l’automatique") { showAutoCompactOffer = true }
+                        .buttonStyle(.plain)
+                        .font(.caption)
+                        .foregroundStyle(Palette.ink)
+                }
             }
         }
         .padding(12)
@@ -887,30 +930,38 @@ struct ChatView: View {
     }
 
     private func contextLimitCard(usage: ContextUsage?) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
+        let canCompact = store.selectedServer?.isApple != true
+        return VStack(alignment: .leading, spacing: 9) {
             Label("Contexte plein", systemImage: "exclamationmark.triangle")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Palette.warningText)
-            Text(usage.map { "La réponse s’est arrêtée à \($0.count.formatted()) / \($0.budget.formatted()) tokens. Eudes n’a ni résumé ni supprimé la conversation." }
-                 ?? "La réponse s’est arrêtée : le contexte du modèle est plein. Eudes n’a ni résumé ni supprimé la conversation.")
+            Text(usage.map {
+                let prefix = $0.isEstimated ? "≈ " : ""
+                let suffix = $0.isEstimated ? " (estimation)" : ""
+                return "La réponse s’est arrêtée à \(prefix)\($0.count.formatted()) / \($0.budget.formatted()) tokens\(suffix). Eudes n’a ni résumé ni supprimé la conversation."
+            } ?? "La réponse s’est arrêtée : le contexte du modèle est plein. Eudes n’a ni résumé ni supprimé la conversation.")
                 .font(.footnote)
                 .fixedSize(horizontal: false, vertical: true)
-            Button("Compacter et continuer") {
-                guard let id = store.current?.id else { return }
-                composerFocused = false
-                Task { await store.compactContextAndRetry(conversationID: id) }
+            if canCompact {
+                Button("Compacter et continuer") {
+                    guard let id = store.current?.id else { return }
+                    composerFocused = false
+                    Task { await store.compactContextAndRetry(conversationID: id) }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Palette.accent)
+                .foregroundStyle(Palette.onAccent)
+                .disabled(store.isPreparingSend)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(Palette.accent)
-            .foregroundStyle(Palette.onAccent)
-            .disabled(store.isPreparingSend)
             Button("Nouvelle conversation") { store.newConversation() }
                 .buttonStyle(.plain)
                 .font(.footnote)
-                .foregroundStyle(Palette.muted)
-            Text("Le résumé est fait avec le même modèle. La conversation complète reste visible.")
-                .font(.caption2)
-                .foregroundStyle(Palette.muted)
+                .foregroundStyle(canCompact ? Palette.muted : Palette.accent)
+            if canCompact {
+                Text("Le résumé est fait avec le même modèle. La conversation complète reste visible.")
+                    .font(.caption2)
+                    .foregroundStyle(Palette.muted)
+            }
         }
         .padding(14)
         .background(Palette.surface, in: RoundedRectangle(cornerRadius: Palette.cornerRadius, style: .continuous))
@@ -1042,6 +1093,7 @@ private struct ConversationContextData {
     let isLocalLFM: Bool
     let usage: ContextUsage?
     let estimatedInput: Int?
+    let hasImages: Bool
 }
 
 private struct ConversationActionsFooter: View {
@@ -1098,15 +1150,15 @@ private struct ConversationContextIndicator: View {
                     }
                     Image(systemName: "info.circle")
                     if let usage = data.usage, usage.isWarning {
-                        Text("\(usage.percent) %").monospacedDigit()
+                        Text(usage.isEstimated ? "≈ \(usage.percent) %" : "\(usage.percent) %").monospacedDigit()
                     }
                     Spacer(minLength: 0)
                 }
                 .font(.caption2)
                 .fixedSize(horizontal: false, vertical: true)
-                if let count = data.nextInputCount, let budget = data.budget, budget > 0 {
-                    ProgressView(value: min(1, Double(count) / Double(budget)))
-                        .tint(data.usage?.isWarning == true ? Palette.warningText : Palette.accent)
+                if let usage = data.usage, usage.budget > 0, (data.nextInputCount != nil || usage.isWarning) {
+                    ProgressView(value: min(1, Double(usage.count) / Double(usage.budget)))
+                        .tint(usage.isWarning ? Palette.warningText : Palette.accent)
                         .accessibilityHidden(true)
                 }
             }

@@ -957,6 +957,12 @@ final class AppStore: ObservableObject {
             notice = "Une réponse est encore en attente de récupération. Attends-la ou arrête-la avant d’envoyer un nouveau message."
             return false
         }
+        // Capture the target and drafts before any await so a navigation or draft
+        // change during context counting or compaction aborts the send.
+        let identity = connectionIdentity, conversation = data.selectedConversationID
+        let images = draftImages, documents = draftDocuments
+        let useWeb = webSearchEnabled
+        var preSendAutoCompactAttempted = false
         // Le mode automatique agit avant l’envoi, à 80 % : la conversation est
         // résumée une fois, puis le message part normalement.
         if autoCompactContext, let conversationID = current?.id,
@@ -965,20 +971,21 @@ final class AppStore: ObservableObject {
            let assessment = budgetAssessment(text: text),
            let budget = assessment.budget, budget > 0 {
             let measured = await countContext(text: text) ?? assessment.estimatedInput
+            guard identity == connectionIdentity,
+                  conversation == data.selectedConversationID,
+                  images == draftImages, documents == draftDocuments else { return false }
             if measured * 100 >= budget * ContextUsage.warningPercent {
+                preSendAutoCompactAttempted = true
                 _ = await compactContext(conversationID: conversationID, retry: false)
                 guard !isGenerating else { return false }
             }
         }
         isPreparingSend = true
         defer { isPreparingSend = false }
-        let identity = connectionIdentity, conversation = data.selectedConversationID
-        let images = draftImages, documents = draftDocuments
-        let useWeb = webSearchEnabled
         guard await checkConnection(), identity == connectionIdentity,
               conversation == data.selectedConversationID,
               images == draftImages, documents == draftDocuments else { return false }
-        return send(text, useWeb: useWeb)
+        return send(text, useWeb: useWeb, autoCompactAlreadyAttempted: preSendAutoCompactAttempted)
     }
     func retryChecked(confirmedBudget: Bool = false) async {
         guard !isPreparingSend, !isGenerating else { return }
@@ -1773,7 +1780,8 @@ final class AppStore: ObservableObject {
     }
 
     @discardableResult private func send(_ text: String, imagesOverride: [ImageAttachment]? = nil,
-                                         allowContinuedProcessing: Bool = true, useWeb: Bool = false, isVoiceRequest: Bool = false) -> Bool {
+                                         allowContinuedProcessing: Bool = true, useWeb: Bool = false,
+                                         isVoiceRequest: Bool = false, autoCompactAlreadyAttempted: Bool = false) -> Bool {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let documents = imagesOverride == nil ? draftDocuments : []
         guard (!text.isEmpty || !draftImages.isEmpty || !documents.isEmpty), !isGenerating, startupError == nil else { return false }
@@ -1817,7 +1825,11 @@ final class AppStore: ObservableObject {
             data.selectedConversationID = conversation.id
         }
         guard let index = currentIndex else { return false }
-        autoCompactAttempted.remove(data.conversations[index].id)
+        if autoCompactAlreadyAttempted {
+            autoCompactAttempted.insert(data.conversations[index].id)
+        } else {
+            autoCompactAttempted.remove(data.conversations[index].id)
+        }
         data.conversations[index].messages.append(candidate)
         if imagesOverride == nil {
             data.imageDraft = nil
@@ -2254,7 +2266,7 @@ final class AppStore: ObservableObject {
             let key = try credential(for: profile)
             var summary = original.contextSummary ?? ""
             for message in toSummarize {
-                var summaryText = message.text
+                var summaryText = message.modelText
                 if message.role == .assistant, message.state == .complete, let evidence = message.webContext {
                     summaryText += "\n\n" + evidence.digest(byteBudget: 4_000)
                 }
