@@ -158,7 +158,9 @@ final class SiriAssistantService {
          webPageReader: any WebPageReading = DirectWebPageReader(),
          appleWebResearchSession: any AppleWebResearchSession = NativeAppleWebResearchSession(),
          voiceWebSearchMode: @escaping @MainActor () -> VoiceWebSearchMode = {
-             VoiceWebSearchMode(rawValue: UserDefaults.standard.string(forKey: "voiceWebSearchMode") ?? "") ?? .disabled
+             // The master switch wins everywhere, including Siri shortcuts and extensions.
+             guard UserDefaults.standard.object(forKey: "webSearchMasterEnabled") as? Bool ?? true else { return .disabled }
+             return VoiceWebSearchMode(rawValue: UserDefaults.standard.string(forKey: "voiceWebSearchMode") ?? "") ?? .disabled
          },
          webToolCallLimit: @escaping @MainActor () -> Int = { WebResearchBudget.selected() }) {
         self.persistence = persistence ?? .keychain()

@@ -339,7 +339,7 @@ final class AppleWebResearchTests: XCTestCase {
         XCTAssertLessThanOrEqual(try XCTUnwrap(outputs.first).utf8.count, 4_300)
     }
 
-    func testAFetchedPageStaysWithinItsOwnAllowance() async throws {
+    func testAFetchedPageIsNotCappedBelowTheRemainingBudget() async throws {
         let executor = AppleWebToolExecution(search: AppleMultiSearchFixture(),
                                              pageReader: AppleLongPageReaderFixture(), budget: 4,
                                              byteBudget: 16_000, onTrace: { _ in })
@@ -347,8 +347,9 @@ final class AppleWebResearchTests: XCTestCase {
         _ = try await executor.execute(fetchCall(1))
         let result = try await executor.finish()
         let page = try XCTUnwrap(result?.sources.first { $0.kind == .page })
-        XCTAssertLessThanOrEqual(page.excerpt.utf8.count, AppleWebToolExecution.maximumPageBytes)
-        XCTAssertGreaterThan(page.excerpt.utf8.count, 1_000)
+        // "Contenu de la page. " × 400 = 8 000 octets : la page entière est conservée
+        // tant que le budget de contexte restant le permet, sans plafond fixe par page.
+        XCTAssertEqual(page.excerpt.utf8.count, 8_000)
     }
 }
 

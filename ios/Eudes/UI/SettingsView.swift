@@ -1460,6 +1460,7 @@ private struct AppearanceSettingsView: View {
 private struct ConversationSettingsView: View {
     @EnvironmentObject private var store: AppStore
     @State private var confirmErase = false
+    @State private var autoSortCoordinator: AutoSortCoordinator?
 
     var body: some View {
         SettingsForm {
@@ -1516,6 +1517,15 @@ private struct ConversationSettingsView: View {
                 Button("Effacer toutes les conversations", role: .destructive) { confirmErase = true }
             }
             .listRowBackground(Palette.surface)
+            if let autoSort = autoSortCoordinator {
+                AutoSortSettingsSection(coordinator: autoSort)
+                    .listRowBackground(Palette.surface)
+            }
+        }
+        .task {
+            if autoSortCoordinator == nil {
+                autoSortCoordinator = AutoSortCoordinator(store: store, makeClassifier: store.makeAutoSortClassifier)
+            }
         }
         .alert("Effacer l’historique ?", isPresented: $confirmErase) {
             Button("Annuler", role: .cancel) {}
@@ -1556,6 +1566,14 @@ private struct WebSearchSettingsSection: View {
 
     var body: some View {
         Section {
+            Toggle(isOn: Binding(
+                get: { store.webSearchMasterEnabled },
+                set: { store.setWebSearchMasterEnabled($0) }
+            )) {
+                Text("Recherche Web")
+            }
+            .accessibilityIdentifier("webSearch.masterToggle")
+
             Picker("Chat", selection: Binding(
                 get: { store.chatWebSearchMode },
                 set: { store.setChatWebSearchMode($0) }
@@ -1565,6 +1583,7 @@ private struct WebSearchSettingsSection: View {
                 }
             }
             .pickerStyle(.navigationLink)
+            .disabled(!store.webSearchMasterEnabled)
             .accessibilityIdentifier("webSearch.chatMode")
 
             Picker("Vocal", selection: Binding(
@@ -1576,7 +1595,10 @@ private struct WebSearchSettingsSection: View {
                 }
             }
             .pickerStyle(.navigationLink)
+            .disabled(!store.webSearchMasterEnabled)
             .accessibilityIdentifier("webSearch.voiceMode")
+        } footer: {
+            Text("Désactivée, la recherche Internet est complètement coupée : aucune recherche, et le bouton globe disparaît du chat. Les recherches partent directement de l'iPhone vers DuckDuckGo, sans compte ni clé.")
         }
         .listRowBackground(Palette.surface)
         .listRowSeparatorTint(Palette.border)
