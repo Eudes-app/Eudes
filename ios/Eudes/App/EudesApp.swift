@@ -381,6 +381,11 @@ private struct OfflineModelDemo: EudesAPIClient {
             }
             return
         }
+        if ProcessInfo.processInfo.environment["EUDES_QA_CONTEXT"] != nil
+            || UserDefaults.standard.string(forKey: "EUDES_QA_CONTEXT") != nil {
+            await onText("Résumé fictif des échanges précédents.")
+            return
+        }
         if ProcessInfo.processInfo.environment["EUDES_DEMO_CONNECTION"] == "success" {
             await onText("Réponse fictive")
             try await Task.sleep(for: .milliseconds(600))

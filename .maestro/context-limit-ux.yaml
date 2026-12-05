@@ -47,6 +47,7 @@ appId: fr.eudes.app
     element:
       id: "context.autoCompact"
     direction: DOWN
+    centerElement: true
     timeout: 10000
 
 - assertVisible: "Alerte de contexte"
