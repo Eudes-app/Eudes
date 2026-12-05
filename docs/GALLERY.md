@@ -30,34 +30,35 @@ l'ancien nom de l'application et ont été retirées du dépôt.
 
 | # | Écran | Fichier attendu | État |
 |---|---|---|---|
-| 1 | Accueil, conversation vide | `accueil-clair-<issue>.png` | en attente |
-| 2 | Accueil en thème sombre | `accueil-sombre-<issue>.png` | en attente |
-| 3 | Conversation et réponse en streaming | `conversation-clair-<issue>.png` | en attente |
+| 1 | Accueil, conversation vide | `accueil-clair-107.png` | publié |
+| 2 | Accueil en thème sombre | `accueil-sombre-107.png` | publié |
+| 3 | Conversation et réponse | `conversation-clair-107.png`, `conversation-sombre-107.png` | publié |
 | 4 | Recherche Web et sources citées | `recherche-web-clair-<issue>.png` | en attente |
 | 5 | Réglages : modèles installés | `modeles-clair-<issue>.png` | en attente |
-| 6 | Réglages : serveur et connexion | `serveur-clair-<issue>.png` | en attente |
-| 7 | Réglages en thème sombre | `reglages-sombre-<issue>.png` | en attente |
-| 8 | Assistant vocal et Live Activity | `voix-clair-<issue>.png` | en attente |
+| 6 | Réglages : serveur et connexion | `serveur-clair-107.png`, `serveur-sombre-107.png` | publié |
+| 7 | Réglages (clair et sombre) | `reglages-clair-107.png`, `reglages-sombre-107.png` | publié |
+| 8 | Assistant vocal | `voix-clair-107.png`, `voix-sombre-107.png` | publié |
+| 9 | Historique et dossiers | `historique-clair-107.png`, `historique-sombre-107.png` | publié |
 
 ## 1. Accueil
 
-Écran d'ouverture, conversation vide et suggestions de prompts, avec une connexion fictive.
+Écran d'ouverture, conversation vide, avec une connexion fictive.
 Montre que l'application s'ouvre sans compte ni assistant de configuration.
 
-<!-- à ajouter : screenshots/accueil-clair-<issue>.png -->
+<img src="screenshots/accueil-clair-107.png" alt="Accueil clair" width="360">
 
 ## 2. Accueil en thème sombre
 
 Même écran, apparence sombre suivant iOS.
 
-<!-- à ajouter : screenshots/accueil-sombre-<issue>.png -->
+<img src="screenshots/accueil-sombre-107.png" alt="Accueil sombre" width="360">
 
 ## 3. Conversation et réponse
 
-Une question courte et sa réponse en streaming, avec du Markdown et un bloc de code. Les
+Une question courte et sa réponse mise en forme en Markdown, en thèmes clair et sombre. Les
 conversations sont inventées et ne reflètent aucune utilisation réelle.
 
-<!-- à ajouter : screenshots/conversation-clair-<issue>.png -->
+<img src="screenshots/conversation-clair-107.png" alt="Conversation clair" width="360"> <img src="screenshots/conversation-sombre-107.png" alt="Conversation sombre" width="360">
 
 ## 4. Recherche Web et sources
 
@@ -76,21 +77,24 @@ contexte réglée par modèle. Le catalogue et les empreintes sont décrits dans
 
 ## 6. Réglages : serveur et connexion
 
-Profil de serveur fictif : adresse locale de démonstration, protocole, modèle découvert ou saisi à
-la main. Voir [protocoles et limites](PROTOCOLS.md) et [boucle locale](LOCALHOST.md).
+Profil de serveur fictif : adresse locale de démonstration (`http://192.168.1.20:8000/v1`), protocole, modèle découvert ou saisi à la main. Voir [protocoles et limites](PROTOCOLS.md) et [boucle locale](LOCALHOST.md).
 
-<!-- à ajouter : screenshots/serveur-clair-<issue>.png -->
+<img src="screenshots/serveur-clair-107.png" alt="Serveur clair" width="360"> <img src="screenshots/serveur-sombre-107.png" alt="Serveur sombre" width="360">
 
-## 7. Réglages en thème sombre
+## 7. Réglages en thème clair et sombre
 
-Même écran de réglages en apparence sombre, pour vérifier le contraste des libellés et des
-séparateurs.
+Écran principal des réglages en apparences claire et sombre, pour vérifier le contraste des libellés et des séparateurs.
 
-<!-- à ajouter : screenshots/reglages-sombre-<issue>.png -->
+<img src="screenshots/reglages-clair-107.png" alt="Réglages clair" width="360"> <img src="screenshots/reglages-sombre-107.png" alt="Réglages sombre" width="360">
 
 ## 8. Assistant vocal
 
-Session vocale et Live Activity, lorsque l'appareil qui capture dispose d'iOS 26 ou plus. Voir
-[actions vocales](VOICE_ACTIONS.md).
+Écran de l'assistant vocal (modèle actif et statut de la recherche Web), en thèmes clair et sombre. Voir [actions vocales](VOICE_ACTIONS.md).
 
-<!-- à ajouter : screenshots/voix-clair-<issue>.png -->
+<img src="screenshots/voix-clair-107.png" alt="Assistant vocal clair" width="360"> <img src="screenshots/voix-sombre-107.png" alt="Assistant vocal sombre" width="360">
+
+## 9. Historique et dossiers
+
+Liste des conversations récentes, dossiers et champ de recherche, en thèmes clair et sombre.
+
+<img src="screenshots/historique-clair-107.png" alt="Historique clair" width="360"> <img src="screenshots/historique-sombre-107.png" alt="Historique sombre" width="360">
