@@ -4,9 +4,32 @@ Projet natif SwiftUI : discuter avec un serveur compatible OpenAI (vLLM, llama.c
 
 **État : application en développement, distribuée hors App Store par sideloading. Version 1.111 (build 113).** GitHub Actions lance les tests après validation de la review ; la compilation de livraison et la fusion suivent une validation finale manuelle, selon [les parcours de livraison](docs/DELIVERY_WORKFLOWS.md). Les résultats réels sont dans [Actions](https://github.com/Eudes-app/Eudes/actions), l'histoire des versions dans [CHANGELOG.md](CHANGELOG.md).
 
-| Conversation | Historique | Réglages | Serveur local |
-| :---: | :---: | :---: | :---: |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/conversation-sombre-107.png"><img src="docs/screenshots/conversation-clair-107.png" alt="Conversation avec Eudes" width="190"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/historique-sombre-107.png"><img src="docs/screenshots/historique-clair-107.png" alt="Historique et dossiers" width="190"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/reglages-sombre-107.png"><img src="docs/screenshots/reglages-clair-107.png" alt="Réglages Eudes" width="190"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/serveur-sombre-107.png"><img src="docs/screenshots/serveur-clair-107.png" alt="Configuration d'un serveur local" width="190"></picture> |
+<div align="center">
+  <table>
+    <tbody>
+      <tr>
+        <td align="center">
+          <b>Conversation</b><br>
+          <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/conversation-sombre-107.png"><img src="docs/screenshots/conversation-clair-107.png" alt="Conversation avec Eudes" width="190"></picture>
+        </td>
+        <td align="center">
+          <b>Historique</b><br>
+          <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/historique-sombre-107.png"><img src="docs/screenshots/historique-clair-107.png" alt="Historique et dossiers" width="190"></picture>
+        </td>
+      </tr>
+      <tr>
+        <td align="center">
+          <b>Réglages</b><br>
+          <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/reglages-sombre-107.png"><img src="docs/screenshots/reglages-clair-107.png" alt="Réglages Eudes" width="190"></picture>
+        </td>
+        <td align="center">
+          <b>Serveur local</b><br>
+          <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/serveur-sombre-107.png"><img src="docs/screenshots/serveur-clair-107.png" alt="Configuration d'un serveur local" width="190"></picture>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</div>
 
 *Aperçu en thème clair ou sombre selon l'apparence GitHub (données de démonstration). D'autres écrans sont disponibles dans [la galerie](docs/GALLERY.md).*
 
