@@ -163,11 +163,17 @@ jobs:
         id: baseline
         run: |
           mkdir -p build/baseline-screenshots
-          if git fetch origin ci-screenshots 2>/dev/null; then
+          rc=0
+          git ls-remote --exit-code --heads origin ci-screenshots >/dev/null || rc=$?
+          if [[ "$rc" -eq 0 ]]; then
+            git fetch origin ci-screenshots
             echo "sha=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
             if git cat-file -e FETCH_HEAD:main 2>/dev/null; then
               git archive FETCH_HEAD main | tar -x -C build/baseline-screenshots --strip-components=1
             fi
+          elif [[ "$rc" -ne 2 ]]; then
+            echo "Échec de vérification de la branche ci-screenshots (code $rc)." >&2
+            exit "$rc"
           fi
 
       - name: Diff, publish to ci-screenshots and update PR comment
