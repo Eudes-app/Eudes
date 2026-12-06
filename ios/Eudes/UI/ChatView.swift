@@ -383,7 +383,7 @@ struct ChatView: View {
                     }
                     if conversation.messages.last?.contextLimitReached == true,
                        !store.isGenerating, !store.isPreparingSend {
-                        contextLimitCard(usage: contextUsage)
+                        contextLimitCard(conversation: conversation, usage: contextUsage)
                     }
                     ConversationActionsFooter(
                         showsRegenerate: !store.isGenerating && conversation.messages.last?.role == .assistant
@@ -817,17 +817,8 @@ struct ChatView: View {
     private var contextUsage: ContextUsage? { contextIndicatorData?.usage }
     private var hasContextLimitFailure: Bool { store.current?.messages.last?.contextLimitReached == true }
     private var canCompactCurrentConversation: Bool {
-        guard store.selectedServer?.isApple != true,
-              let conversation = store.current else { return false }
-        let history = conversation.messages.filter { $0.state == .complete }
-        let retained = history.count >= 2 ? 2 : 0
-        let older = Array(history.dropLast(retained))
-        guard !older.isEmpty,
-              !older.contains(where: { !($0.images ?? []).isEmpty }) else { return false }
-        let start = conversation.contextSummaryThrough.flatMap { id in
-            older.firstIndex(where: { $0.id == id }).map { $0 + 1 }
-        } ?? 0
-        return start < older.count
+        guard let conversation = store.current else { return false }
+        return store.canCompact(conversation, retry: false)
     }
     private var localLastUsage: TokenUsage? {
         guard let profile = store.selectedServer, profile.isLocalLFM else { return nil }
@@ -934,38 +925,58 @@ struct ChatView: View {
         .accessibilityIdentifier("context.warning")
     }
 
-    private func contextLimitCard(usage: ContextUsage?) -> some View {
-        let canCompact = store.selectedServer?.isApple != true
+    private func contextLimitCard(conversation: Conversation, usage: ContextUsage?) -> some View {
+        let diagnosis = store.contextLimitDiagnosis(for: conversation)
+        let canCompact: Bool = {
+            if case .messageExceedsBudget = diagnosis { return false }
+            return store.canCompact(conversation, retry: true)
+        }()
+        let message: String = {
+            switch diagnosis {
+            case .messageExceedsBudget(let estimatedTokens, let budget):
+                return "Ton message fait ≈ \(estimatedTokens.formatted()) tokens, la fenêtre de ce modèle en accepte \(budget.formatted()). Raccourcis le message, joins-le en fichier, ou augmente la fenêtre de conversation."
+            case .requestRejectedBeforeGeneration:
+                return usage.map {
+                    let prefix = $0.isEstimated ? "≈ " : ""
+                    let suffix = $0.isEstimated ? " (estimation)" : ""
+                    return "Le message n’a pas pu être envoyé : le contexte atteint \(prefix)\($0.count.formatted()) / \($0.budget.formatted()) tokens\(suffix). Eudes n’a ni résumé ni supprimé la conversation."
+                } ?? "Le message n’a pas pu être envoyé : le contexte du modèle est plein. Eudes n’a ni résumé ni supprimé la conversation."
+            case .responseInterrupted:
+                return usage.map {
+                    let prefix = $0.isEstimated ? "≈ " : ""
+                    let suffix = $0.isEstimated ? " (estimation)" : ""
+                    return "La réponse s’est arrêtée à \(prefix)\($0.count.formatted()) / \($0.budget.formatted()) tokens\(suffix). Eudes n’a ni résumé ni supprimé la conversation."
+                } ?? "La réponse s’est arrêtée : le contexte du modèle est plein. Eudes n’a ni résumé ni supprimé la conversation."
+            }
+        }()
         return VStack(alignment: .leading, spacing: 9) {
             Label("Contexte plein", systemImage: "exclamationmark.triangle")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Palette.warningText)
-            Text(usage.map {
-                let prefix = $0.isEstimated ? "≈ " : ""
-                let suffix = $0.isEstimated ? " (estimation)" : ""
-                return "La réponse s’est arrêtée à \(prefix)\($0.count.formatted()) / \($0.budget.formatted()) tokens\(suffix). Eudes n’a ni résumé ni supprimé la conversation."
-            } ?? "La réponse s’est arrêtée : le contexte du modèle est plein. Eudes n’a ni résumé ni supprimé la conversation.")
+            Text(message)
                 .font(.footnote)
                 .fixedSize(horizontal: false, vertical: true)
             if canCompact {
                 Button("Compacter et continuer") {
-                    guard let id = store.current?.id else { return }
                     composerFocused = false
-                    Task { await store.compactContextAndRetry(conversationID: id) }
+                    Task { await store.compactContextAndRetry(conversationID: conversation.id) }
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Palette.accent)
                 .foregroundStyle(Palette.onAccent)
                 .disabled(store.isPreparingSend)
-            }
-            Button("Nouvelle conversation") { store.newConversation() }
-                .buttonStyle(.plain)
-                .font(.footnote)
-                .foregroundStyle(canCompact ? Palette.muted : Palette.accent)
-            if canCompact {
+                Button("Nouvelle conversation") { store.newConversation() }
+                    .buttonStyle(.plain)
+                    .font(.footnote)
+                    .foregroundStyle(Palette.muted)
                 Text("Le résumé est fait avec le même modèle. La conversation complète reste visible.")
                     .font(.caption2)
                     .foregroundStyle(Palette.muted)
+            } else {
+                Button("Nouvelle conversation") { store.newConversation() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Palette.accent)
+                    .foregroundStyle(Palette.onAccent)
             }
         }
         .padding(14)
