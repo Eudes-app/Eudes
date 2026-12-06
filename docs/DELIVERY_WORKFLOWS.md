@@ -8,6 +8,15 @@ Deux caches accélèrent ce parcours : la tranche simulateur de llama.cpp (`ios/
 
 Pour garder le garde-fou de fusion, le check **iOS tests** doit figurer dans les status checks requis de `main` (protection de branche), comme le sont déjà `Workflow automation checks` et `Personal data check`.
 
+### Captures d'écran automatiques sur les PR
+
+La suite `EudesTests` inclut des captures d'écran déterministes des écrans clés en mode clair et sombre (`ios/EudesTests/UIScreenshotTests.swift`), générées avec des données strictement fictives dans `build/test-results/screenshots/`.
+
+- Après `iOS tests`, un job léger sur `ubuntu-latest` (`publish-screenshots` dans `ios.yml`) compare ces PNG aux captures de référence de `main` via `tools/ci_screenshots.py` (tolérance anti-bruit de 0,1 % des pixels).
+- Les écrans modifiés ou nouveaux sont publiés sur la branche orpheline `ci-screenshots` (dossier `pr-<numéro>/`), puis affichés directement dans un unique commentaire mis à jour sur la PR (tableau Avant / Après, ou mention « aucun changement visuel détecté »).
+- À chaque fusion sur `main` touchant iOS, `ios-cache.yml` met à jour les captures de référence (`main/` sur `ci-screenshots`). À la fermeture ou fusion d'une PR, `ios-screenshots-cleanup.yml` supprime automatiquement son dossier `pr-<numéro>/`.
+- Les PR purement documentaires sautent la génération et ne reçoivent pas de commentaire.
+
 ## Tests sur iPhone
 
 Le test sur appareil est manuel. Depuis un Mac auquel l’iPhone est connecté :
