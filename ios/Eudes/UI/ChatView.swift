@@ -36,6 +36,7 @@ struct ChatView: View {
     @State private var importingImages = false
     @StateObject private var clipboardPreview = ClipboardImagePreview()
     @State private var followsLatest = true
+    @State private var isAtTop = true
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -336,7 +337,18 @@ struct ChatView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 26) {
-                    Color.clear.frame(height: 1).id("top")
+                    Color.clear
+                        .frame(height: 1)
+                        .background(
+                            GeometryReader { topProxy in
+                                Color.clear.preference(
+                                    key: TranscriptTopAnchorMinYKey.self,
+                                    value: topProxy.frame(in: .named("transcriptScroll")).minY
+                                )
+                            }
+                        )
+                        .onDisappear { isAtTop = false }
+                        .id("top")
                     if let summary = conversation.contextSummary, !summary.isEmpty {
                         Button {
                             summaryConversationID = conversation.id
@@ -384,6 +396,11 @@ struct ChatView: View {
             }
             .contentMargins(.top, topControlsHeight, for: .scrollContent)
         .contentMargins(.top, topControlsHeight, for: .scrollIndicators)
+        .coordinateSpace(name: "transcriptScroll")
+        .onPreferenceChange(TranscriptTopAnchorMinYKey.self) { minY in
+            let atTop = ConversationNavigationControls.isAtTop(topAnchorMinY: minY, topInset: topControlsHeight)
+            if isAtTop != atTop { isAtTop = atTop }
+        }
         .refreshable { await store.refreshConnectionFromConversation() }
         .accessibilityAction(named: "Vérifier la connexion") { Task { await store.refreshConnectionFromConversation() } }
         .scrollDismissesKeyboard(.interactively)
@@ -407,7 +424,7 @@ struct ChatView: View {
             }
             .overlay(alignment: floatingControlsAlignment) {
                 ConversationNavigationControls(
-                    scrollToTop: {
+                    scrollToTop: isAtTop ? nil : {
                         followsLatest = false
                         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
                             proxy.scrollTo("top", anchor: .top)
@@ -885,12 +902,24 @@ struct ChatView: View {
     }
 }
 
+private struct TranscriptTopAnchorMinYKey: PreferenceKey {
+    static var defaultValue: CGFloat?
+    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
+        value = nextValue() ?? value
+    }
+}
+
 /// The new-conversation control anchors a column at the physical right edge.
 /// Navigation arrows sit above it, with 16 points between their 44-point targets.
 struct ConversationNavigationControls: View {
     var scrollToTop: (() -> Void)?
     var scrollToBottom: (() -> Void)?
     let newConversation: () -> Void
+
+    static func isAtTop(topAnchorMinY: CGFloat?, topInset: CGFloat, tolerance: CGFloat = 24) -> Bool {
+        guard let topAnchorMinY else { return false }
+        return topAnchorMinY >= topInset - tolerance
+    }
 
     var body: some View {
         VStack(spacing: 16) {
