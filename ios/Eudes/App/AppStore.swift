@@ -923,13 +923,18 @@ final class AppStore: ObservableObject {
     private static func looksLikeAnswerInsteadOfCorrection(_ candidate: String, original: String) -> Bool {
         let normalizedOriginal = normalizedForComparison(original)
         let normalizedCandidate = normalizedForComparison(candidate)
-        let originalFirstWord = normalizedOriginal.split(whereSeparator: { !$0.isLetter && $0 != "'" && $0 != "-" }).first.map(String.init) ?? ""
+        let originalFirstWord = normalizedOriginal.split(whereSeparator: { !$0.isLetter }).first.map(String.init) ?? ""
+        let candidateFirstWord = normalizedCandidate.split(whereSeparator: { !$0.isLetter }).first.map(String.init) ?? ""
         let candidateIsQuestion = candidate.hasSuffix("?")
 
         if let match = imperativeCommandStems.first(where: { $0.prefixes.contains(originalFirstWord) }) {
-            if !normalizedCandidate.contains(match.stem) && !candidateIsQuestion {
+            let candidateStartsWithImperative = imperativeCommandStems.contains(where: { $0.prefixes.contains(candidateFirstWord) })
+            if !normalizedCandidate.contains(match.stem) && !candidateStartsWithImperative && !candidateIsQuestion {
                 return true
             }
+            // Une consigne impérative ponctuée d'un « ? » par erreur (ex. « Explique… ? »)
+            // peut légitimement être corrigée avec un point final.
+            return false
         }
 
         let originalIsQuestion = original.hasSuffix("?") ||
