@@ -174,6 +174,7 @@ enum PendingEphemeralExitAction: Equatable {
 final class AppStore: ObservableObject {
     @Published private(set) var data = AppData()
     @Published private(set) var isEphemeralMode = false
+    @Published private(set) var ephemeralSessionID: UUID?
     @Published private var ephemeralConversation: Conversation?
     @Published private var ephemeralDraftImages: [ImageAttachment] = []
     @Published private var ephemeralDraftDocuments: [DocumentAttachment] = []
@@ -221,9 +222,22 @@ final class AppStore: ObservableObject {
     var effectiveVoiceWebSearchMode: VoiceWebSearchMode {
         webSearchMasterEnabled ? voiceWebSearchMode : .disabled
     }
+    private func chatWebSearchEnabled(for conversation: Conversation) -> Bool {
+        guard webSearchMasterEnabled else { return false }
+        switch chatWebSearchMode {
+        case .disabled: return false
+        case .allConversations: return true
+        case .perConversation: return conversation.webSearchEnabled ?? false
+        }
+    }
+    private func usesWebSearch(for conversation: Conversation) -> Bool {
+        guard let question = conversation.messages.last(where: { $0.role == .user }) else { return false }
+        return question.isVoiceRequest == true
+            ? effectiveVoiceWebSearchMode.shouldSearch(for: question.text)
+            : chatWebSearchEnabled(for: conversation)
+    }
     var retryUsesWebSearch: Bool {
-        guard let question = current?.messages.last(where: { $0.role == .user }) else { return false }
-        return question.isVoiceRequest == true ? effectiveVoiceWebSearchMode.shouldSearch(for: question.text) : webSearchEnabled
+        current.map { usesWebSearch(for: $0) } ?? false
     }
     func setChatWebSearchMode(_ mode: ChatWebSearchMode) {
         guard !isGenerating, !isPreparingSend else { return }
@@ -292,11 +306,13 @@ final class AppStore: ObservableObject {
         let profileID = model.supportsImages ? ServerProfile.lfmVisionID : ServerProfile.lfmTextID
         data.localModelID = model.id
         data.selectedServerID = profileID
-        if isEphemeralMode, var conversation = ephemeralConversation {
-            stampLegacyReasoningSources(in: &conversation)
-            conversation.serverID = profileID
-            conversation.model = model.id
-            ephemeralConversation = conversation
+        if isEphemeralMode {
+            if var conversation = ephemeralConversation {
+                stampLegacyReasoningSources(in: &conversation)
+                conversation.serverID = profileID
+                conversation.model = model.id
+                ephemeralConversation = conversation
+            }
         } else if let index = currentIndex {
             stampLegacyReasoningSources(at: index)
             data.conversations[index].serverID = profileID
@@ -337,11 +353,13 @@ final class AppStore: ObservableObject {
             // pas se retrouver avec un modèle de vision, et inversement.
             if data.selectedServerID == ServerProfile.lfmTextID || data.selectedServerID == ServerProfile.lfmVisionID {
                 data.selectedServerID = profileID
-                if isEphemeralMode, var conversation = ephemeralConversation {
-                    stampLegacyReasoningSources(in: &conversation)
-                    conversation.serverID = profileID
-                    conversation.model = replacement.id
-                    ephemeralConversation = conversation
+                if isEphemeralMode {
+                    if var conversation = ephemeralConversation {
+                        stampLegacyReasoningSources(in: &conversation)
+                        conversation.serverID = profileID
+                        conversation.model = replacement.id
+                        ephemeralConversation = conversation
+                    }
                 } else if let index = currentIndex {
                     stampLegacyReasoningSources(at: index)
                     data.conversations[index].serverID = profileID
@@ -1185,10 +1203,12 @@ final class AppStore: ObservableObject {
     }
     func selectDraftModel(_ model: String) {
         guard !isGenerating, !isPreparingSend, let server = selectedServer, modelChoices.contains(model) else { return }
-        if isEphemeralMode, var conversation = ephemeralConversation {
-            stampLegacyReasoningSources(in: &conversation)
-            conversation.model = model
-            ephemeralConversation = conversation
+        if isEphemeralMode {
+            if var conversation = ephemeralConversation {
+                stampLegacyReasoningSources(in: &conversation)
+                conversation.model = model
+                ephemeralConversation = conversation
+            }
         } else if let index = currentIndex {
             stampLegacyReasoningSources(at: index)
             data.conversations[index].model = model
@@ -1468,7 +1488,8 @@ final class AppStore: ObservableObject {
 
     var draftImages: [ImageAttachment] { isEphemeralMode ? ephemeralDraftImages : (data.imageDraft ?? []) }
     var canAttachImages: Bool { selectedServer?.supportsImages(currentModel) == true && !isGenerating }
-    func addImage(_ image: ImageAttachment) {
+    func addImage(_ image: ImageAttachment, fromEphemeralSession sessionID: UUID? = nil) {
+        if let sessionID, ephemeralSessionID != sessionID { return }
         guard draftImages.count < ImageAttachment.maxCount else { notice = ImageAttachmentError.limit.localizedDescription; return }
         // Keep an explicitly imported image even if selection changed during import.
         if isEphemeralMode {
@@ -1478,10 +1499,11 @@ final class AppStore: ObservableObject {
             _ = persist()
         }
     }
-    func addPastedImage(_ image: ImageAttachment) {
+    func addPastedImage(_ image: ImageAttachment, fromEphemeralSession sessionID: UUID? = nil) {
+        if let sessionID, ephemeralSessionID != sessionID { return }
         // Repeated native paste and thumbnail taps must not duplicate an attachment.
         guard !draftImages.contains(where: { $0.data == image.data }) else { return }
-        addImage(image)
+        addImage(image, fromEphemeralSession: sessionID)
     }
     func removeImage(_ id: UUID) {
         if isEphemeralMode {
@@ -1495,7 +1517,8 @@ final class AppStore: ObservableObject {
     var draftDocuments: [DocumentAttachment] { isEphemeralMode ? ephemeralDraftDocuments : (data.documentDraft ?? []) }
     var documentExtractBytes: Int { draftDocuments.reduce(0) { $0 + $1.textBytes } }
     var canAttachDocuments: Bool { !isGenerating }
-    func addDocument(_ document: DocumentAttachment) {
+    func addDocument(_ document: DocumentAttachment, fromEphemeralSession sessionID: UUID? = nil) {
+        if let sessionID, ephemeralSessionID != sessionID { return }
         guard draftDocuments.count < DocumentAttachment.maxCount else {
             notice = DocumentAttachmentError.limit.localizedDescription; return
         }
@@ -1568,11 +1591,13 @@ final class AppStore: ObservableObject {
         data.selectedServerID = profile.id
         if data.draftModels == nil { data.draftModels = [:] }
         data.draftModels?[profile.id.uuidString] = profile.model
-        if isEphemeralMode, var conversation = ephemeralConversation {
-            stampLegacyReasoningSources(in: &conversation)
-            conversation.serverID = profile.id
-            conversation.model = profile.model
-            ephemeralConversation = conversation
+        if isEphemeralMode {
+            if var conversation = ephemeralConversation {
+                stampLegacyReasoningSources(in: &conversation)
+                conversation.serverID = profile.id
+                conversation.model = profile.model
+                ephemeralConversation = conversation
+            }
         } else if let index = currentIndex {
             stampLegacyReasoningSources(at: index)
             data.conversations[index].serverID = profile.id
@@ -1631,11 +1656,13 @@ final class AppStore: ObservableObject {
             }
         }
         data.selectedServerID = id
-        if isEphemeralMode, var conversation = ephemeralConversation {
-            stampLegacyReasoningSources(in: &conversation)
-            conversation.serverID = id
-            conversation.model = data.draftModels?[id.uuidString] ?? server.model
-            ephemeralConversation = conversation
+        if isEphemeralMode {
+            if var conversation = ephemeralConversation {
+                stampLegacyReasoningSources(in: &conversation)
+                conversation.serverID = id
+                conversation.model = data.draftModels?[id.uuidString] ?? server.model
+                ephemeralConversation = conversation
+            }
         } else if let index = currentIndex {
             stampLegacyReasoningSources(at: index)
             data.conversations[index].serverID = id
@@ -1674,6 +1701,7 @@ final class AppStore: ObservableObject {
         stop(reason: .conversationChanged)
         pendingEphemeralExit = nil
         isEphemeralMode = true
+        ephemeralSessionID = UUID()
         ephemeralConversation = nil
         ephemeralDraftImages = []
         ephemeralDraftDocuments = []
@@ -1759,6 +1787,7 @@ final class AppStore: ObservableObject {
     private func clearEphemeralState() {
         pendingEphemeralExit = nil
         isEphemeralMode = false
+        ephemeralSessionID = nil
         ephemeralConversation = nil
         ephemeralDraftImages = []
         ephemeralDraftDocuments = []
@@ -2149,7 +2178,7 @@ final class AppStore: ObservableObject {
         let resumed = resumeID.flatMap { id in active.messages.last(where: { $0.id == id && $0.resumeLocalAfterUnlock == true }) }
         if resumeID != nil && resumed == nil { return }
         if resumed == nil {
-            let useWeb = retryUsesWebSearch
+            let useWeb = usesWebSearch(for: active)
             mutateConversation(conversationID) { conversation in
                 if let questionIndex = conversation.messages.lastIndex(where: { $0.role == .user }) {
                     conversation.messages[questionIndex].webSearchRequested = useWeb ? true : nil

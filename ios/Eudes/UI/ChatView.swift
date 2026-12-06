@@ -199,9 +199,11 @@ struct ChatView: View {
             if !store.voiceAssistantRequested && store.draftImages.isEmpty && store.draftDocuments.isEmpty { draft = "" }
             followsLatest = true
         }
-        .onChange(of: store.isEphemeralMode) { _, _ in
-            if !store.voiceAssistantRequested && store.draftImages.isEmpty && store.draftDocuments.isEmpty { draft = "" }
-            followsLatest = true
+        .onChange(of: store.ephemeralSessionID) { oldSession, newSession in
+            if oldSession != nil || newSession != nil {
+                if !store.voiceAssistantRequested { draft = "" }
+                followsLatest = true
+            }
         }
         .onChange(of: composerFocused) { _, focused in
             if focused && !covered && store.claimKeyboardIntroduction() {
@@ -222,13 +224,19 @@ struct ChatView: View {
         }
         .onChange(of: selectedPhotos) { _, items in
             guard !items.isEmpty else { return }
+            let originSession = store.ephemeralSessionID
             importingImages = true
             Task {
                 for item in items {
+                    if let originSession, store.ephemeralSessionID != originSession { break }
                     do {
                         guard let bytes = try await item.loadTransferable(type: Data.self) else { throw ImageAttachmentError.invalid }
-                        store.addImage(try ImageAttachment.importData(bytes))
-                    } catch { store.notice = error.localizedDescription }
+                        if let originSession, store.ephemeralSessionID != originSession { break }
+                        store.addImage(try ImageAttachment.importData(bytes), fromEphemeralSession: originSession)
+                    } catch {
+                        if let originSession, store.ephemeralSessionID != originSession { break }
+                        store.notice = error.localizedDescription
+                    }
                 }
                 selectedPhotos = []
                 importingImages = false
@@ -854,14 +862,20 @@ struct ChatView: View {
             return
         }
         guard !importingImages, store.draftImages.count < ImageAttachment.maxCount else { return }
+        let originSession = store.ephemeralSessionID
         importingImages = true
         Task {
             for provider in providers.prefix(ImageAttachment.maxCount) {
+                if let originSession, store.ephemeralSessionID != originSession { break }
                 do {
                     let image = try await PastedImageLoader.load(provider)
-                    store.addPastedImage(image)
+                    if let originSession, store.ephemeralSessionID != originSession { break }
+                    store.addPastedImage(image, fromEphemeralSession: originSession)
                     if store.draftImages.contains(where: { $0.data == image.data }) { store.recordSuccessfulPaste() }
-                } catch { store.notice = error.localizedDescription }
+                } catch {
+                    if let originSession, store.ephemeralSessionID != originSession { break }
+                    store.notice = error.localizedDescription
+                }
             }
             importingImages = false
             refreshClipboardPresence()
@@ -877,13 +891,17 @@ struct ChatView: View {
                 store.notice = DocumentAttachmentError.limit.localizedDescription
                 return
             }
+            let originSession = store.ephemeralSessionID
             importingDocuments = true
             Task { @MainActor in
                 for url in urls.prefix(remaining) {
+                    if let originSession, store.ephemeralSessionID != originSession { break }
                     do {
                         let document = try await DocumentImport.load(url)
-                        store.addDocument(document)
+                        if let originSession, store.ephemeralSessionID != originSession { break }
+                        store.addDocument(document, fromEphemeralSession: originSession)
                     } catch {
+                        if let originSession, store.ephemeralSessionID != originSession { break }
                         store.notice = error.localizedDescription
                     }
                 }
