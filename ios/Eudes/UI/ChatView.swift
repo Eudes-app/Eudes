@@ -199,6 +199,7 @@ struct ChatView: View {
          .onChange(of: store.data.selectedConversationID) { _, _ in
             if !store.voiceAssistantRequested && store.draftImages.isEmpty && store.draftDocuments.isEmpty { draft = "" }
             followsLatest = true
+            isAtTop = true
         }
         .onChange(of: composerFocused) { _, focused in
             if focused && !covered && store.claimKeyboardIntroduction() {
@@ -399,7 +400,14 @@ struct ChatView: View {
         .coordinateSpace(name: "transcriptScroll")
         .onPreferenceChange(TranscriptTopAnchorMinYKey.self) { minY in
             let atTop = ConversationNavigationControls.isAtTop(topAnchorMinY: minY, topInset: topControlsHeight)
-            if isAtTop != atTop { isAtTop = atTop }
+            if isAtTop != atTop {
+                followsLatest = ConversationNavigationControls.shouldFollowLatest(
+                    currentlyFollowing: followsLatest,
+                    wasAtTop: isAtTop,
+                    isAtTop: atTop
+                )
+                isAtTop = atTop
+            }
         }
         .refreshable { await store.refreshConnectionFromConversation() }
         .accessibilityAction(named: "Vérifier la connexion") { Task { await store.refreshConnectionFromConversation() } }
@@ -919,6 +927,11 @@ struct ConversationNavigationControls: View {
     static func isAtTop(topAnchorMinY: CGFloat?, topInset: CGFloat, tolerance: CGFloat = 24) -> Bool {
         guard let topAnchorMinY else { return false }
         return topAnchorMinY >= topInset - tolerance
+    }
+
+    static func shouldFollowLatest(currentlyFollowing: Bool, wasAtTop: Bool, isAtTop: Bool) -> Bool {
+        if !wasAtTop && isAtTop { return false }
+        return currentlyFollowing
     }
 
     var body: some View {

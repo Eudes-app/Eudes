@@ -3585,4 +3585,16 @@ final class ConversationNavigationControlsTests: XCTestCase {
         XCTAssertFalse(ConversationNavigationControls.isAtTop(topAnchorMinY: 0, topInset: 56))
         XCTAssertFalse(ConversationNavigationControls.isAtTop(topAnchorMinY: -400, topInset: 56))
     }
+
+    func testReachingTopClearsFollowsLatestSoBottomButtonAppears() {
+        XCTAssertFalse(
+            ConversationNavigationControls.shouldFollowLatest(currentlyFollowing: true, wasAtTop: false, isAtTop: true)
+        )
+        XCTAssertTrue(
+            ConversationNavigationControls.shouldFollowLatest(currentlyFollowing: true, wasAtTop: true, isAtTop: true)
+        )
+        XCTAssertTrue(
+            ConversationNavigationControls.shouldFollowLatest(currentlyFollowing: true, wasAtTop: true, isAtTop: false)
+        )
+    }
 }
