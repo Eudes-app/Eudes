@@ -1362,6 +1362,203 @@ final class ContextSizingTests: XCTestCase {
         XCTAssertNotEqual(exact, estimated)
     }
 
+    func testCompactionPlanRequiresEnoughOlderExchangesAndRespectsCheckpoint() {
+        let serverID = UUID()
+        let longText = String(repeating: "Contenu d'échange suffisamment long pour être résumé utilement. ", count: 6)
+
+        func makeConversation(exchanges: Int, trailingFailedTurn: Bool = false) -> Conversation {
+            var messages: [ChatMessage] = []
+            for index in 1...exchanges {
+                messages.append(ChatMessage(role: .user, text: "Question \(index) : \(longText)"))
+                messages.append(ChatMessage(role: .assistant, text: "Réponse \(index) : \(longText)"))
+            }
+            if trailingFailedTurn {
+                messages.append(ChatMessage(role: .user, text: "Dernière question courte"))
+                var failed = ChatMessage(role: .assistant, text: "", state: .failed)
+                failed.contextLimitReached = true
+                messages.append(failed)
+            }
+            return Conversation(serverID: serverID, model: "alpha", messages: messages)
+        }
+
+        // 1 échange : aucun ancien échange à résumer.
+        XCTAssertEqual(
+            ContextCompactionPlan.evaluate(conversation: makeConversation(exchanges: 1), isApple: false, retry: false),
+            .failure(.notEnoughHistory)
+        )
+        XCTAssertEqual(
+            ContextCompactionPlan.evaluate(conversation: makeConversation(exchanges: 1, trailingFailedTurn: true), isApple: false, retry: true),
+            .failure(.notEnoughHistory)
+        )
+
+        // 2, 3, 4, 5 échanges : compactable, et les 2 derniers messages complets restent conservés.
+        for exchanges in [2, 3, 4, 5] {
+            let conv = makeConversation(exchanges: exchanges)
+            let result = ContextCompactionPlan.evaluate(conversation: conv, isApple: false, retry: false)
+            guard case .success(let plan) = result else {
+                XCTFail("Attendu compactable pour \(exchanges) échanges, obtenu \(result)")
+                continue
+            }
+            XCTAssertEqual(plan.toSummarize.count, (exchanges - 1) * 2)
+            XCTAssertEqual(plan.retainedMessages.count, 2)
+
+            let retryConv = makeConversation(exchanges: exchanges, trailingFailedTurn: true)
+            let retryResult = ContextCompactionPlan.evaluate(conversation: retryConv, isApple: false, retry: true)
+            guard case .success(let retryPlan) = retryResult else {
+                XCTFail("Attendu compactable en retry pour \(exchanges) échanges, obtenu \(retryResult)")
+                continue
+            }
+            XCTAssertEqual(retryPlan.toSummarize.count, (exchanges - 1) * 2)
+            XCTAssertEqual(retryPlan.newest?.text, "Dernière question courte")
+        }
+
+        // Déjà résumé jusqu'au dernier ancien échange : plus rien à compacter.
+        var alreadyCompacted = makeConversation(exchanges: 2, trailingFailedTurn: true)
+        alreadyCompacted.contextSummary = "Résumé existant."
+        alreadyCompacted.contextSummaryThrough = alreadyCompacted.messages[1].id
+        XCTAssertEqual(
+            ContextCompactionPlan.evaluate(conversation: alreadyCompacted, isApple: false, retry: true),
+            .failure(.alreadyCompacted)
+        )
+
+        // Un nouvel échange complet après le checkpoint redevient compactable.
+        var extended = makeConversation(exchanges: 3)
+        extended.contextSummary = "Résumé existant."
+        extended.contextSummaryThrough = extended.messages[1].id
+        if case .success(let plan) = ContextCompactionPlan.evaluate(conversation: extended, isApple: false, retry: false) {
+            XCTAssertEqual(plan.toSummarize.count, 2)
+        } else {
+            XCTFail("Un échange ajouté après le checkpoint doit redevenir compactable.")
+        }
+
+        // Apple Intelligence reste exclu.
+        XCTAssertEqual(
+            ContextCompactionPlan.evaluate(conversation: makeConversation(exchanges: 3), isApple: true, retry: false),
+            .failure(.appleExcluded)
+        )
+    }
+
+    func testCompactionRejectsShortHistoryThatWouldGrowContext() {
+        let serverID = UUID()
+        let shortConversation = Conversation(
+            serverID: serverID,
+            model: "alpha",
+            messages: [
+                ChatMessage(role: .user, text: "Bonjour"),
+                ChatMessage(role: .assistant, text: "Bonjour ! Comment puis-je t’aider ?"),
+                ChatMessage(role: .user, text: "Quelle est la capitale de l’Italie ?"),
+                ChatMessage(role: .assistant, text: "Rome.")
+            ]
+        )
+        XCTAssertEqual(
+            ContextCompactionPlan.evaluate(conversation: shortConversation, isApple: false, retry: false),
+            .failure(.historyTooShort)
+        )
+
+        // Même si une compaction s'exécute, la jauge ne doit jamais monter ni relancer hors budget.
+        XCTAssertFalse(ContextCompactionPlan.fitsBudgetAfterCompaction(
+            beforeTokens: 1_644, afterTokens: 1_707, budget: 2_048, margin: 128, retry: false
+        ))
+        XCTAssertFalse(ContextCompactionPlan.fitsBudgetAfterCompaction(
+            beforeTokens: 2_100, afterTokens: 1_980, budget: 2_048, margin: 128, retry: true
+        ))
+        XCTAssertTrue(ContextCompactionPlan.fitsBudgetAfterCompaction(
+            beforeTokens: 2_100, afterTokens: 1_500, budget: 2_048, margin: 128, retry: true
+        ))
+    }
+
+    func testContextLimitDiagnosisDistinguishesOversizedMessageFromInterruption() {
+        var profile = ServerProfile(name: "Fixture", baseURL: "https://example.com/v1", model: "alpha")
+        profile.setContextBudget(2_048, model: "alpha")
+        let longHistory = String(repeating: "Historique précédent assez long pour justifier un résumé. ", count: 8)
+        let hugeDraft = String(repeating: "Mot ", count: 2_100)
+
+        // 1. Brouillon seul > budget : message dédié et aucune proposition de compactage.
+        var failedEmpty = ChatMessage(role: .assistant, text: "", state: .failed)
+        failedEmpty.contextLimitReached = true
+        let oversized = Conversation(
+            serverID: profile.id,
+            model: "alpha",
+            messages: [
+                ChatMessage(role: .user, text: longHistory),
+                ChatMessage(role: .assistant, text: longHistory),
+                ChatMessage(role: .user, text: "Question 2"),
+                ChatMessage(role: .assistant, text: "Réponse 2"),
+                ChatMessage(role: .user, text: hugeDraft),
+                failedEmpty
+            ]
+        )
+        let oversizedDiagnosis = ContextLimitDiagnosis.evaluate(
+            conversation: oversized, profile: profile, model: "alpha", instructions: "", requestedOutput: nil
+        )
+        if case .messageExceedsBudget(let estimatedTokens, let budget) = oversizedDiagnosis {
+            XCTAssertGreaterThan(estimatedTokens, 1_920)
+            XCTAssertEqual(budget, 2_048)
+        } else {
+            XCTFail("Attendu .messageExceedsBudget, obtenu \(oversizedDiagnosis)")
+        }
+        XCTAssertEqual(
+            ContextCompactionPlan.evaluate(
+                conversation: oversized, isApple: false, retry: true,
+                profile: profile, model: "alpha", instructions: "", requestedOutput: nil
+            ),
+            .failure(.inputExceedsBudget)
+        )
+
+        // 2. Message court refusé avant génération à cause de l'historique : pas "réponse interrompue", mais compactable.
+        let rejectedBeforeGeneration = Conversation(
+            serverID: profile.id,
+            model: "alpha",
+            messages: [
+                ChatMessage(role: .user, text: longHistory),
+                ChatMessage(role: .assistant, text: longHistory),
+                ChatMessage(role: .user, text: "Question 2"),
+                ChatMessage(role: .assistant, text: "Réponse 2"),
+                ChatMessage(role: .user, text: "Continue"),
+                failedEmpty
+            ]
+        )
+        XCTAssertEqual(
+            ContextLimitDiagnosis.evaluate(
+                conversation: rejectedBeforeGeneration, profile: profile, model: "alpha", instructions: "", requestedOutput: nil
+            ),
+            .requestRejectedBeforeGeneration
+        )
+        if case .success = ContextCompactionPlan.evaluate(
+            conversation: rejectedBeforeGeneration, isApple: false, retry: true,
+            profile: profile, model: "alpha", instructions: "", requestedOutput: nil
+        ) {
+            // OK
+        } else {
+            XCTFail("Un échec dû à l'historique avec une question courte doit rester compactable.")
+        }
+
+        // 3. Réponse commencée puis interrompue : .responseInterrupted.
+        var failedPartial = ChatMessage(role: .assistant, text: "Début de réponse interrompue.", state: .failed)
+        failedPartial.contextLimitReached = true
+        let interrupted = Conversation(
+            serverID: profile.id,
+            model: "alpha",
+            messages: [
+                ChatMessage(role: .user, text: longHistory),
+                ChatMessage(role: .assistant, text: longHistory),
+                ChatMessage(role: .user, text: "Continue"),
+                failedPartial
+            ]
+        )
+        XCTAssertEqual(
+            ContextLimitDiagnosis.evaluate(
+                conversation: interrupted, profile: profile, model: "alpha", instructions: "", requestedOutput: nil
+            ),
+            .responseInterrupted
+        )
+    }
+
+    func testLocalContextOptionsExcludeUnusable1024Window() {
+        XCTAssertFalse(LocalModelCatalog.contextOptions.contains(1_024))
+        XCTAssertEqual(LocalModelCatalog.contextSize(1_024), LocalModelCatalog.allocatedContextTokens)
+    }
+
     func testStoredAutomaticResolvesToAnAllowedOption() {
         let resolved = LocalModelCatalog.resolvedContextSize(LocalModelCatalog.automaticContext,
                                                              modelID: LocalModelCatalog.text.id)

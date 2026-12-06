@@ -388,6 +388,43 @@ final class AppStore: ObservableObject {
     @Published var notice: String?
     @Published private(set) var contextStatusNotice: String?
     func dismissContextStatusNotice() { contextStatusNotice = nil }
+    func effectiveContextInstructions(for conversation: Conversation?, profile: ServerProfile) -> String {
+        let hasEvidence = conversation?.messages.contains { $0.role == .assistant && $0.state == .complete && $0.webContext != nil } ?? false
+        return profile.effectiveInstruction + (webSearchEnabled || hasEvidence ? "\n\n" + HybridWebResearch.evidenceInstructions : "")
+    }
+
+    func compactionPlan(for conversation: Conversation, retry: Bool) -> Result<ContextCompactionPlan, ContextCompactionPlan.Rejection> {
+        guard let profile = selectedServer else { return .failure(.notEnoughHistory) }
+        return ContextCompactionPlan.evaluate(
+            conversation: conversation,
+            isApple: profile.isApple,
+            retry: retry,
+            profile: profile,
+            model: currentModel,
+            instructions: effectiveContextInstructions(for: conversation, profile: profile),
+            requestedOutput: data.requestedMaxTokens
+        )
+    }
+
+    func canCompact(_ conversation: Conversation, retry: Bool) -> Bool {
+        if case .success = compactionPlan(for: conversation, retry: retry) { return true }
+        return false
+    }
+
+    func contextLimitDiagnosis(for conversation: Conversation) -> ContextLimitDiagnosis {
+        guard let profile = selectedServer else {
+            let empty = conversation.messages.last?.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true
+            return empty ? .requestRejectedBeforeGeneration : .responseInterrupted
+        }
+        return ContextLimitDiagnosis.evaluate(
+            conversation: conversation,
+            profile: profile,
+            model: currentModel,
+            instructions: effectiveContextInstructions(for: conversation, profile: profile),
+            requestedOutput: data.requestedMaxTokens
+        )
+    }
+
     func budgetAssessment(text: String) -> ContextAssessment? {
         guard let profile = selectedServer else { return nil }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -973,9 +1010,8 @@ final class AppStore: ObservableObject {
         var preSendAutoCompactAttempted = false
         // Le mode automatique agit avant l’envoi, à 80 % : la conversation est
         // résumée une fois, puis le message part normalement.
-        if autoCompactContext, let conversationID = current?.id,
-           selectedServer?.isApple == false,
-           (current?.messages.filter { $0.state == .complete }.count ?? 0) >= 4,
+        if autoCompactContext, let currentConversation = current,
+           canCompact(currentConversation, retry: false),
            let assessment = budgetAssessment(text: text),
            let budget = assessment.budget, budget > 0 {
             let measured = await countContext(text: text) ?? assessment.estimatedInput
@@ -985,7 +1021,7 @@ final class AppStore: ObservableObject {
                   images == draftImages, documents == draftDocuments else { return false }
             if measured * 100 >= budget * ContextUsage.warningPercent {
                 preSendAutoCompactAttempted = true
-                _ = await compactContext(conversationID: conversationID, retry: false)
+                _ = await compactContext(conversationID: currentConversation.id, retry: false, silentOnRejection: true)
                 guard !isGenerating, !isPreparingSend else { return false }
             }
         }
@@ -2212,7 +2248,7 @@ final class AppStore: ObservableObject {
                     if self.autoCompactContext, !profile.isApple,
                        !self.autoCompactAttempted.contains(conversationID) {
                         self.autoCompactAttempted.insert(conversationID)
-                        Task { _ = await self.compactContext(conversationID: conversationID, retry: true) }
+                        Task { _ = await self.compactContext(conversationID: conversationID, retry: true, silentOnRejection: true) }
                     }
                 } else if !cancelled {
                     self.notice = searchFailed ? safeSearchNotice : friendlyError(error)
@@ -2232,41 +2268,45 @@ final class AppStore: ObservableObject {
     }
 
     func compactContextAndRetry(conversationID: UUID) async {
-        _ = await compactContext(conversationID: conversationID, retry: true)
+        _ = await compactContext(conversationID: conversationID, retry: true, silentOnRejection: true)
     }
 
     /// Résume les échanges anciens. `retry` renvoie la dernière question après un
     /// dépassement ; sans lui, le bouton « Compacter » de l'alerte à 80 % agit seul.
     @discardableResult
-    func compactContext(conversationID: UUID, retry: Bool) async -> Bool {
+    func compactContext(conversationID: UUID, retry: Bool, silentOnRejection: Bool = false) async -> Bool {
         guard !isGenerating, !isPreparingSend, !hasPendingRemoteResponse, let profile = selectedServer,
               let original = current, original.id == conversationID, !profile.isApple else { return false }
-        var history = original.messages.filter { $0.state == .complete }
-        var newest: ChatMessage?
-        if retry {
-            guard history.last?.role == .user, history.count >= 3 else {
-                notice = "Il n’y a pas assez d’échanges précédents à résumer. Essaie une nouvelle conversation ou réduis ton message."
-                return false
+        let instructions = effectiveContextInstructions(for: original, profile: profile)
+        let plan: ContextCompactionPlan
+        switch ContextCompactionPlan.evaluate(
+            conversation: original,
+            isApple: profile.isApple,
+            retry: retry,
+            profile: profile,
+            model: original.model,
+            instructions: instructions,
+            requestedOutput: data.requestedMaxTokens
+        ) {
+        case .success(let evaluated):
+            plan = evaluated
+        case .failure(let reason):
+            if !silentOnRejection {
+                switch reason {
+                case .appleExcluded:
+                    break
+                case .notEnoughHistory, .historyTooShort:
+                    notice = retry
+                        ? "Il n’y a pas assez d’anciens échanges à résumer. Essaie une nouvelle conversation ou réduis ton message."
+                        : "Il n’y a pas encore assez d’anciens échanges : continue la conversation ou ouvre-en une nouvelle."
+                case .containsImages:
+                    notice = "Eudes ne peut pas encore compacter ces échanges contenant des images. L’historique est conservé."
+                case .alreadyCompacted:
+                    notice = "Aucun échange supplémentaire ne peut être résumé."
+                case .inputExceedsBudget:
+                    notice = "Même après résumé, le message dépasse encore la fenêtre de ce modèle. Raccourcis le message ou augmente la fenêtre de conversation."
+                }
             }
-            newest = history.removeLast()
-        }
-        // Preserve the most recent completed exchange and, on retry, the current question.
-        let retained = history.count >= 2 ? 2 : 0
-        let older = Array(history.dropLast(retained))
-        guard let checkpoint = older.last else {
-            notice = retry
-                ? "Il n’y a pas assez d’échanges précédents à résumer. Essaie une nouvelle conversation ou réduis ton message."
-                : "Il n’y a pas encore assez d’échanges anciens à résumer. Continue la conversation ou ouvre-en une nouvelle."
-            return false
-        }
-        guard !older.contains(where: { !($0.images ?? []).isEmpty }) else {
-            notice = "Eudes ne peut pas encore compacter ces échanges contenant des images. L’historique est conservé."
-            return false
-        }
-        let start = original.contextSummaryThrough.flatMap { id in older.firstIndex(where: { $0.id == id }).map { $0 + 1 } } ?? 0
-        let toSummarize = Array(older.dropFirst(start))
-        guard !toSummarize.isEmpty else {
-            notice = "Aucun échange supplémentaire ne peut être résumé."
             return false
         }
         isPreparingSend = true
@@ -2279,6 +2319,7 @@ final class AppStore: ObservableObject {
             let initialSummary = original.contextSummary ?? ""
             let model = original.model
             let streamEngine = engine(for: profile)
+            let toSummarize = plan.toSummarize
             let task = Task<String, Error> {
                 var summary = initialSummary
                 for message in toSummarize {
@@ -2310,15 +2351,58 @@ final class AppStore: ObservableObject {
             }
             compactionTask = task
             let summary = try await task.value
+            var proposed = original
+            proposed.contextSummary = summary
+            proposed.contextSummaryThrough = plan.checkpoint.id
+            let beforeMessages = original.modelMessages.filter { $0.state == .complete }
+            let afterMessages = proposed.modelMessages.filter { $0.state == .complete }
+            let beforeAssessment = ContextAssessment.make(
+                profile: profile, model: original.model,
+                messages: beforeMessages,
+                instructions: instructions, requestedOutput: data.requestedMaxTokens
+            )
+            let afterAssessment = ContextAssessment.make(
+                profile: profile, model: original.model,
+                messages: afterMessages,
+                instructions: instructions, requestedOutput: data.requestedMaxTokens
+            )
+            var beforeTokens = beforeAssessment.estimatedInput
+            var afterTokens = afterAssessment.estimatedInput
+            if profile.isLocalLFM, let local = localModelClient as? LocalModelClient,
+               let measuredBefore = try? await local.countIfLoaded(
+                   model: original.model, messages: beforeMessages,
+                   instructions: instructions, contextTokens: localContextTokens
+               ),
+               let measuredAfter = try? await local.countIfLoaded(
+                   model: original.model, messages: afterMessages,
+                   instructions: instructions, contextTokens: localContextTokens
+               ) {
+                beforeTokens = measuredBefore
+                afterTokens = measuredAfter
+            }
             guard current == original, selectedServer == profile,
                   let i = currentIndex,
-                  !retry || newest?.id == data.conversations[i].messages.last(where: { $0.state == .complete })?.id else {
+                  !retry || plan.newest?.id == data.conversations[i].messages.last(where: { $0.state == .complete })?.id else {
                 notice = "La conversation a changé pendant le résumé. Aucun compactage n’a été appliqué."
+                return false
+            }
+            guard ContextCompactionPlan.fitsBudgetAfterCompaction(
+                beforeTokens: beforeTokens,
+                afterTokens: afterTokens,
+                budget: afterAssessment.budget,
+                margin: afterAssessment.margin,
+                retry: retry
+            ) else {
+                if !silentOnRejection {
+                    notice = afterTokens >= beforeTokens
+                        ? "Le résumé généré ne libère pas de place. La conversation est conservée telle quelle."
+                        : "Même après résumé, le message dépasse encore la fenêtre de ce modèle. Raccourcis le message ou augmente la fenêtre de conversation."
+                }
                 return false
             }
             let old = data
             data.conversations[i].contextSummary = summary
-            data.conversations[i].contextSummaryThrough = checkpoint.id
+            data.conversations[i].contextSummaryThrough = plan.checkpoint.id
             if retry, data.conversations[i].messages.last?.state == .failed {
                 data.conversations[i].messages.removeLast()
             }
