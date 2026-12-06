@@ -3571,3 +3571,135 @@ final class LocalModelReleaseTests: XCTestCase {
         XCTAssertEqual(count, 1)
     }
 }
+
+final class EphemeralConversationTests: XCTestCase {
+    @MainActor
+    private func makeFixture() throws -> (store: AppStore, storage: PrivateStorage, directory: URL, suite: String, defaults: UserDefaults) {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let suite = "EudesEphemeral." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let profile = ServerProfile(name: "Fixture", baseURL: "https://example.invalid/v1", model: "alpha")
+        var data = AppData()
+        data.servers = [profile]
+        data.selectedServerID = profile.id
+        let storage = try PrivateStorage(directory: directory)
+        try storage.save(data)
+        let store = AppStore(storageDirectory: directory, defaults: defaults, client: ShortcutFixture(), readKey: { _ in "" })
+        return (store, storage, directory, suite, defaults)
+    }
+
+    @MainActor
+    func testEphemeralConversationStaysInMemoryAndNeverPersistsToWorkspace() async throws {
+        let fixture = try makeFixture()
+        defer {
+            try? FileManager.default.removeItem(at: fixture.directory)
+            fixture.defaults.removePersistentDomain(forName: fixture.suite)
+        }
+        fixture.store.startEphemeralConversation()
+        XCTAssertTrue(fixture.store.isEphemeralMode)
+        XCTAssertFalse(fixture.store.hasEphemeralMessages)
+
+        let sent = await fixture.store.sendChecked("Question confidentielle")
+        XCTAssertTrue(sent)
+        for _ in 0..<1000 where fixture.store.isGenerating { await Task.yield() }
+
+        XCTAssertTrue(fixture.store.isEphemeralMode)
+        XCTAssertTrue(fixture.store.hasEphemeralMessages)
+        XCTAssertEqual(fixture.store.current?.messages.count, 2)
+        XCTAssertEqual(fixture.store.current?.messages.last?.text, "Réponse fictive")
+        XCTAssertTrue(fixture.store.data.conversations.isEmpty)
+        XCTAssertTrue(try fixture.storage.load().conversations.isEmpty)
+        XCTAssertEqual(HistoryMenuSnapshot(conversations: fixture.store.data.conversations).matchingCount, 0)
+
+        let reopened = AppStore(storageDirectory: fixture.directory, defaults: fixture.defaults, client: ShortcutFixture(), readKey: { _ in "" })
+        XCTAssertFalse(reopened.isEphemeralMode)
+        XCTAssertNil(reopened.current)
+        XCTAssertTrue(reopened.data.conversations.isEmpty)
+    }
+
+    @MainActor
+    func testEphemeralAttachmentsNeverPersistToWorkspace() throws {
+        let fixture = try makeFixture()
+        defer {
+            try? FileManager.default.removeItem(at: fixture.directory)
+            fixture.defaults.removePersistentDomain(forName: fixture.suite)
+        }
+        fixture.store.startEphemeralConversation()
+        let document = DocumentAttachment(name: "note.txt", kind: .text, text: "Contenu temporaire")
+        fixture.store.addDocument(document)
+
+        XCTAssertEqual(fixture.store.draftDocuments.count, 1)
+        XCTAssertNil(fixture.store.data.documentDraft)
+        XCTAssertNil(try fixture.storage.load().documentDraft)
+
+        fixture.store.discardEphemeralConversation()
+        XCTAssertTrue(fixture.store.draftDocuments.isEmpty)
+        XCTAssertFalse(fixture.store.isEphemeralMode)
+    }
+
+    @MainActor
+    func testEmptyEphemeralExitsImmediatelyWithoutConfirmation() throws {
+        let fixture = try makeFixture()
+        defer {
+            try? FileManager.default.removeItem(at: fixture.directory)
+            fixture.defaults.removePersistentDomain(forName: fixture.suite)
+        }
+        fixture.store.startEphemeralConversation()
+        XCTAssertTrue(fixture.store.isEphemeralMode)
+
+        fixture.store.requestLeaveEphemeral(.leaveToEmpty)
+        XCTAssertNil(fixture.store.pendingEphemeralExit)
+        XCTAssertFalse(fixture.store.isEphemeralMode)
+    }
+
+    @MainActor
+    func testNonEmptyEphemeralRequiresConfirmationAndCanCancelOrDiscard() async throws {
+        let fixture = try makeFixture()
+        defer {
+            try? FileManager.default.removeItem(at: fixture.directory)
+            fixture.defaults.removePersistentDomain(forName: fixture.suite)
+        }
+        fixture.store.startEphemeralConversation()
+        let sent = await fixture.store.sendChecked("Question temporaire")
+        XCTAssertTrue(sent)
+        for _ in 0..<1000 where fixture.store.isGenerating { await Task.yield() }
+
+        fixture.store.requestLeaveEphemeral(.leaveToEmpty)
+        XCTAssertEqual(fixture.store.pendingEphemeralExit, .leaveToEmpty)
+        XCTAssertTrue(fixture.store.isEphemeralMode)
+
+        fixture.store.cancelEphemeralExit()
+        XCTAssertNil(fixture.store.pendingEphemeralExit)
+        XCTAssertTrue(fixture.store.hasEphemeralMessages)
+
+        fixture.store.requestLeaveEphemeral(.leaveToEmpty)
+        fixture.store.confirmEphemeralExit(saveFirst: false)
+        XCTAssertNil(fixture.store.pendingEphemeralExit)
+        XCTAssertFalse(fixture.store.isEphemeralMode)
+        XCTAssertNil(fixture.store.current)
+        XCTAssertTrue(fixture.store.data.conversations.isEmpty)
+        XCTAssertTrue(try fixture.storage.load().conversations.isEmpty)
+    }
+
+    @MainActor
+    func testConfirmEphemeralExitWithSavePersistsConversationToHistory() async throws {
+        let fixture = try makeFixture()
+        defer {
+            try? FileManager.default.removeItem(at: fixture.directory)
+            fixture.defaults.removePersistentDomain(forName: fixture.suite)
+        }
+        fixture.store.startEphemeralConversation()
+        let sent = await fixture.store.sendChecked("À garder finalement")
+        XCTAssertTrue(sent)
+        for _ in 0..<1000 where fixture.store.isGenerating { await Task.yield() }
+
+        fixture.store.requestLeaveEphemeral(.leaveToEmpty)
+        fixture.store.confirmEphemeralExit(saveFirst: true)
+
+        XCTAssertNil(fixture.store.pendingEphemeralExit)
+        XCTAssertFalse(fixture.store.isEphemeralMode)
+        XCTAssertEqual(fixture.store.data.conversations.count, 1)
+        XCTAssertEqual(fixture.store.current?.messages.count, 2)
+        XCTAssertEqual(try fixture.storage.load().conversations.count, 1)
+    }
+}
