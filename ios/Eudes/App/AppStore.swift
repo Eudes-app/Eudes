@@ -589,6 +589,7 @@ final class AppStore: ObservableObject {
     private var generationID: UUID?
     private var cancelledLocalGeneration: Task<Void, Never>?
     private var compactionTask: Task<String, Error>?
+    private var isCheckingSend = false
     private var localResumeTask: Task<Void, Never>?
     private var generationIsRemote = false
     private var detachedRemoteReasons: [UUID: InterruptionReason] = [:]
@@ -957,11 +958,13 @@ final class AppStore: ObservableObject {
         """
 
     @discardableResult func sendChecked(_ text: String, confirmedBudget: Bool = false) async -> Bool {
-        guard !isPreparingSend, !isGenerating else { return false }
+        guard !isCheckingSend, !isPreparingSend, !isGenerating else { return false }
         guard !hasPendingRemoteResponse else {
             notice = "Une réponse est encore en attente de récupération. Attends-la ou arrête-la avant d’envoyer un nouveau message."
             return false
         }
+        isCheckingSend = true
+        defer { isCheckingSend = false }
         // Capture the target and drafts before any await so a navigation or draft
         // change during context counting or compaction aborts the send.
         let identity = connectionIdentity, conversation = data.selectedConversationID
@@ -994,7 +997,7 @@ final class AppStore: ObservableObject {
         return send(text, useWeb: useWeb, autoCompactAlreadyAttempted: preSendAutoCompactAttempted)
     }
     func retryChecked(confirmedBudget: Bool = false) async {
-        guard !isPreparingSend, !isGenerating else { return }
+        guard !isCheckingSend, !isPreparingSend, !isGenerating else { return }
         guard !hasPendingRemoteResponse else {
             notice = "Une réponse est encore en attente de récupération. Arrête-la avant de régénérer."
             return
