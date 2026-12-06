@@ -45,6 +45,7 @@
 		BEEF00000000000000000001 /* Eudes/Services/VoiceAssistant.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEEF00000000000000000002 /* Eudes/Services/VoiceAssistant.swift */; };
 		BEEF00000000000000000003 /* Eudes/UI/VoiceAssistantView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEEF00000000000000000004 /* Eudes/UI/VoiceAssistantView.swift */; };
 		BEEF00000000000000000005 /* EudesTests/VoiceAssistantTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEEF00000000000000000006 /* EudesTests/VoiceAssistantTests.swift */; };
+		BEEF00000000000000000007 /* EudesTests/UIScreenshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEEF00000000000000000008 /* EudesTests/UIScreenshotTests.swift */; };
 		C0CF018B6F6DCA4857B98F19 /* Eudes/UI/MessageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 045112602A09B273F3266732 /* Eudes/UI/MessageView.swift */; };
 		DA6900000000000000000002 /* Eudes/Shared/VoiceActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6900000000000000000001 /* Eudes/Shared/VoiceActivityAttributes.swift */; };
 		DA6900000000000000000003 /* Eudes/Shared/VoiceActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6900000000000000000001 /* Eudes/Shared/VoiceActivityAttributes.swift */; };
@@ -154,6 +155,7 @@
 		BEEF00000000000000000002 /* Eudes/Services/VoiceAssistant.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/VoiceAssistant.swift; sourceTree = SOURCE_ROOT; };
 		BEEF00000000000000000004 /* Eudes/UI/VoiceAssistantView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/UI/VoiceAssistantView.swift; sourceTree = SOURCE_ROOT; };
 		BEEF00000000000000000006 /* EudesTests/VoiceAssistantTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EudesTests/VoiceAssistantTests.swift; sourceTree = SOURCE_ROOT; };
+		BEEF00000000000000000008 /* EudesTests/UIScreenshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EudesTests/UIScreenshotTests.swift; sourceTree = SOURCE_ROOT; };
 		C5682E994F93DF85DFE2B30F /* Eudes/Services/PrivateStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/PrivateStorage.swift; sourceTree = SOURCE_ROOT; };
 		D0FCE96955810CF99FFC213D /* Eudes/UI/ServerEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/UI/ServerEditorView.swift; sourceTree = SOURCE_ROOT; };
 		D611D0843D71C392E985B599 /* EudesTests/PrivateStorageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EudesTests/PrivateStorageTests.swift; sourceTree = SOURCE_ROOT; };
@@ -369,6 +371,7 @@
 				ACBD00000000000000000004 /* EudesTests/SiriAssistantTests.swift */,
 				ACBD00000000000000000006 /* EudesTests/SiriImportTests.swift */,
 				BEEF00000000000000000006 /* EudesTests/VoiceAssistantTests.swift */,
+				BEEF00000000000000000008 /* EudesTests/UIScreenshotTests.swift */,
 				DA690000000000000000000D /* EudesTests/BackgroundVoiceSessionTests.swift */,
 				DA690000000000000000000F /* EudesTests/BackgroundVoiceAudioTests.swift */,
 				F03811FC309865AD00FF8BDE /* WebSearchTests.swift */,
@@ -613,6 +616,7 @@
 				F0DBAE4130991E9200C48281 /* WebPageReaderTests.swift in Sources */,
 				ACBD00000000000000000005 /* EudesTests/SiriImportTests.swift in Sources */,
 				BEEF00000000000000000005 /* EudesTests/VoiceAssistantTests.swift in Sources */,
+				BEEF00000000000000000007 /* EudesTests/UIScreenshotTests.swift in Sources */,
 				F0DBAE3F30991E9000C48281 /* WebResearchModelClientTests.swift in Sources */,
 				DA690000000000000000000E /* EudesTests/BackgroundVoiceSessionTests.swift in Sources */,
 				DA6900000000000000000010 /* EudesTests/BackgroundVoiceAudioTests.swift in Sources */,
