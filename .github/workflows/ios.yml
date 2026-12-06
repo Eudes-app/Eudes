@@ -28,6 +28,7 @@ jobs:
       LLAMA_BUILD_SLICES: simulator
     outputs:
       ios_changed: ${{ steps.changed.outputs.ios_changed }}
+      screenshots_artifact_name: ${{ steps.upload_screenshots.outputs.artifact-id != '' && format('ios-screenshots-{0}-{1}', github.run_id, github.run_attempt) || '' }}
     steps:
       - name: Check out current sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,7 +45,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: |
-          if git diff --name-only "$BASE...$HEAD" | grep -qE '^(ios/|tools/(test-ios|prepare-llama-simulator|build-device)\.sh|\.github/workflows/ios\.yml)'; then
+          if git diff --name-only "$BASE...$HEAD" | grep -qE '^(ios/|tools/(test-ios|prepare-llama-simulator|build-device)\.sh|tools/(ci_screenshots|restore_git_mtimes)\.py|\.github/workflows/ios\.yml)'; then
             echo "ios_changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "ios_changed=false" >> "$GITHUB_OUTPUT"
@@ -77,17 +78,23 @@ jobs:
           path: ios/Packages/EudesLlama/Artifacts
           key: llama-sim-${{ runner.os }}-${{ steps.toolchain.outputs.xcode }}-${{ env.LLAMA_BUILD_SLICES }}-${{ hashFiles('tools/prepare-llama-simulator.sh') }}
 
-      # DerivedData contient les modules compilés de l'app et des tests : le mettre en
-      # cache évite de tout recompiler à chaque run. La clé porte la version de Xcode et
-      # l'empreinte des sources Swift / du projet : toute modification du code vide le
-      # cache au lieu de réutiliser des objets périmés. Le restore-key en préfixe permet
-      # une restauration partielle quand seules quelques sources ont changé.
+      # Normaliser les mtimes des sources d'après Git pour que llbuild ne
+      # recompile que les fichiers réellement modifiés par la PR par rapport au
+      # cache DerivedData publié par main.
+      - name: Normalize source timestamps from git
+        if: steps.changed.outputs.ios_changed == 'true'
+        run: python3 tools/restore_git_mtimes.py ios
+
+      # DerivedData contient les modules compilés de l'app et des tests :
+      # ios-cache.yml le publie depuis main. Sur les PR et dans la merge queue,
+      # on le restaure en lecture seule (actions/cache/restore) pour éviter de
+      # réécrire ~142 Mo à chaque push et de saturer le quota de 10 Go du cache.
       - name: Restore DerivedData
         if: steps.changed.outputs.ios_changed == 'true'
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: build/DerivedData
-          key: derived-data-${{ runner.os }}-${{ steps.toolchain.outputs.xcode }}-${{ hashFiles('ios/**/*.swift', 'ios/**/*.xcodeproj/**', 'ios/Packages/**/Package.swift', 'ios/**/*.xcconfig') }}
+          key: derived-data-${{ runner.os }}-${{ steps.toolchain.outputs.xcode }}-${{ hashFiles('ios/**/*.swift', 'ios/**/*.xcodeproj/**', 'ios/Packages/**/Package.swift', 'ios/**/*.xcconfig', 'tools/test-ios.sh') }}
           restore-keys: |
             derived-data-${{ runner.os }}-${{ steps.toolchain.outputs.xcode }}-
 
@@ -95,11 +102,116 @@ jobs:
         if: steps.changed.outputs.ios_changed == 'true'
         run: bash tools/test-ios.sh
 
-      - name: Upload test results and logs
+      - name: Upload test logs
         if: always() && steps.changed.outputs.ios_changed == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ios-tests-${{ github.run_id }}-${{ github.run_attempt }}
-          path: build/test-results/
+          name: ios-test-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/test-results/
+            !build/test-results/*.xcresult
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Upload xcresult bundle on failure
+        if: failure() && steps.changed.outputs.ios_changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-tests-xcresult-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/test-results/EudesTests.xcresult
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload screenshots artifact
+        id: upload_screenshots
+        if: steps.changed.outputs.ios_changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-screenshots-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/test-results/screenshots/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  publish-screenshots:
+    name: Publier les captures d'écran sur la PR
+    needs: tests
+    if: github.event_name == 'pull_request' && needs.tests.outputs.ios_changed == 'true' && needs.tests.outputs.screenshots_artifact_name != '' && github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check out PR head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: true
+
+      - name: Download PR screenshots
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_NAME: ${{ needs.tests.outputs.screenshots_artifact_name }}
+        run: |
+          mkdir -p build/pr-screenshots
+          if [[ -n "$ARTIFACT_NAME" ]]; then
+            gh run download "${{ github.run_id }}" --name "$ARTIFACT_NAME" --dir build/pr-screenshots
+          fi
+
+      - name: Fetch baseline screenshots from ci-screenshots
+        id: baseline
+        run: |
+          mkdir -p build/baseline-screenshots
+          rc=0
+          git ls-remote --exit-code --heads origin ci-screenshots >/dev/null || rc=$?
+          if [[ "$rc" -eq 0 ]]; then
+            git fetch origin ci-screenshots
+            echo "sha=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
+            if git cat-file -e FETCH_HEAD:main 2>/dev/null; then
+              git archive FETCH_HEAD main | tar -x -C build/baseline-screenshots --strip-components=1
+            fi
+          elif [[ "$rc" -ne 2 ]]; then
+            echo "Échec de vérification de la branche ci-screenshots (code $rc)." >&2
+            exit "$rc"
+          fi
+
+      - name: Diff, publish to ci-screenshots and update PR comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASELINE_SHA: ${{ steps.baseline.outputs.sha }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 tools/ci_screenshots.py diff \
+            --baseline build/baseline-screenshots \
+            --current build/pr-screenshots \
+            --json-out build/diff.json
+
+          SCREENSHOTS_SHA="$(python3 tools/ci_screenshots.py sync-branch \
+            --mode pr \
+            --pr "$PR_NUMBER" \
+            --source build/pr-screenshots \
+            --diff-json build/diff.json)"
+
+          python3 tools/ci_screenshots.py diff \
+            --baseline build/baseline-screenshots \
+            --current build/pr-screenshots \
+            --repo "$REPO" \
+            --pr "$PR_NUMBER" \
+            --head-sha "$HEAD_SHA" \
+            --screenshots-sha "${SCREENSHOTS_SHA:-ci-screenshots}" \
+            --baseline-sha "${BASELINE_SHA:-${SCREENSHOTS_SHA:-ci-screenshots}}" \
+            --run-url "$RUN_URL" \
+            --markdown-out build/comment.md
+
+          COMMENT_ID="$(gh api "repos/${REPO}/issues/${PR_NUMBER}/comments" --paginate \
+            --jq '.[] | select(.body | contains("<!-- eudes-ci-screenshots -->")) | .id' | head -n 1)"
+
+          if [[ -n "$COMMENT_ID" ]]; then
+            gh api "repos/${REPO}/issues/comments/${COMMENT_ID}" -X PATCH -F body=@build/comment.md >/dev/null
+          else
+            gh api "repos/${REPO}/issues/${PR_NUMBER}/comments" -X POST -F body=@build/comment.md >/dev/null
+          fi
