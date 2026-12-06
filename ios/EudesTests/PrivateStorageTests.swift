@@ -3621,4 +3621,16 @@ final class PromptImprovementTests: XCTestCase {
         let corrected = "Pourquoi le ciel est-il bleu ?"
         XCTAssertEqual(AppStore.cleanedImprovement(corrected, original: original), corrected)
     }
+
+    func testCleanedImprovementAcceptsEquivalentImperativeVerb() {
+        let original = "Ecris un mail de relance"
+        let reformulated = "Rédige un mail de relance."
+        XCTAssertEqual(AppStore.cleanedImprovement(reformulated, original: original), reformulated)
+    }
+
+    func testCleanedImprovementAllowsFixingQuestionMarkOnImperative() {
+        let original = "Explique la photosynthese ?"
+        let corrected = "Explique la photosynthèse."
+        XCTAssertEqual(AppStore.cleanedImprovement(corrected, original: original), corrected)
+    }
 }
