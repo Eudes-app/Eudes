@@ -85,13 +85,26 @@ titles; in commits the domain moves to the scope.
 ## Issue conventions
 
 When creating an issue (including outside the GitHub web forms), apply the
-matching title prefix and label from `.github/ISSUE_TEMPLATE/`:
+matching title prefix from `.github/ISSUE_TEMPLATE/` and choose the repository
+label(s) that fit the situation:
 
-- enhancements: title prefixed with `[Amélioration] ` and label `enhancement`
-- bugs: title prefixed with `[Bug] ` and label `bug`
+- `bug`: defect or unexpected behavior (title prefixed with `[Bug] `)
+- `enhancement`: new feature, improvement, or workflow/UX change (title prefixed
+  with `[Amélioration] `)
+- `documentation`: documentation-only addition or improvement (can be combined
+  with `enhancement` or used on its own)
+- `accessibility`: accessibility barrier or improvement (VoiceOver, Dynamic Type,
+  contrast, reduced motion — can be combined with `bug` or `enhancement`)
+- `question`: clarification or open question that does not request a code change
+  yet
 
-This applies only at issue creation; do not add or remove labels on existing
-issues or pull requests without an explicit user request.
+Use only labels that already exist on the repository (do not invent new ones).
+
+Never set workflow or validation labels (`à tester sur iPhone`, `validé iPhone`,
+`iphone-requis`, `review-validée`) — those belong to the maintainer and delivery
+workflows. Do not apply triage labels (`duplicate`, `invalid`, `wontfix`,
+`good first issue`, `help wanted`) or change labels on existing issues or pull
+requests without an explicit user request.
 
 ## Language
 
