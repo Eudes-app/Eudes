@@ -3571,3 +3571,18 @@ final class LocalModelReleaseTests: XCTestCase {
         XCTAssertEqual(count, 1)
     }
 }
+
+@MainActor
+final class ConversationNavigationControlsTests: XCTestCase {
+    func testIsAtTopWhenAnchorReachesTopInset() {
+        XCTAssertTrue(ConversationNavigationControls.isAtTop(topAnchorMinY: 56, topInset: 56))
+        XCTAssertTrue(ConversationNavigationControls.isAtTop(topAnchorMinY: 40, topInset: 56))
+        XCTAssertTrue(ConversationNavigationControls.isAtTop(topAnchorMinY: 72, topInset: 56))
+    }
+
+    func testIsNotAtTopWhenScrolledPastTopOrAnchorAbsent() {
+        XCTAssertFalse(ConversationNavigationControls.isAtTop(topAnchorMinY: nil, topInset: 56))
+        XCTAssertFalse(ConversationNavigationControls.isAtTop(topAnchorMinY: 0, topInset: 56))
+        XCTAssertFalse(ConversationNavigationControls.isAtTop(topAnchorMinY: -400, topInset: 56))
+    }
+}
