@@ -3571,3 +3571,27 @@ final class LocalModelReleaseTests: XCTestCase {
         XCTAssertEqual(count, 1)
     }
 }
+
+final class HistoryFolderAccessibilityLabelTests: XCTestCase {
+    func testAddsFolderPrefixWhenAbsent() {
+        XCTAssertEqual(
+            HistoryMenuSnapshot.folderAccessibilityLabel(name: "Travail", count: 0),
+            "Dossier Travail, 0 conversations"
+        )
+        XCTAssertEqual(
+            HistoryMenuSnapshot.folderAccessibilityLabel(name: "Travail", count: 1),
+            "Dossier Travail, 1 conversation"
+        )
+    }
+
+    func testAvoidsDuplicateFolderPrefix() {
+        XCTAssertEqual(
+            HistoryMenuSnapshot.folderAccessibilityLabel(name: "Dossier QA", count: 0),
+            "Dossier QA, 0 conversations"
+        )
+        XCTAssertEqual(
+            HistoryMenuSnapshot.folderAccessibilityLabel(name: "dossier perso", count: 2),
+            "dossier perso, 2 conversations"
+        )
+    }
+}
