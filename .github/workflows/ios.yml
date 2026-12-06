@@ -118,7 +118,7 @@ jobs:
   publish-screenshots:
     name: Publier les captures d'écran sur la PR
     needs: tests
-    if: github.event_name == 'pull_request' && needs.tests.outputs.ios_changed == 'true' && github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request' && needs.tests.outputs.ios_changed == 'true' && needs.tests.outputs.screenshots_artifact_name != '' && github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
