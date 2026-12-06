@@ -5,10 +5,14 @@ struct HistoryMenuSnapshot {
     static func folderAccessibilityLabel(name: String, count: Int) -> String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let lower = trimmed.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "fr_FR"))
-        let startsWithFolder = lower == "dossier"
-            || lower.hasPrefix("dossier ")
-            || lower.hasPrefix("dossier'")
-            || lower.hasPrefix("dossier’")
+        let startsWithFolder: Bool
+        if lower == "dossier" {
+            startsWithFolder = true
+        } else if lower.hasPrefix("dossier"), let next = lower.dropFirst("dossier".count).first {
+            startsWithFolder = !next.isLetter
+        } else {
+            startsWithFolder = false
+        }
         let title = startsWithFolder ? trimmed : "Dossier \(trimmed)"
         return count == 1 ? "\(title), 1 conversation" : "\(title), \(count) conversations"
     }
