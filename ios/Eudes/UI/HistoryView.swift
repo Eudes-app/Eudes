@@ -95,6 +95,32 @@ struct HistoryView: View {
             }
             NavigationStack {
                 List {
+                    if store.isEphemeralMode {
+                        Section {
+                            HStack(alignment: .top, spacing: 10) {
+                                Image(systemName: "eye.slash")
+                                    .font(.subheadline)
+                                    .foregroundStyle(Palette.ink)
+                                    .accessibilityHidden(true)
+                                Text("Mode éphémère actif. Ouvrir une autre conversation effacera l’échange en cours.")
+                                    .font(.footnote)
+                                    .foregroundStyle(Palette.muted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .padding(.vertical, 6)
+                            .listRowBackground(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(Palette.surface)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .strokeBorder(Palette.muted.opacity(0.65),
+                                                          style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                                    )
+                            )
+                            .listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 14))
+                            .accessibilityIdentifier("history.ephemeralNotice")
+                        }
+                    }
                     if selecting && !menu.visibleConversationIDs.isEmpty {
                         SelectAllConversationsRow(
                             filtered: menu.isSearching,
@@ -179,7 +205,11 @@ struct HistoryView: View {
                 .toolbar(.hidden, for: .navigationBar)
                 .safeAreaInset(edge: .top, spacing: 0) {
                     HistoryMenuHeader(selecting: selecting, newConversation: {
-                        store.newConversation(); close()
+                        close()
+                        store.requestLeaveEphemeral(.leaveToEmpty)
+                    }, startEphemeral: {
+                        close()
+                        store.requestLeaveEphemeral(.startNewEphemeral)
                     }, cancelSelection: {
                         selecting = false; selectedIDs.removeAll()
                     }, autoSortDot: autoSortCoordinator?.showRedDot ?? false, autoSort: {
@@ -274,7 +304,10 @@ struct HistoryView: View {
             if selecting {
                 if selectedIDs.contains(conversation.id) { selectedIDs.remove(conversation.id) }
                 else { selectedIDs.insert(conversation.id) }
-            } else { store.selectConversation(conversation); close() }
+            } else {
+                close()
+                store.requestLeaveEphemeral(.openConversation(conversation))
+            }
         case .select(let conversation):
             guard !selecting else { return }
             searchFocused = false; selecting = true; selectedIDs = [conversation.id]
@@ -310,6 +343,7 @@ struct HistoryView: View {
 private struct HistoryMenuHeader: View {
     let selecting: Bool
     let newConversation: () -> Void
+    let startEphemeral: () -> Void
     let cancelSelection: () -> Void
     let autoSortDot: Bool
     let autoSort: () -> Void
@@ -325,6 +359,8 @@ private struct HistoryMenuHeader: View {
                         .accessibilityIdentifier("history.cancelSelection")
                 } else {
                     AutoSortEntryButton(showRedDot: autoSortDot, action: autoSort)
+                    RoundButton(symbol: "eye.slash", label: "Conversation éphémère", action: startEphemeral)
+                        .accessibilityIdentifier("history.newEphemeral")
                     RoundButton(symbol: "square.and.pencil", label: "Nouvelle conversation", action: newConversation)
                         .accessibilityIdentifier("history.newConversation")
                 }
