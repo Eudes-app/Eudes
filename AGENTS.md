@@ -82,6 +82,17 @@ with unit tests in `tests/test_commit_message.py`. `--no-verify` remains the
 deliberate escape hatch. The domain prefix ("Modèles : …") stays for pull request
 titles; in commits the domain moves to the scope.
 
+## Issue conventions
+
+When creating an issue (including outside the GitHub web forms), apply the
+matching title prefix and label from `.github/ISSUE_TEMPLATE/`:
+
+- enhancements: title prefixed with `[Amélioration] ` and label `enhancement`
+- bugs: title prefixed with `[Bug] ` and label `bug`
+
+This applies only at issue creation; do not add or remove labels on existing
+issues or pull requests without an explicit user request.
+
 ## Language
 
 User-facing text is French. `README.md` and `docs/` are French. This file and
