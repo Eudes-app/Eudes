@@ -82,6 +82,31 @@ with unit tests in `tests/test_commit_message.py`. `--no-verify` remains the
 deliberate escape hatch. The domain prefix ("Modèles : …") stays for pull request
 titles; in commits the domain moves to the scope.
 
+## Issue conventions
+
+When creating an issue (including outside the GitHub web forms), apply the
+matching title prefix from `.github/ISSUE_TEMPLATE/` when applicable, and choose
+the repository label(s) that fit the situation:
+
+- `bug`: defect or unexpected behavior (title prefixed with `[Bug] `)
+- `enhancement`: new feature, improvement, or workflow/UX change (title prefixed
+  with `[Amélioration] `)
+- `documentation`: documentation addition or improvement (combine with
+  `enhancement` and `[Amélioration] ` when it is a documentation improvement, or
+  use `documentation` on its own for a documentation-only task)
+- `accessibility`: accessibility barrier or improvement (VoiceOver, Dynamic Type,
+  contrast, reduced motion — can be combined with `bug` or `enhancement`)
+- `question`: clarification or open question that does not request a code change
+  yet (no template prefix required)
+
+Use only labels that already exist on the repository (do not invent new ones).
+
+Never set workflow or validation labels (`à tester sur iPhone`, `validé iPhone`,
+`iphone-requis`, `review-validée`) — those belong to the maintainer and delivery
+workflows. Do not apply triage labels (`duplicate`, `invalid`, `wontfix`,
+`good first issue`, `help wanted`) or change labels on existing issues or pull
+requests without an explicit user request.
+
 ## Language
 
 User-facing text is French. `README.md` and `docs/` are French. This file and
