@@ -24,10 +24,11 @@ log_step "Preparing llama.cpp simulator artifact"
 bash tools/prepare-llama-simulator.sh
 
 results_dir="$repo_root/build/test-results/$(date -u +%Y%m%dT%H%M%SZ)-$$"
+screenshots_dir="$repo_root/build/test-results/screenshots"
 xcresult_path="$repo_root/build/test-results/EudesTests.xcresult"
 derived_data_path="${EUDES_DERIVED_DATA_PATH:-$repo_root/build/DerivedData}"
-mkdir -p "$results_dir"
-rm -rf "$xcresult_path"
+rm -rf "$screenshots_dir" "$xcresult_path"
+mkdir -p "$results_dir" "$screenshots_dir"
 {
     xcodebuild -version
     printf 'Developer directory: %s\n' "$DEVELOPER_DIR"
@@ -134,6 +135,7 @@ fi
 # Ad-hoc signing lets the test host exercise Keychain on the simulator.
 # It does not require an Apple account, certificate, or provisioning profile.
 log_step "Running XCTest suite (test-without-building)"
+TEST_RUNNER_EUDES_SCREENSHOT_DIR="$screenshots_dir" \
 xcodebuild \
     -packageAuthorizationProvider netrc \
     -project ios/Eudes.xcodeproj \
