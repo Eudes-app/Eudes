@@ -3593,5 +3593,13 @@ final class HistoryFolderAccessibilityLabelTests: XCTestCase {
             HistoryMenuSnapshot.folderAccessibilityLabel(name: "dossier perso", count: 2),
             "dossier perso, 2 conversations"
         )
+        XCTAssertEqual(
+            HistoryMenuSnapshot.folderAccessibilityLabel(name: "Dossier-Voyages", count: 0),
+            "Dossier-Voyages, 0 conversations"
+        )
+        XCTAssertEqual(
+            HistoryMenuSnapshot.folderAccessibilityLabel(name: "Dossiers", count: 1),
+            "Dossier Dossiers, 1 conversation"
+        )
     }
 }
