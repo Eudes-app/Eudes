@@ -573,6 +573,7 @@ const state = {
   theme: 'light',
   menuOpen: true,
   exitOverlay: 'alert', // 'alert' | 'drawer'
+  pendingExitTarget: null,
   toast: ''
 };
 
@@ -750,7 +751,7 @@ function renderExitOverlay() {
   if (state.step !== 'exit') return '';
   if (state.exitOverlay === 'drawer') {
     return `<div class="drawer-scrim" data-act="close-drawer">
-      <div class="drawer" onclick="event.stopPropagation()">
+      <div class="drawer">
         <div class="drawer-top">
           <span class="drawer-brand">Eudes</span>
           <div class="drawer-actions">
@@ -839,6 +840,7 @@ document.querySelectorAll('.theme-btn').forEach(b => {
 document.getElementById('screen').addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
   if (!el) return;
+  if (el.classList.contains('drawer-scrim') && e.target.closest('.drawer')) return;
   const act = el.dataset.act;
   if (act === 'toggle-menu') { state.menuOpen = !state.menuOpen; render(); }
   else if (act === 'close-menu') { state.menuOpen = false; render(); }
@@ -848,26 +850,42 @@ document.getElementById('screen').addEventListener('click', (e) => {
     else showToast('Démo : message envoyé');
   }
   else if (act === 'quit-eph') {
+    state.pendingExitTarget = null;
     if (state.step === 'empty') { goStep('entry'); showToast('Mode éphémère fermé'); }
     else { state.exitOverlay = 'alert'; goStep('exit'); }
   }
   else if (act === 'open-drawer') {
+    state.pendingExitTarget = null;
     state.exitOverlay = 'drawer'; goStep('exit');
   }
   else if (act === 'close-drawer' || act === 'cancel-exit') {
+    state.pendingExitTarget = null;
     goStep('active');
   }
   else if (act === 'pick-history') {
+    state.pendingExitTarget = null;
     state.exitOverlay = 'alert'; render();
   }
   else if (act === 'confirm-erase') {
-    goStep('entry'); state.menuOpen = false; showToast('Discussion éphémère effacée');
+    const target = state.pendingExitTarget || 'entry';
+    state.pendingExitTarget = null;
+    goStep(target); state.menuOpen = false;
+    showToast(target === 'empty' ? 'Nouvelle discussion éphémère' : 'Discussion éphémère effacée');
   }
   else if (act === 'save-eph') {
-    goStep('entry'); state.menuOpen = false; showToast('Enregistrée dans l’historique');
+    const target = state.pendingExitTarget || 'entry';
+    state.pendingExitTarget = null;
+    goStep(target); state.menuOpen = false;
+    showToast(target === 'empty' ? 'Enregistrée · Nouvelle éphémère' : 'Enregistrée dans l’historique');
   }
   else if (act === 'reset-eph') {
-    goStep('empty'); showToast('Nouvelle discussion éphémère');
+    if (state.step === 'empty') {
+      goStep('empty'); showToast('Nouvelle discussion éphémère');
+    } else {
+      state.pendingExitTarget = 'empty';
+      state.exitOverlay = 'alert';
+      goStep('exit');
+    }
   }
 });
 
