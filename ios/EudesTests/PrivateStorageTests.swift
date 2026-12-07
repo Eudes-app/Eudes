@@ -3598,3 +3598,98 @@ final class ConversationNavigationControlsTests: XCTestCase {
         )
     }
 }
+
+final class HistoryFolderAccessibilityLabelTests: XCTestCase {
+    func testAddsFolderPrefixWhenAbsent() {
+        XCTAssertEqual(
+            HistoryMenuSnapshot.folderAccessibilityLabel(name: "Travail", count: 0),
+            "Dossier Travail, 0 conversations"
+        )
+        XCTAssertEqual(
+            HistoryMenuSnapshot.folderAccessibilityLabel(name: "Travail", count: 1),
+            "Dossier Travail, 1 conversation"
+        )
+    }
+
+    func testAvoidsDuplicateFolderPrefix() {
+        XCTAssertEqual(
+            HistoryMenuSnapshot.folderAccessibilityLabel(name: "Dossier QA", count: 0),
+            "Dossier QA, 0 conversations"
+        )
+        XCTAssertEqual(
+            HistoryMenuSnapshot.folderAccessibilityLabel(name: "dossier perso", count: 2),
+            "dossier perso, 2 conversations"
+        )
+        XCTAssertEqual(
+            HistoryMenuSnapshot.folderAccessibilityLabel(name: "Dossier-Voyages", count: 0),
+            "Dossier-Voyages, 0 conversations"
+        )
+        XCTAssertEqual(
+            HistoryMenuSnapshot.folderAccessibilityLabel(name: "Dossiers", count: 1),
+            "Dossier Dossiers, 1 conversation"
+        )
+    }
+}
+
+@MainActor
+final class PromptImprovementTests: XCTestCase {
+    func testImprovementUserPromptWrapsDraftInDelimiters() {
+        let prompt = AppStore.improvementUserPrompt(for: "Explique la photosynthese en deux phrases")
+        XCTAssertTrue(prompt.contains("<<<\nExplique la photosynthese en deux phrases\n>>>"))
+        XCTAssertTrue(prompt.contains("sans y répondre"))
+    }
+
+    func testCleanedImprovementRejectsAnswerToImperativePrompt() {
+        let original = "Explique la photosynthese en deux phrases"
+        let answer = "La photosynthèse est le processus par lequel les plantes convertissent l'énergie lumineuse en énergie chimique grâce à la fixation du dioxyde de carbone et de l'eau"
+        XCTAssertNil(AppStore.cleanedImprovement(answer, original: original))
+    }
+
+    func testCleanedImprovementRejectsShortAnswerToImperativePrompt() {
+        let original = "Explique la photosynthese en une phrase"
+        let shortAnswer = "La photosynthèse transforme la lumière en énergie."
+        XCTAssertNil(AppStore.cleanedImprovement(shortAnswer, original: original))
+    }
+
+    func testCleanedImprovementRejectsAnswerToQuestion() {
+        let original = "Quelle est la capitale de la France ?"
+        let answer = "La capitale de la France est Paris."
+        XCTAssertNil(AppStore.cleanedImprovement(answer, original: original))
+    }
+
+    func testCleanedImprovementAcceptsValidImperativeCorrection() {
+        let original = "Explique la photosynthese en deux phrases"
+        let corrected = "<<<Explique la photosynthèse en deux phrases.>>>"
+        XCTAssertEqual(
+            AppStore.cleanedImprovement(corrected, original: original),
+            "Explique la photosynthèse en deux phrases."
+        )
+    }
+
+    func testCleanedImprovementAcceptsPoliteQuestionReformulation() {
+        let original = "Explique la photosynthese en deux phrases"
+        let reformulated = "Peux-tu m'expliquer la photosynthèse en deux phrases ?"
+        XCTAssertEqual(
+            AppStore.cleanedImprovement(reformulated, original: original),
+            reformulated
+        )
+    }
+
+    func testCleanedImprovementAcceptsAbbreviationExpansion() {
+        let original = "pk le ciel est bleu"
+        let corrected = "Pourquoi le ciel est-il bleu ?"
+        XCTAssertEqual(AppStore.cleanedImprovement(corrected, original: original), corrected)
+    }
+
+    func testCleanedImprovementAcceptsEquivalentImperativeVerb() {
+        let original = "Ecris un mail de relance"
+        let reformulated = "Rédige un mail de relance."
+        XCTAssertEqual(AppStore.cleanedImprovement(reformulated, original: original), reformulated)
+    }
+
+    func testCleanedImprovementAllowsFixingQuestionMarkOnImperative() {
+        let original = "Explique la photosynthese ?"
+        let corrected = "Explique la photosynthèse."
+        XCTAssertEqual(AppStore.cleanedImprovement(corrected, original: original), corrected)
+    }
+}
