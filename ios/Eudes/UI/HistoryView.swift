@@ -2,6 +2,21 @@ import SwiftUI
 
 /// Prepared once per history/search/expansion change, never once per rendered row.
 struct HistoryMenuSnapshot {
+    static func folderAccessibilityLabel(name: String, count: Int) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = trimmed.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "fr_FR"))
+        let startsWithFolder: Bool
+        if lower == "dossier" {
+            startsWithFolder = true
+        } else if lower.hasPrefix("dossier"), let next = lower.dropFirst("dossier".count).first {
+            startsWithFolder = !next.isLetter
+        } else {
+            startsWithFolder = false
+        }
+        let title = startsWithFolder ? trimmed : "Dossier \(trimmed)"
+        return count == 1 ? "\(title), 1 conversation" : "\(title), \(count) conversations"
+    }
+
     enum Entry: Identifiable {
         enum ID: Hashable { case folder(UUID), conversation(UUID) }
         case folder(ConversationFolder, count: Int, expanded: Bool)
@@ -487,7 +502,7 @@ private struct HistoryFolderRow: View {
             Button("Renommer", systemImage: "pencil", action: rename)
             Button("Supprimer le dossier", systemImage: "trash", role: .destructive, action: delete)
         }
-        .accessibilityLabel(count == 1 ? "Dossier \(folder.name), 1 conversation" : "Dossier \(folder.name), \(count) conversations")
+        .accessibilityLabel(HistoryMenuSnapshot.folderAccessibilityLabel(name: folder.name, count: count))
         .accessibilityValue(expanded ? "Ouvert" : "Fermé")
         .accessibilityAction(named: Text("Renommer"), rename)
         .accessibilityAction(named: Text("Supprimer le dossier"), delete)
