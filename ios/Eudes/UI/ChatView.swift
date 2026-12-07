@@ -196,11 +196,19 @@ struct ChatView: View {
         }) { KeyboardIntroductionView() }
 
          .onChange(of: store.data.selectedConversationID) { _, _ in
-            if !store.voiceAssistantRequested && store.draftImages.isEmpty && store.draftDocuments.isEmpty { draft = "" }
+            if store.restoredDraft == nil && !store.voiceAssistantRequested && store.draftImages.isEmpty && store.draftDocuments.isEmpty { draft = "" }
             followsLatest = true
             contextWarningDismissed = false
             showAutoCompactOffer = false
             store.dismissContextStatusNotice()
+        }
+        .onChange(of: store.restoredDraft) { _, value in
+            guard value != nil else { return }
+            Task { @MainActor in
+                if let restored = store.consumeRestoredDraft(), draft.isEmpty {
+                    draft = restored
+                }
+            }
         }
         .onChange(of: contextUsage?.percent) { _, percent in
             guard let percent else { return }

@@ -386,8 +386,54 @@ final class AppStore: ObservableObject {
     @Published private(set) var startupError: String?
     @Published var voiceAssistantRequested = false
     @Published var notice: String?
+    @Published private(set) var restoredDraft: String?
+    func consumeRestoredDraft() -> String? {
+        let value = restoredDraft
+        restoredDraft = nil
+        return value
+    }
     @Published private(set) var contextStatusNotice: String?
     func dismissContextStatusNotice() { contextStatusNotice = nil }
+
+    static func standaloneContextOverflowNotice(
+        profile: ServerProfile,
+        model: String,
+        message: ChatMessage,
+        instructions: String,
+        requestedOutput: Int?,
+        measuredTokens: Int? = nil
+    ) -> String? {
+        let standalone = ContextAssessment.make(
+            profile: profile,
+            model: model,
+            messages: [message],
+            instructions: instructions,
+            requestedOutput: requestedOutput
+        )
+        guard let budget = standalone.budget, budget > 0 else { return nil }
+        let tokens = measuredTokens ?? standalone.estimatedInput
+        guard tokens > budget - standalone.margin else { return nil }
+        let countLabel = measuredTokens != nil
+            ? "\(tokens.formatted()) tokens"
+            : "≈ \(tokens.formatted()) tokens"
+        if profile.isLocalLFM,
+           let nextWindow = LocalModelCatalog.contextOptions.first(where: { $0 > budget }) {
+            return "Ton message fait \(countLabel), ce qui dépasse la fenêtre de \(budget.formatted()) tokens. Raccourcis-le, joins-le en fichier ou passe la fenêtre à \(nextWindow.formatted()) tokens dans les réglages. Ta saisie est conservée."
+        }
+        return "Ton message fait \(countLabel), ce qui dépasse la fenêtre de \(budget.formatted()) tokens. Raccourcis-le, joins-le en fichier ou augmente la fenêtre de conversation. Ta saisie est conservée."
+    }
+
+    static func standaloneContextOverflowFallbackNotice(profile: ServerProfile, model: String) -> String {
+        let limits = [profile.maximumContext(for: model), profile.limits(for: model).server.map(\.tokens).min()].compactMap { $0 }
+        if let budget = limits.min(), budget > 0 {
+            if profile.isLocalLFM,
+               let nextWindow = LocalModelCatalog.contextOptions.first(where: { $0 > budget }) {
+                return "Ton message dépasse la fenêtre de \(budget.formatted()) tokens. Raccourcis-le, joins-le en fichier ou passe la fenêtre à \(nextWindow.formatted()) tokens dans les réglages. Ta saisie est conservée."
+            }
+            return "Ton message dépasse la fenêtre de \(budget.formatted()) tokens. Raccourcis-le, joins-le en fichier ou augmente la fenêtre de conversation. Ta saisie est conservée."
+        }
+        return "Ton message dépasse la fenêtre de contexte de ce modèle. Raccourcis-le ou augmente la fenêtre de conversation. Ta saisie est conservée."
+    }
     func effectiveContextInstructions(for conversation: Conversation?, profile: ServerProfile) -> String {
         let hasEvidence = conversation?.messages.contains { $0.role == .assistant && $0.state == .complete && $0.webContext != nil } ?? false
         return profile.effectiveInstruction + (webSearchEnabled || hasEvidence ? "\n\n" + HybridWebResearch.evidenceInstructions : "")
@@ -1007,6 +1053,40 @@ final class AppStore: ObservableObject {
         let identity = connectionIdentity, conversation = data.selectedConversationID
         let images = draftImages, documents = draftDocuments
         let useWeb = webSearchEnabled
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let profile = selectedServer, (!trimmed.isEmpty || !images.isEmpty || !documents.isEmpty) {
+            let candidate = ChatMessage(role: .user, text: trimmed,
+                                        images: images.isEmpty ? nil : images,
+                                        documents: documents.isEmpty ? nil : documents,
+                                        webSearchRequested: useWeb ? true : nil)
+            let instructions = effectiveContextInstructions(for: current, profile: profile)
+            if let overflow = Self.standaloneContextOverflowNotice(
+                profile: profile, model: currentModel, message: candidate,
+                instructions: instructions, requestedOutput: data.requestedMaxTokens
+            ) {
+                notice = overflow
+                return false
+            }
+            if profile.isLocalLFM, images.isEmpty,
+               let local = localModelClient as? LocalModelClient,
+               let measured = try? await local.countIfLoaded(
+                   model: currentModel, messages: [candidate],
+                   instructions: instructions, contextTokens: localContextTokens
+               ) {
+                guard !isPreparingSend, !isGenerating,
+                      identity == connectionIdentity,
+                      conversation == data.selectedConversationID,
+                      images == draftImages, documents == draftDocuments else { return false }
+                if let overflow = Self.standaloneContextOverflowNotice(
+                    profile: profile, model: currentModel, message: candidate,
+                    instructions: instructions, requestedOutput: data.requestedMaxTokens,
+                    measuredTokens: measured
+                ) {
+                    notice = overflow
+                    return false
+                }
+            }
+        }
         var preSendAutoCompactAttempted = false
         // Le mode automatique agit avant l’envoi, à 80 % : la conversation est
         // résumée une fois, puis le message part normalement.
@@ -1019,7 +1099,7 @@ final class AppStore: ObservableObject {
                   identity == connectionIdentity,
                   conversation == data.selectedConversationID,
                   images == draftImages, documents == draftDocuments else { return false }
-            if measured * 100 >= budget * ContextUsage.warningPercent {
+            if autoCompactContext, measured * 100 >= budget * ContextUsage.warningPercent {
                 preSendAutoCompactAttempted = true
                 _ = await compactContext(conversationID: currentConversation.id, retry: false, silentOnRejection: true)
                 guard !isGenerating, !isPreparingSend else { return false }
@@ -1671,6 +1751,7 @@ final class AppStore: ObservableObject {
     }
 
     func newConversation() {
+        restoredDraft = nil
         composerEntryID = UUID()
         resetModelLoading()
         stop(reason: .conversationChanged)
@@ -1681,6 +1762,7 @@ final class AppStore: ObservableObject {
     }
 
     func selectConversation(_ conversation: Conversation) {
+        restoredDraft = nil
         composerEntryID = UUID()
         resetModelLoading()
         stop(reason: .conversationChanged)
@@ -1849,6 +1931,15 @@ final class AppStore: ObservableObject {
             ? VoiceResponseInstruction.appending(to: server.effectiveInstruction,
                 voiceInstruction: VoiceResponseInstruction.selected(defaults: defaults))
             : server.effectiveInstruction
+        if !isVoiceRequest,
+           let overflow = Self.standaloneContextOverflowNotice(
+               profile: server, model: currentModel, message: candidate,
+               instructions: effectiveContextInstructions(for: current, profile: server),
+               requestedOutput: data.requestedMaxTokens
+           ) {
+            notice = overflow
+            return false
+        }
         do {
             if server.isApple {
                 try AppleModelClient.validate(model: currentModel, messages: (current?.modelMessages ?? []) + [candidate])
@@ -2239,16 +2330,36 @@ final class AppStore: ObservableObject {
                 } else if !cancelled, case EudesError.contextExceeded = error {
                     if let ci = self.data.conversations.firstIndex(where: { $0.id == conversationID }),
                        let mi = self.data.conversations[ci].messages.firstIndex(where: { $0.id == placeholder.id }) {
-                        self.data.conversations[ci].messages[mi].contextLimitReached = true
-                        self.data.conversations[ci].messages[mi].failureDetail = EudesError.contextExceeded.localizedDescription
-                        _ = self.persist()
-                    }
-                    // Le mode automatique retente une fois ; un second échec rend la
-                    // main à la carte « Contexte plein » au lieu de boucler.
-                    if self.autoCompactContext, !profile.isApple,
-                       !self.autoCompactAttempted.contains(conversationID) {
-                        self.autoCompactAttempted.insert(conversationID)
-                        Task { _ = await self.compactContext(conversationID: conversationID, retry: true, silentOnRejection: true) }
+                        let emptyReply = self.data.conversations[ci].messages[mi].text
+                            .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        if emptyReply, self.data.conversations[ci].messages.count == 2, mi == 1,
+                           self.data.conversations[ci].messages[0].role == .user,
+                           self.data.conversations[ci].messages[0].isVoiceRequest != true {
+                            let rejected = self.data.conversations[ci].messages[0]
+                            self.data.conversations.remove(at: ci)
+                            if self.data.selectedConversationID == conversationID {
+                                self.data.selectedConversationID = nil
+                                if self.data.imageDraft == nil { self.data.imageDraft = rejected.images }
+                                if self.data.documentDraft == nil { self.data.documentDraft = rejected.documents }
+                                self.restoredDraft = rejected.text
+                            }
+                            _ = self.persist()
+                            self.notice = Self.standaloneContextOverflowNotice(
+                                profile: profile, model: model, message: rejected,
+                                instructions: prompt, requestedOutput: maxTokens
+                            ) ?? Self.standaloneContextOverflowFallbackNotice(profile: profile, model: model)
+                        } else {
+                            self.data.conversations[ci].messages[mi].contextLimitReached = true
+                            self.data.conversations[ci].messages[mi].failureDetail = EudesError.contextExceeded.localizedDescription
+                            _ = self.persist()
+                            // Le mode automatique retente une fois ; un second échec rend la
+                            // main à la carte « Contexte plein » au lieu de boucler.
+                            if self.autoCompactContext, !profile.isApple,
+                               !self.autoCompactAttempted.contains(conversationID) {
+                                self.autoCompactAttempted.insert(conversationID)
+                                Task { _ = await self.compactContext(conversationID: conversationID, retry: true, silentOnRejection: true) }
+                            }
+                        }
                     }
                 } else if !cancelled {
                     self.notice = searchFailed ? safeSearchNotice : friendlyError(error)
