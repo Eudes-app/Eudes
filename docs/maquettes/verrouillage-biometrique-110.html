@@ -87,7 +87,7 @@
 
 <header class="page">
   <h1>Verrouillage biométrique de l'app</h1>
-  <p class="page-sub">Maquette pour l'issue #110, iOS natif SwiftUI. Fidèle aux teintes de <em>DesignSystem.swift</em> et aux libellés prévus : Face ID / Touch ID au lancement et au retour au premier plan, <b>désactivé par défaut</b>, repli sur le code de l'iPhone. Teste en mode clair et sombre.</p>
+  <p class="page-sub">Maquette pour l'issue #110, iOS natif SwiftUI. Fidèle aux teintes de <em>DesignSystem.swift</em> et aux libellés prévus : Face ID / Touch ID au lancement et au retour au premier plan, <b>désactivé par défaut</b>, repli sur le code de l'iPhone. Teste en mode clair et sombre. Les fig. 1a/1b et 2a/2b montrent le comparatif <b>avant / après</b> des retours de revue : écran opaque plutôt que flouté, et réglages « au lancement » / « arrière-plan » bien distincts.</p>
   <div class="swatches">
     <span class="sw"><i style="background:#171717"></i>accent · clair</span>
     <span class="sw"><i style="background:#FFFFFF;border-color:#888"></i>accent · sombre</span>
@@ -101,7 +101,7 @@
       <button id="btn-light" class="on" type="button">Clair</button>
       <button id="btn-dark" type="button">Sombre</button>
     </div>
-    <span class="hint">L'interrupteur de la fig. 2 est cliquable pour tester la maquette (état éteint par défaut).</span>
+    <span class="hint">Les interrupteurs des fig. 2a et 2b sont cliquables pour tester la maquette (état éteint par défaut).</span>
   </div>
 </header>
 
@@ -132,10 +132,44 @@
 
 <div class="figs">
 
-  <!-- ============ FIG 1 : Écran de verrouillage ============ -->
+  <!-- ============ FIG 1a : AVANT — voile flouté ============ -->
   <figure class="fig">
-    <figcaption class="fig-title">Fig. 1 · L'écran de verrouillage au lancement
-      <small>Aucun contenu de conversation n'est rendu derrière : la fenêtre reste floutée.</small>
+    <figcaption class="fig-title">Fig. 1a · Avant — voile flouté sur la conversation
+      <small>La fenêtre reste rendue derrière un flou : un aperçu du contenu peut transparaître.</small>
+    </figcaption>
+    <div class="phone"><div class="screen">
+      <div class="island"></div>
+      <div class="sb">
+        <span class="time">9:41</span>
+        <span class="icons">
+          <svg width="18" height="12" viewBox="0 0 18 12"><rect x="0" y="7" width="3" height="5" rx="1" fill="currentColor"/><rect x="5" y="5" width="3" height="7" rx="1" fill="currentColor"/><rect x="10" y="2.5" width="3" height="9.5" rx="1" fill="currentColor"/><rect x="15" y="0" width="3" height="12" rx="1" fill="currentColor"/></svg>
+          <svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 11.5L.6 3.6a10.6 10.6 0 0114.8 0L8 11.5z" fill="currentColor"/></svg>
+          <svg width="26" height="12" viewBox="0 0 26 12"><rect x=".5" y=".5" width="21" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".38"/><rect x="2" y="2" width="15" height="8" rx="1.8" fill="currentColor"/><path d="M23 4v4a2.4 2.4 0 000-4z" fill="currentColor" opacity=".38"/></svg>
+        </span>
+      </div>
+      <div class="nav">
+        <span class="back" style="visibility:hidden">·</span>
+        <span class="title">Conversation</span>
+        <span class="right"></span>
+      </div>
+      <div class="scroll">
+        <div style="padding:14px 16px;display:flex;flex-direction:column;gap:10px;">
+          <div style="align-self:flex-end;max-width:75%;background:var(--user-bubble);border-radius:18px;padding:10px 14px;font-size:14px;">Peux-tu résumer le document joint ?</div>
+          <div style="align-self:flex-start;max-width:82%;background:var(--assistant-bubble);border:1px solid var(--border);border-radius:18px;padding:10px 14px;font-size:14px;">Voici le résumé demandé, en trois points.</div>
+          <div style="align-self:flex-end;max-width:70%;background:var(--user-bubble);border-radius:18px;padding:10px 14px;font-size:14px;">Parfait, merci.</div>
+        </div>
+      </div>
+      <div class="blur-demo"><span>Eudes est verrouillé — contenu flouté</span></div>
+    </div></div>
+    <div class="notes"><ol>
+      <li><b>Retour de revue</b> : un voile flouté laisse encore deviner le contenu derrière le verrou, ce qui affaiblit le critère « aucun contenu de conversation n'est visible ».</li>
+    </ol></div>
+  </figure>
+
+  <!-- ============ FIG 1b : APRÈS — écran opaque ============ -->
+  <figure class="fig">
+    <figcaption class="fig-title">Fig. 1b · Après — écran opaque au lancement
+      <small>Fond plein (ThemeBackground + BrandMark) : aucun contenu de conversation n'est rendu derrière le verrou.</small>
     </figcaption>
     <div class="phone"><div class="screen">
       <div class="island"></div>
@@ -157,16 +191,16 @@
       </div>
     </div></div>
     <div class="notes"><ol>
-      <li><b>Déclenchement</b> : au lancement de l'app et à chaque retour au premier plan quand le réglage est actif. Tant que l'authentification n'a pas réussi, la vue racine reste derrière un voile flouté (aucun rendu de message).</li>
+      <li><b>Déclenchement</b> : au lancement de l'app et à chaque retour au premier plan quand le réglage est actif. Tant que l'authentification n'a pas réussi, l'écran reste <b>opaque</b> (ThemeBackground + BrandMark) : aucun contenu de conversation n'est rendu derrière le verrou.</li>
       <li><b>Repli</b> : « Utiliser le code » délègue au code de l'appareil via <code>LAContext</code> (<code>.deviceOwnerAuthentication</code>), jamais de saisie de code propre à l'app.</li>
       <li><b>Piste d'implémentation</b> : <code>LocalAuthentication</code> + état <code>appLock</code> dans <code>AppStore</code>, fenêtre SwiftUI dédiée présentée par-dessus <code>RootView</code> ; réglage par défaut <b>désactivé</b> avec migration explicite (une valeur enregistrée prime, règle du dépôt).</li>
     </ol></div>
   </figure>
 
-  <!-- ============ FIG 2 : Réglages ============ -->
+  <!-- ============ FIG 2a : AVANT — réglages actuels ============ -->
   <figure class="fig">
-    <figcaption class="fig-title">Fig. 2 · Réglages → Confidentialité
-      <small>Le verrouillage biométrique est éteint par défaut ; la sous-option d'arrière-plan suit.</small>
+    <figcaption class="fig-title">Fig. 2a · Avant — Réglages → Confidentialité
+      <small>Libellés actuels : le premier interrupteur couvre déjà « à l'ouverture et au retour au premier plan », en doublon avec la sous-option ; la protection d'écran a son propre interrupteur.</small>
     </figcaption>
     <div class="phone"><div class="screen">
       <div class="island"></div>
@@ -214,9 +248,59 @@
     </ol></div>
   </figure>
 
+  <!-- ============ FIG 2b : APRÈS — réglages distincts ============ -->
+  <figure class="fig">
+    <figcaption class="fig-title">Fig. 2b · Après — Réglages → Confidentialité
+      <small>Deux moments distincts (lancement / retour d'arrière-plan) ; « Protection des données à l'écran » devient une ligne informative, sans interrupteur.</small>
+    </figcaption>
+    <div class="phone"><div class="screen">
+      <div class="island"></div>
+      <div class="sb">
+        <span class="time">9:41</span>
+        <span class="icons">
+          <svg width="18" height="12" viewBox="0 0 18 12"><rect x="0" y="7" width="3" height="5" rx="1" fill="currentColor"/><rect x="5" y="5" width="3" height="7" rx="1" fill="currentColor"/><rect x="10" y="2.5" width="3" height="9.5" rx="1" fill="currentColor"/><rect x="15" y="0" width="3" height="12" rx="1" fill="currentColor"/></svg>
+          <svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 11.5L.6 3.6a10.6 10.6 0 0114.8 0L8 11.5z" fill="currentColor"/></svg>
+          <svg width="26" height="12" viewBox="0 0 26 12"><rect x=".5" y=".5" width="21" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".38"/><rect x="2" y="2" width="15" height="8" rx="1.8" fill="currentColor"/><path d="M23 4v4a2.4 2.4 0 000-4z" fill="currentColor" opacity=".38"/></svg>
+        </span>
+      </div>
+      <div class="nav">
+        <button class="back"><svg width="13" height="13" style="transform:rotate(180deg)"><use href="#i-chev"/></svg>Réglages</button>
+        <span class="title">Confidentialité</span>
+        <span class="right"></span>
+      </div>
+      <div class="scroll">
+        <div class="sec">
+          <div class="sec-head">VERROUILLAGE</div>
+          <div class="set-row" id="row-lock2">
+            <svg width="22" height="22" style="color:var(--ink);flex:none"><use href="#i-face"/></svg>
+            <span class="lbl"><span class="t">Verrouillage biométrique</span><span class="s">Face ID ou Touch ID au lancement de l'app. Désactivé par défaut.</span></span>
+            <span class="switch" id="sw-lock2"><i></i></span>
+          </div>
+          <div class="set-row off" id="row-bg2">
+            <svg width="22" height="22" style="color:var(--muted);flex:none"><use href="#i-shield"/></svg>
+            <span class="lbl"><span class="t">Verrouiller aussi au retour de l'arrière-plan</span><span class="s">Redemander l'authentification à chaque retour dans l'app.</span></span>
+            <span class="switch"><i></i></span>
+          </div>
+        </div>
+        <div class="sec">
+          <div class="sec-head">AFFICHAGE</div>
+          <div class="set-row">
+            <span class="lbl"><span class="t">Protection des données à l'écran</span><span class="s">Toujours active : l'aperçu est masqué dans le sélecteur d'applications quand l'app est inactive.</span></span>
+          </div>
+        </div>
+        <div style="height:18px"></div>
+      </div>
+    </div></div>
+    <div class="notes"><ol>
+      <li><b>Deux moments distincts</b> : « au lancement » (interrupteur principal) et « au retour de l'arrière-plan » (sous-option, grisée tant que le verrouillage est éteint) — plus de doublon de libellé.</li>
+      <li><b>Ligne informative</b> : « Protection des données à l'écran » n'a plus d'interrupteur — ce masquage existe déjà (<code>EudesApp.swift</code>, <code>scenePhase</code>), toujours actif et indépendant du verrouillage biométrique.</li>
+      <li><b>Piste d'implémentation</b> : inchangée — réglages dans <code>SettingsView.swift</code>, persistance <code>PrivateStorage</code>/UserDefaults avec migration explicite (défaut off).</li>
+    </ol></div>
+  </figure>
+
 </div>
 
-<div class="foot">Maquette de l'issue #110 — à valider avec le demandeur et @Adrienncl avant tout code. Les teintes suivent <code>ios/Eudes/UI/DesignSystem.swift</code> (clair/sombre) ; aucun nom, adresse ou identifiant réel dans cette page.</div>
+<div class="foot">Maquette de l'issue #110 — à valider avec le demandeur avant tout code. Les teintes suivent <code>ios/Eudes/UI/DesignSystem.swift</code> (clair/sombre) ; aucun nom, adresse ou identifiant réel dans cette page.</div>
 
 <script>
   var root = document.documentElement;
@@ -228,13 +312,17 @@
     root.setAttribute('data-theme','dark'); this.classList.add('on');
     document.getElementById('btn-light').classList.remove('on');
   });
-  var sw = document.getElementById('sw-lock'), rowBg = document.getElementById('row-bg');
-  sw.addEventListener('click', function(){
-    sw.classList.toggle('on');
-    rowBg.classList.toggle('off', !sw.classList.contains('on'));
-  });
+  function bindLock(swId, rowId){
+    var sw = document.getElementById(swId), row = document.getElementById(rowId);
+    sw.addEventListener('click', function(){
+      sw.classList.toggle('on');
+      row.classList.toggle('off', !sw.classList.contains('on'));
+    });
+  }
+  bindLock('sw-lock', 'row-bg');
+  bindLock('sw-lock2', 'row-bg2');
   document.querySelectorAll('.switch').forEach(function(s){
-    if (s.id === 'sw-lock') return;
+    if (s.id === 'sw-lock' || s.id === 'sw-lock2') return;
     s.addEventListener('click', function(){ s.classList.toggle('on'); });
   });
 </script>
