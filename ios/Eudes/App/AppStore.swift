@@ -1144,10 +1144,10 @@ final class AppStore: ObservableObject {
         recentConversationsExpanded = defaults.object(forKey: "recentConversationsExpanded") as? Bool ?? true
         conversationMenuMode = ConversationMenuMode(rawValue: defaults.string(forKey: "conversationMenuMode") ?? "") ?? .bottom
         hasSeenMenuIntroduction = defaults.bool(forKey: "conversationMenuIntroductionV1Completed")
+        self.biometricAuthenticator = biometricAuthenticator
         appLockEnabled = defaults.object(forKey: Self.appLockEnabledKey) as? Bool ?? false
         appLockOnBackground = defaults.object(forKey: Self.appLockBackgroundKey) as? Bool ?? false
         isAppLocked = appLockEnabled
-        self.biometricAuthenticator = biometricAuthenticator
         reload()
     }
 
