@@ -485,6 +485,8 @@ struct Conversation: Identifiable, Codable, Equatable {
         var counts: [String: EngineUsage] = [:]
         for message in messages {
             guard message.role == .assistant, let engine = message.engine else { continue }
+            // Un placeholder échoué avant toute génération n'est pas une réponse.
+            guard !(message.state == .failed && message.text.isEmpty && (message.reasoning ?? "").isEmpty) else { continue }
             let key = engine.rawValue + "|" + (message.engineLabel ?? "")
             var usage = counts[key] ?? EngineUsage(engine: engine, label: message.engineLabel, count: 0)
             usage.count += 1
@@ -496,6 +498,16 @@ struct Conversation: Identifiable, Codable, Equatable {
     /// Assistant responses that relied on a Web search, counted locally.
     var webSearchedResponseCount: Int {
         messages.filter { $0.role == .assistant && ($0.webSearchSourceCount ?? 0) > 0 }.count
+    }
+
+    /// Network requests observed locally (issue #111): recorded tool calls,
+    /// plus one per legacy Web context that has no trace. Never sent anywhere.
+    var webRequestCount: Int {
+        messages.reduce(into: 0) { total, message in
+            guard message.role == .assistant else { return }
+            if let trace = message.webResearchTrace { total += trace.calls.count }
+            else if message.webContext != nil { total += 1 }
+        }
     }
 
     var modelMessages: [ChatMessage] {
