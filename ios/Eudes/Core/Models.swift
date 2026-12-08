@@ -483,7 +483,8 @@ struct Conversation: Identifiable, Codable, Equatable {
     /// messages of this conversation, with response counts. Nothing leaves the device.
     var engineUsages: [EngineUsage] {
         var counts: [String: EngineUsage] = [:]
-        for message in messages where message.role == .assistant, let engine = message.engine {
+        for message in messages {
+            guard message.role == .assistant, let engine = message.engine else { continue }
             let key = engine.rawValue + "|" + (message.engineLabel ?? "")
             var usage = counts[key] ?? EngineUsage(engine: engine, label: message.engineLabel, count: 0)
             usage.count += 1
