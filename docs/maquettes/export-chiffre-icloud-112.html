@@ -59,10 +59,13 @@
   .set-row .s{font-size:12.5px; color:var(--muted); margin-top:2px; line-height:1.35;}
   .set-row.navrow{cursor:pointer;}
   .chev{flex:none; color:var(--muted);}
-  .switch{width:51px; height:31px; border-radius:16px; background:var(--sw-off); position:relative; cursor:pointer; transition:background .2s; flex:none;}
-  .switch.on{background:var(--accent);}
+  .switch{width:51px; height:31px; border-radius:16px; background:var(--sw-off); position:relative; cursor:pointer; transition:background .2s; flex:none; display:inline-block;}
   .switch i{position:absolute; top:2px; left:2px; width:27px; height:27px; border-radius:50%; background:var(--knob); box-shadow:0 2px 5px rgba(0,0,0,.3); transition:left .2s;}
-  .switch.on i{left:22px;}
+  .set-row label.lbl{cursor:pointer;}
+  .sr-only{position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0;}
+  .sr-only:checked + .switch{background:var(--accent);}
+  .sr-only:checked + .switch i{left:22px;}
+  .sr-only:focus-visible + .switch{outline:2px solid var(--accent); outline-offset:3px;}
   .state-ok{font-size:13px; font-weight:600; color:var(--muted); flex:none; display:flex; align-items:center; gap:5px;}
   .notes{background:var(--card); border:1px solid var(--card-border); border-radius:16px; padding:16px 18px; margin-top:16px; font-size:13.5px; line-height:1.55;}
   .notes ol{margin:0; padding-left:18px;}
@@ -115,7 +118,7 @@
       <button id="btn-light" class="on" type="button">Clair</button>
       <button id="btn-dark" type="button">Sombre</button>
     </div>
-    <span class="hint">Les interrupteurs (fig. 1) sont cliquables ; l'état iCloud est éteint par défaut.</span>
+    <span class="hint">La case iCloud (fig. 1) fonctionne au clic et au clavier ; elle est décochée par défaut.</span>
   </div>
 </header>
 
@@ -158,8 +161,9 @@
           <div class="sec-head">ICLOUD</div>
           <div class="set-row">
             <svg width="22" height="22" style="color:var(--ink);flex:none"><use href="#i-cloud"/></svg>
-            <span class="lbl"><span class="t">Sauvegarde iCloud chiffrée</span><span class="s">Chiffrée sur l'appareil avant tout envoi ; la clé ne quitte jamais l'iPhone. Désactivée par défaut.</span></span>
-            <span class="switch" id="sw-icloud"><i></i></span>
+            <label class="lbl" for="sw-icloud"><span class="t">Sauvegarde iCloud chiffrée</span><span class="s">Chiffrée sur l'appareil avant tout envoi ; la clé ne quitte jamais l'iPhone. Désactivée par défaut.</span></label>
+            <input type="checkbox" id="sw-icloud" class="sr-only">
+            <label class="switch" for="sw-icloud" aria-hidden="true"><i></i></label>
           </div>
           <div class="set-row" id="row-icloud-state">
             <span class="lbl"><span class="t">État</span><span class="s" id="icloud-state-label">Non configurée — aucune donnée n'a quitté l'appareil.</span></span>
@@ -183,7 +187,7 @@
       </div>
     </div></div>
     <div class="notes"><ol>
-      <li><b>Consentement explicite</b> : l'interrupteur iCloud est <b>éteint par défaut</b> ; à l'activation, une feuille de consentement rappelle que la sauvegarde est chiffrée de bout en bout et que la clé reste sur l'appareil.</li>
+      <li><b>Consentement explicite</b> : la case iCloud est <b>décochée par défaut</b> ; à l'activation, une feuille de consentement rappelle que la sauvegarde est chiffrée de bout en bout et que la clé reste sur l'appareil. La case est un vrai contrôle natif (focus clavier visible, état exposé).</li>
       <li>L'état affiché ne montre jamais de contenu de conversation.</li>
       <li><b>Piste d'implémentation</b> : export via CryptoKit (AES-256-GCM, clé dérivée du mot de passe par PBKDF2), partage via <code>UIActivityViewController</code> ; iCloud via CloudKit avec champs chiffrés côté appareil (clé dans le trousseau), jamais transmise ; réglages dans <code>SettingsView.swift</code>, persistance <code>PrivateStorage</code> avec migration explicite (défaut off).</li>
     </ol></div>
@@ -300,13 +304,14 @@
     root.setAttribute('data-theme','dark'); this.classList.add('on');
     document.getElementById('btn-light').classList.remove('on');
   });
-  var sw = document.getElementById('sw-icloud'), lbl = document.getElementById('icloud-state-label');
-  sw.addEventListener('click', function(){
-    sw.classList.toggle('on');
-    var on = sw.classList.contains('on');
-    lbl.textContent = on
+  var sw = document.getElementById('sw-icloud'), lbl = document.getElementById('icloud-state-label'), everOn = false;
+  sw.addEventListener('change', function(){
+    if (sw.checked) everOn = true;
+    lbl.textContent = sw.checked
       ? 'Synchronisation chiffrée active — dernière sauvegarde : aujourd’hui 9:41.'
-      : 'Non configurée — aucune donnée n’a quitté l’appareil.';
+      : (everOn
+        ? 'Sauvegarde désactivée — les sauvegardes chiffrées restent sur iCloud.'
+        : 'Non configurée — aucune donnée n’a quitté l’appareil.');
   });
 </script>
 </body>

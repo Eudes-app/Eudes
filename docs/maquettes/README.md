@@ -44,14 +44,17 @@ promet un écran qui n'existe pas coûte plus cher qu'elle ne rapporte.
   texte : choix dans Fichiers, puces retirables, lecture locale, feuille « texte
   extrait » et états d'erreur (PDF scanné, limite de trois documents, format refusé).
   Scénarios réels et bascule clair / sombre (issue #78).
-- `verrouillage-biometrique-110.html` — verrouillage de l'app par Face ID / Touch ID :
-  écran de verrouillage au lancement (contenu flouté derrière, repli sur le code de
-  l'appareil) et réglages « Confidentialité » avec l'interrupteur éteint par défaut et la
-  sous-option « verrouiller aussi en arrière-plan » (issue #110).
+- `verrouillage-biometrique-110.html` — verrouillage de l'app par Face ID / Touch ID,
+  en comparatif avant / après des retours de revue : écran de verrouillage opaque
+  (fig. 1b) plutôt que flouté (fig. 1a), repli sur le code de l'appareil, et réglages
+  « Confidentialité » avec deux moments distincts — au lancement / au retour de
+  l'arrière-plan (fig. 2b) au lieu du doublon de libellé (fig. 2a) — et la « protection
+  des données à l'écran » ramenée à une ligne informative (issue #110).
 - `export-chiffre-icloud-112.html` — export chiffré de l'historique par mot de passe
   (feuille de saisie, partage AirDrop / Fichiers, restauration avec aperçu avant
   remplacement) et sauvegarde iCloud chiffrée de bout en bout, désactivée par défaut avec
-  consentement explicite et état affiché (issue #112).
+  consentement explicite et état affiché : case à cocher native accessible au clavier et
+  trois états distincts (non configurée / active / désactivée) (issue #112).
 - `bibliotheque-documents-113.html` — bibliothèque de documents réutilisables sur
   l'appareil : liste avec poids et conversations liées (opt-in par document), jointure
   depuis le composeur, fiche de gestion avec suppression et suppression automatique
