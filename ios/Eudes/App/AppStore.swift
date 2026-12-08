@@ -2,6 +2,7 @@ import SwiftUI
 import Combine
 import BackgroundTasks
 import OSLog
+import LocalAuthentication
 
 /// Keeps a foreground-initiated remote response eligible for extended execution.
 /// The ordinary short background task stays in effect until the system grants this one.
@@ -605,6 +606,15 @@ final class AppStore: ObservableObject {
         didSet { defaults.set(newConversationSwipeEnabled, forKey: "newConversationSwipeEnabled") }
     }
 
+    /// Verrouillage biométrique de l'app (issue #110) : désactivé par défaut,
+    /// une valeur enregistrée prime (règle du dépôt), aucune donnée sensible en clair.
+    static let appLockEnabledKey = "appLock.enabled"
+    static let appLockBackgroundKey = "appLock.background"
+    @Published private(set) var appLockEnabled: Bool
+    @Published private(set) var appLockOnBackground: Bool
+    @Published private(set) var isAppLocked: Bool
+    private let biometricAuthenticator: any BiometricAuthenticating
+
     func setAutomaticKeyboard(_ enabled: Bool) {
         automaticKeyboard = enabled
         defaults.set(enabled, forKey: "automaticConversationKeyboard")
@@ -613,6 +623,32 @@ final class AppStore: ObservableObject {
     func setSpellCheckEnabled(_ enabled: Bool) {
         spellCheckEnabled = enabled
         defaults.set(enabled, forKey: "composerSpellCheckEnabled")
+    }
+
+    func setAppLockEnabled(_ enabled: Bool) {
+        appLockEnabled = enabled
+        defaults.set(enabled, forKey: Self.appLockEnabledKey)
+        // Active : on verrouille tout de suite, le contenu ne reste pas visible sans authentification.
+        if enabled { isAppLocked = true }
+    }
+
+    func setAppLockOnBackground(_ enabled: Bool) {
+        guard appLockEnabled else { return }
+        appLockOnBackground = enabled
+        defaults.set(enabled, forKey: Self.appLockBackgroundKey)
+    }
+
+    var appLockBiometryAvailable: Bool { biometricAuthenticator.canEvaluate() }
+
+    /// Tente l'authentification (biométrie, repli sur le code de l'appareil) ; en cas de
+    /// succès, l'écran de verrouillage disparaît. Aucun détail d'erreur n'est journalisé.
+    @MainActor
+    func requestAppUnlock() {
+        guard isAppLocked else { return }
+        Task {
+            let unlocked = await biometricAuthenticator.evaluate(reason: "Déverrouiller Eudes")
+            if unlocked { isAppLocked = false }
+        }
     }
 
     @Published private(set) var pasteHelpPending = false
@@ -644,6 +680,7 @@ final class AppStore: ObservableObject {
             pauseLocalForForegroundLoss()
         }
         if phase == .active {
+            if appLockEnabled, appLockOnBackground, backgroundedAt != nil { isAppLocked = true }
             if reloadAfterUnlock, protectedDataAvailable() { reload() }
             resumeLocalAfterForegroundReturn()
             importSiriConversations()
@@ -1066,7 +1103,8 @@ final class AppStore: ObservableObject {
          releaseLocalModel: @escaping @Sendable () async -> Void = {
              try? await LocalModelRuntime.shared.unload()
          },
-         backgroundGrace: TimeInterval = 120) {
+         backgroundGrace: TimeInterval = 120,
+         biometricAuthenticator: any BiometricAuthenticating = LAContextAuthenticator()) {
         if let responseContinuation { self.responseContinuation = responseContinuation }
         else if #available(iOS 26.0, *) { self.responseContinuation = SystemResponseContinuation() }
         else { self.responseContinuation = NoResponseContinuation() }
@@ -1106,6 +1144,10 @@ final class AppStore: ObservableObject {
         recentConversationsExpanded = defaults.object(forKey: "recentConversationsExpanded") as? Bool ?? true
         conversationMenuMode = ConversationMenuMode(rawValue: defaults.string(forKey: "conversationMenuMode") ?? "") ?? .bottom
         hasSeenMenuIntroduction = defaults.bool(forKey: "conversationMenuIntroductionV1Completed")
+        appLockEnabled = defaults.object(forKey: Self.appLockEnabledKey) as? Bool ?? false
+        appLockOnBackground = defaults.object(forKey: Self.appLockBackgroundKey) as? Bool ?? false
+        isAppLocked = appLockEnabled
+        self.biometricAuthenticator = biometricAuthenticator
         reload()
     }
 
@@ -2394,6 +2436,34 @@ enum LocalModelRemovalError: LocalizedError, Equatable {
             "Télécharge un autre modèle avant de supprimer celui qui est sélectionné."
         case .failed(let reason):
             "La suppression a échoué : \(reason)"
+        }
+    }
+}
+
+/// Authentification biométrique testable par protocole (issue #110) : aucune dépendance
+/// SwiftUI ici, aucun contenu sensible journalisé.
+protocol BiometricAuthenticating: AnyObject {
+    func canEvaluate() -> Bool
+    func evaluate(reason: String) async -> Bool
+}
+
+/// Implémentation `LocalAuthentication` : biométrie avec repli sur le code de l'appareil
+/// (`deviceOwnerAuthentication`) ; jamais de saisie de code propre à l'app.
+final class LAContextAuthenticator: BiometricAuthenticating {
+    func canEvaluate() -> Bool {
+        var error: NSError?
+        return LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: &error)
+    }
+
+    func evaluate(reason: String) async -> Bool {
+        let context = LAContext()
+        context.localizedFallbackTitle = "Utiliser le code"
+        var error: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else { return false }
+        do {
+            return try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
+        } catch {
+            return false
         }
     }
 }
