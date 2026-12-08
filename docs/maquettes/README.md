@@ -44,3 +44,7 @@ promet un écran qui n'existe pas coûte plus cher qu'elle ne rapporte.
   texte : choix dans Fichiers, puces retirables, lecture locale, feuille « texte
   extrait » et états d'erreur (PDF scanné, limite de trois documents, format refusé).
   Scénarios réels et bascule clair / sombre (issue #78).
+- `couleur-accentuation.html` — sélecteur de couleur d'accentuation dans
+  « Réglages → Apparence » (préréglages et code hex) appliqué en direct au chat :
+  bouton d'envoi, icônes teintées, liens et capsule du modèle, avec bascule
+  clair / sombre (issue #128).
