@@ -53,8 +53,10 @@ promet un écran qui n'existe pas coûte plus cher qu'elle ne rapporte.
 - `export-chiffre-icloud-112.html` — export chiffré de l'historique par mot de passe
   (feuille de saisie, partage AirDrop / Fichiers, restauration avec aperçu avant
   remplacement) et sauvegarde iCloud chiffrée de bout en bout, désactivée par défaut avec
-  consentement explicite et état affiché : case à cocher native accessible au clavier et
-  trois états distincts (non configurée / active / désactivée) (issue #112).
+  consentement explicite et état affiché : case à cocher native accessible au clavier,
+  trois états distincts (non configurée / active / désactivée) et double mode de clé —
+  synchronisée via le trousseau iCloud ou strictement locale (« la clé ne quitte jamais
+  l'iPhone » affiché uniquement dans ce second cas) (issue #112).
 - `bibliotheque-documents-113.html` — bibliothèque de documents réutilisables sur
   l'appareil : liste avec poids et conversations liées (opt-in par document), jointure
   depuis le composeur, fiche de gestion avec suppression et suppression automatique

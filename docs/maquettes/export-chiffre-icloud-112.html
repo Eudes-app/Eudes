@@ -58,6 +58,7 @@
   .set-row .t{font-size:15.5px;}
   .set-row .s{font-size:12.5px; color:var(--muted); margin-top:2px; line-height:1.35;}
   .set-row.navrow{cursor:pointer;}
+  .set-row.off{opacity:.45; pointer-events:none;}
   .chev{flex:none; color:var(--muted);}
   .switch{width:51px; height:31px; border-radius:16px; background:var(--sw-off); position:relative; cursor:pointer; transition:background .2s; flex:none; display:inline-block;}
   .switch i{position:absolute; top:2px; left:2px; width:27px; height:27px; border-radius:50%; background:var(--knob); box-shadow:0 2px 5px rgba(0,0,0,.3); transition:left .2s;}
@@ -118,7 +119,7 @@
       <button id="btn-light" class="on" type="button">Clair</button>
       <button id="btn-dark" type="button">Sombre</button>
     </div>
-    <span class="hint">La case iCloud (fig. 1) fonctionne au clic et au clavier ; elle est décochée par défaut.</span>
+    <span class="hint">Les cases iCloud et « synchroniser la clé » (fig. 1) fonctionnent au clic et au clavier ; tout est décoché par défaut.</span>
   </div>
 </header>
 
@@ -139,7 +140,7 @@
   <!-- ============ FIG 1 : Réglages → Sauvegarde ============ -->
   <figure class="fig">
     <figcaption class="fig-title">Fig. 1 · Réglages → Sauvegarde et export
-      <small>iCloud chiffré : éteint par défaut, consentement explicite, état affiché. L'export reste manuel.</small>
+      <small>iCloud chiffré : éteint par défaut, consentement explicite, état affiché, clé synchronisée via le trousseau iCloud ou non. L'export reste manuel.</small>
     </figcaption>
     <div class="phone"><div class="screen">
       <div class="island"></div>
@@ -161,9 +162,15 @@
           <div class="sec-head">ICLOUD</div>
           <div class="set-row">
             <svg width="22" height="22" style="color:var(--ink);flex:none"><use href="#i-cloud"/></svg>
-            <label class="lbl" for="sw-icloud"><span class="t">Sauvegarde iCloud chiffrée</span><span class="s">Chiffrée sur l'appareil avant tout envoi ; la clé ne quitte jamais l'iPhone. Désactivée par défaut.</span></label>
+            <label class="lbl" for="sw-icloud"><span class="t">Sauvegarde iCloud chiffrée</span><span class="s">Chiffrée sur l'appareil avant tout envoi. Désactivée par défaut.</span></label>
             <input type="checkbox" id="sw-icloud" class="sr-only">
             <label class="switch" for="sw-icloud" aria-hidden="true"><i></i></label>
+          </div>
+          <div class="set-row off" id="row-icloud-keysync">
+            <svg width="22" height="22" style="color:var(--muted);flex:none"><use href="#i-key"/></svg>
+            <label class="lbl" for="sw-icloud-keysync"><span class="t">Synchroniser la clé via le trousseau iCloud</span><span class="s">Un nouvel appareil peut restaurer la sauvegarde après connexion au compte Apple.</span></label>
+            <input type="checkbox" id="sw-icloud-keysync" class="sr-only">
+            <label class="switch" for="sw-icloud-keysync" aria-hidden="true"><i></i></label>
           </div>
           <div class="set-row" id="row-icloud-state">
             <span class="lbl"><span class="t">État</span><span class="s" id="icloud-state-label">Non configurée — aucune donnée n'a quitté l'appareil.</span></span>
@@ -187,9 +194,10 @@
       </div>
     </div></div>
     <div class="notes"><ol>
-      <li><b>Consentement explicite</b> : la case iCloud est <b>décochée par défaut</b> ; à l'activation, une feuille de consentement rappelle que la sauvegarde est chiffrée de bout en bout et que la clé reste sur l'appareil. La case est un vrai contrôle natif (focus clavier visible, état exposé).</li>
+      <li><b>Consentement explicite</b> : la case iCloud est <b>décochée par défaut</b> ; à l'activation, une feuille de consentement rappelle que la sauvegarde est chiffrée de bout en bout. Les cases sont de vrais contrôles natifs (focus clavier visible, état exposé).</li>
+      <li><b>Deux modes de conservation de la clé</b> : « Synchroniser la clé via le trousseau iCloud » (récupération sur un nouvel appareil via le compte Apple) ou clé strictement locale. La ligne d'état affiche <b>« la clé ne quitte jamais l'iPhone » uniquement quand la synchronisation de clé est désactivée</b> — jamais comme promesse générale.</li>
       <li>L'état affiché ne montre jamais de contenu de conversation.</li>
-      <li><b>Piste d'implémentation</b> : export via CryptoKit (AES-256-GCM, clé dérivée du mot de passe par PBKDF2), partage via <code>UIActivityViewController</code> ; iCloud via CloudKit avec champs chiffrés côté appareil (clé dans le trousseau), jamais transmise ; réglages dans <code>SettingsView.swift</code>, persistance <code>PrivateStorage</code> avec migration explicite (défaut off).</li>
+      <li><b>Piste d'implémentation</b> : export via CryptoKit (AES-256-GCM, clé dérivée du mot de passe par PBKDF2), partage via <code>UIActivityViewController</code> ; iCloud via CloudKit avec champs chiffrés côté appareil, clé dans le trousseau (synchronisable ou non selon le réglage) ; réglages dans <code>SettingsView.swift</code>, persistance <code>PrivateStorage</code> avec migration explicite (défaut off).</li>
     </ol></div>
   </figure>
 
@@ -304,15 +312,26 @@
     root.setAttribute('data-theme','dark'); this.classList.add('on');
     document.getElementById('btn-light').classList.remove('on');
   });
-  var sw = document.getElementById('sw-icloud'), lbl = document.getElementById('icloud-state-label'), everOn = false;
+  var sw = document.getElementById('sw-icloud'), swKey = document.getElementById('sw-icloud-keysync'),
+      lbl = document.getElementById('icloud-state-label'), rowKey = document.getElementById('row-icloud-keysync'),
+      everOn = false;
+  function icloudStateLabel(){
+    if (sw.checked) {
+      return swKey.checked
+        ? 'Chiffrée de bout en bout — clé synchronisée via le trousseau iCloud : un nouvel appareil peut restaurer après connexion au compte Apple.'
+        : 'Chiffrée de bout en bout — la clé ne quitte jamais l’iPhone : sans export manuel, la sauvegarde est irrécupérable sur un nouvel appareil.';
+    }
+    return everOn
+      ? 'Sauvegarde désactivée — les sauvegardes chiffrées restent sur iCloud.'
+      : 'Non configurée — aucune donnée n’a quitté l’appareil.';
+  }
   sw.addEventListener('change', function(){
     if (sw.checked) everOn = true;
-    lbl.textContent = sw.checked
-      ? 'Synchronisation chiffrée active — dernière sauvegarde : aujourd’hui 9:41.'
-      : (everOn
-        ? 'Sauvegarde désactivée — les sauvegardes chiffrées restent sur iCloud.'
-        : 'Non configurée — aucune donnée n’a quitté l’appareil.');
+    if (!sw.checked) swKey.checked = false;
+    rowKey.classList.toggle('off', !sw.checked);
+    lbl.textContent = icloudStateLabel();
   });
+  swKey.addEventListener('change', function(){ lbl.textContent = icloudStateLabel(); });
 </script>
 </body>
 </html>
