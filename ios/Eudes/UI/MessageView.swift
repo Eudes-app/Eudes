@@ -74,6 +74,9 @@ struct MessageView: View {
                 if let context = message.webContext, !context.sources.isEmpty {
                     WebSourcesView(context: context)
                 }
+                if message.engine != nil {
+                    TransparencyBadgeRow(message: message)
+                }
                 if (message.state == .interrupted || message.state == .failed),
                    message.remoteSubmissionPending == true, message.remoteResponse == nil {
                     Label("Statut de la réponse inconnu", systemImage: "exclamationmark.circle")
@@ -1299,6 +1302,33 @@ private struct MermaidNodeShape: Shape {
             path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
             path.addLine(to: CGPoint(x: rect.minX, y: rect.midY))
             path.closeSubpath()
+        }
+    }
+}
+
+/// Badge de transparence (issue #111) : moteur de la réponse et, le cas échéant,
+/// recherche Web effectuée. Informatif uniquement, calculé localement, jamais transmis.
+private struct TransparencyBadgeRow: View {
+    let message: ChatMessage
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let engine = message.engine {
+                Label(engine.badgeText(label: message.engineLabel), systemImage: engine.symbol)
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Palette.muted)
+                    .padding(.horizontal, 9).padding(.vertical, 4)
+                    .background(Palette.surface, in: Capsule())
+                    .accessibilityLabel("Moteur de la réponse : \(engine.badgeText(label: message.engineLabel))")
+            }
+            if let count = message.webSearchSourceCount, count > 0 {
+                Label("Recherche Web · \(count) source\(count > 1 ? "s" : "")", systemImage: "globe")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Palette.ink)
+                    .padding(.horizontal, 9).padding(.vertical, 4)
+                    .background(Palette.surface, in: Capsule())
+                    .accessibilityLabel("Recherche Web effectuée, \(count) source\(count > 1 ? "s" : "")")
+            }
         }
     }
 }
