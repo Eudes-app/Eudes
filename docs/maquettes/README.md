@@ -44,3 +44,6 @@ promet un écran qui n'existe pas coûte plus cher qu'elle ne rapporte.
   texte : choix dans Fichiers, puces retirables, lecture locale, feuille « texte
   extrait » et états d'erreur (PDF scanné, limite de trois documents, format refusé).
   Scénarios réels et bascule clair / sombre (issue #78).
+- `accent-couleur-128.html` — couleur d'accentuation personnalisable dans
+  Réglages → Apparence : préréglages + code hex, contraste affiché, aperçu du chat
+  mis à jour en direct, clair et sombre (issue #128).
