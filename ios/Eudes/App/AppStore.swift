@@ -2016,6 +2016,10 @@ final class AppStore: ObservableObject {
         var placeholder = resumed ?? ChatMessage(role: .assistant, text: "", state: .streaming,
                                       reasoningServerID: profile.id, reasoningModel: model,
                                       reasoningVisibleIfSourceMissing: profile.showsReasoning(for: model))
+        // Transparency badge (issue #111): engine that answers, labeled with the
+        // server profile name or the local model id — never a URL or a key.
+        placeholder.engine = profile.isLocalLFM ? .local : (profile.isApple ? .apple : .server)
+        placeholder.engineLabel = profile.isLocalLFM ? model : (profile.isApple ? nil : profile.name)
         let preservedText = resumed?.text ?? ""
         let preservedReasoning = resumed?.reasoning ?? ""
         placeholder.state = .streaming

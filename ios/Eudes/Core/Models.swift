@@ -264,6 +264,32 @@ struct RemoteResponseReference: Codable, Equatable {
     var cancelRequested: Bool? = nil
 }
 
+/// Moteur ayant produit une réponse (badge de transparence, issue #111).
+enum ResponseEngine: String, Codable, Equatable {
+    /// Modèle Apple embarqué : aucun réseau.
+    case apple
+    /// GGUF llama.cpp local : aucun réseau hors téléchargement du modèle.
+    case local
+    /// Profil de serveur distant choisi par l'utilisateur.
+    case server
+
+    var symbol: String {
+        switch self {
+        case .apple: "applelogo"
+        case .local: "cpu"
+        case .server: "server.rack"
+        }
+    }
+
+    func badgeText(label: String?) -> String {
+        switch self {
+        case .apple: "Apple · sur l'appareil"
+        case .local: "Local · \(label ?? "sur l'appareil")"
+        case .server: "Serveur · \(label ?? "distant")"
+        }
+    }
+}
+
 struct ChatMessage: Identifiable, Codable, Equatable {
     var id = UUID()
     var role: MessageRole
@@ -292,11 +318,22 @@ struct ChatMessage: Identifiable, Codable, Equatable {
     var remoteSubmissionPending: Bool? = nil
     // Local generation was suspended safely for a foreground-only GPU.
     var resumeLocalAfterUnlock: Bool? = nil
+    // Transparency badge (issue #111): which engine produced this response.
+    // Nil for older histories and user messages. The label is the server
+    // profile name or local model id — never a URL or a credential.
+    var engine: ResponseEngine? = nil
+    var engineLabel: String? = nil
 
     /// Presentation only: historical source markers stay in the saved/model transcript.
     var presentationText: String {
         guard role == .assistant, let context = webContext, !context.sources.isEmpty else { return text }
         return WebCitationPresentation.text(text, sourceCount: context.sources.count)
+    }
+
+    /// Number of Web sources behind this response, when a search happened.
+    var webSearchSourceCount: Int? {
+        guard let context = webContext, !context.sources.isEmpty else { return nil }
+        return context.sources.count
     }
 
     /// What every engine sends: the visible text, then each extracted document.
@@ -421,6 +458,14 @@ struct ConversationFolder: Identifiable, Codable, Equatable {
     var name: String
 }
 
+/// One engine's usage inside a conversation, for the local transparency recap.
+struct EngineUsage: Identifiable, Equatable {
+    var id: String { engine.rawValue + "|" + (label ?? "") }
+    let engine: ResponseEngine
+    let label: String?
+    var count: Int
+}
+
 struct Conversation: Identifiable, Codable, Equatable {
     var id = UUID()
     var title = "Nouvelle conversation"
@@ -433,6 +478,24 @@ struct Conversation: Identifiable, Codable, Equatable {
     // Optional so older saved conversations remain readable without a migration.
     var folderID: UUID? = nil
     var webSearchEnabled: Bool? = nil
+
+    /// Local-only transparency recap (issue #111): engines used by the assistant
+    /// messages of this conversation, with response counts. Nothing leaves the device.
+    var engineUsages: [EngineUsage] {
+        var counts: [String: EngineUsage] = [:]
+        for message in messages where message.role == .assistant, let engine = message.engine {
+            let key = engine.rawValue + "|" + (message.engineLabel ?? "")
+            var usage = counts[key] ?? EngineUsage(engine: engine, label: message.engineLabel, count: 0)
+            usage.count += 1
+            counts[key] = usage
+        }
+        return counts.values.sorted { $0.count > $1.count }
+    }
+
+    /// Assistant responses that relied on a Web search, counted locally.
+    var webSearchedResponseCount: Int {
+        messages.filter { $0.role == .assistant && ($0.webSearchSourceCount ?? 0) > 0 }.count
+    }
 
     var modelMessages: [ChatMessage] {
         var history = messages
