@@ -1563,7 +1563,7 @@ private struct ConversationTransparencyView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(usage.engine.badgeText(label: usage.label)).font(.body)
                             Text(usage.engine == .apple || usage.engine == .local
-                                 ? "Sur l'appareil · aucun réseau"
+                                 ? "Génération sur l'appareil"
                                  : "Réseau vers le serveur choisi")
                                 .font(.caption).foregroundStyle(Palette.muted)
                         }
@@ -1576,6 +1576,9 @@ private struct ConversationTransparencyView: View {
             Section("Réseau") {
                 Label("Recherche Web · \(conversation.webSearchedResponseCount) réponse\(conversation.webSearchedResponseCount > 1 ? "s" : "")",
                       systemImage: "globe")
+                    .foregroundStyle(Palette.ink)
+                Label("\(conversation.webRequestCount) requête\(conversation.webRequestCount > 1 ? "s" : "") réseau",
+                      systemImage: "arrow.up.arrow.down")
                     .foregroundStyle(Palette.ink)
             }
         }

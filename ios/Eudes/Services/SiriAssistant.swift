@@ -483,6 +483,11 @@ final class SiriAssistantService {
             replyMessage.usage = usage
             replyMessage.reasoningServerID = configuration.profile.id
             replyMessage.reasoningModel = configuration.model
+            // Badge de transparence (issue #111) : même marquage que beginReply.
+            replyMessage.engine = configuration.profile.isLocalLFM ? .local
+                : (configuration.profile.isApple ? .apple : .server)
+            replyMessage.engineLabel = configuration.profile.isLocalLFM ? configuration.model
+                : (configuration.profile.isApple ? nil : configuration.profile.name)
             replyMessage.webContext = webContext
             replyMessage.webResearchTrace = active?.webResearchTrace
             conversation.messages += [userMessage, replyMessage]

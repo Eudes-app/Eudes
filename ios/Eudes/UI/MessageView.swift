@@ -74,7 +74,7 @@ struct MessageView: View {
                 if let context = message.webContext, !context.sources.isEmpty {
                     WebSourcesView(context: context)
                 }
-                if message.engine != nil {
+                if message.engine != nil || (message.webSearchSourceCount ?? 0) > 0 {
                     TransparencyBadgeRow(message: message)
                 }
                 if (message.state == .interrupted || message.state == .failed),
