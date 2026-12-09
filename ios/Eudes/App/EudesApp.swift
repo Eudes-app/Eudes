@@ -218,6 +218,13 @@ struct EudesApp: App {
                         .accessibilityLabel("Eudes, contenu masqué")
                     }
                 }
+                .overlay {
+                    if store.isAppLocked {
+                        AppLockView()
+                            .environmentObject(store)
+                            .ignoresSafeArea()
+                    }
+                }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataWillBecomeUnavailableNotification)) { _ in
                     store.protectedDataWillBecomeUnavailable()
                 }
@@ -394,3 +401,55 @@ private struct OfflineModelDemo: EudesAPIClient {
     }
 }
 #endif
+
+/// Écran de verrouillage (issue #110) : fond opaque plein écran, aucun contenu de
+/// conversation n'est rendu derrière. L'authentification passe par Face ID / Touch ID
+/// avec repli sur le code de l'appareil.
+private struct AppLockView: View {
+    @EnvironmentObject private var store: AppStore
+
+    var body: some View {
+        ZStack {
+            ThemeBackground()
+            VStack(spacing: 0) {
+                Spacer()
+                BrandMark(size: 84)
+                Text("Eudes est verrouillé")
+                    .font(.title2.bold())
+                    .padding(.top, 26)
+                Text("Face ID ou le code de l'iPhone pour ouvrir. Les conversations restent masquées.")
+                    .font(.subheadline)
+                    .foregroundStyle(Palette.muted)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 30)
+                    .padding(.top, 8)
+                Button {
+                    store.requestAppUnlock()
+                } label: {
+                    Image(systemName: store.appLockBiometryAvailable ? "faceid" : "lock.fill")
+                        .font(.system(size: 38))
+                        .foregroundStyle(Palette.ink)
+                        .frame(width: 76, height: 76)
+                        .background(Palette.surface, in: Circle())
+                        .overlay(Circle().stroke(Palette.border, lineWidth: 0.5))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Déverrouiller avec Face ID")
+                .accessibilityIdentifier("appLock.unlock")
+                .padding(.top, 30)
+                Button("Utiliser le code") { store.requestAppUnlock() }
+                    .font(.headline)
+                    .accessibilityIdentifier("appLock.useCode")
+                    .padding(.top, 26)
+                Spacer()
+                Text("Protection de l'écran conservée en arrière-plan")
+                    .font(.footnote)
+                    .foregroundStyle(Palette.muted)
+                    .padding(.bottom, 34)
+            }
+            .foregroundStyle(Palette.ink)
+        }
+        .accessibilityLabel("Eudes verrouillé, contenu masqué")
+        .onAppear { store.requestAppUnlock() }
+    }
+}
