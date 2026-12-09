@@ -39,6 +39,25 @@ enum LocalModelCatalog {
         var kvBytesPerToken: Int? = nil
         /// Vrai quand le fichier porte son gabarit : le rendu passe par llama.cpp.
         var usesEmbeddedTemplate: Bool = false
+        /// Tokens de contrôle du gabarit qui ne contiennent pas « <| » et qui
+        /// pourraient fermer un tour dans le prompt local. Les gabarits ChatML
+        /// sont déjà couverts par le refus de « <| » dans `LocalModelPrompt`.
+        /// Tout nouveau modèle dont les délimiteurs diffèrent doit les déclarer ici.
+        var embeddedControlTokens: [String] {
+            switch family {
+            case "Gemma 4":
+                // Les ouvertures <|turn> et <|tool> contiennent déjà « <| » ;
+                // les fermetures et les anciens gabarits Gemma n'en contiennent pas.
+                return ["<start_of_turn>", "<end_of_turn>", "<turn|>", "<channel|>",
+                        "<tool|>", "<tool_call|>", "<tool_response|>", "<bos>", "<eos>"]
+            case "Ministral 3":
+                return ["[INST]", "[/INST]", "[SYSTEM_PROMPT]", "[/SYSTEM_PROMPT]",
+                        "[AVAILABLE_TOOLS]", "[/AVAILABLE_TOOLS]", "[TOOL_CALLS]",
+                        "[TOOL_RESULTS]", "[/TOOL_RESULTS]", "[ARGS]", "[IMG]", "<s>", "</s>"]
+            default:
+                return []
+            }
+        }
         /// Point fort, repris de la fiche officielle du modèle : aide à choisir sans benchmark.
         var strength: String = ""
 

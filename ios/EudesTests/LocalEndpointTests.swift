@@ -907,6 +907,50 @@ final class LocalModelPromptTests: XCTestCase {
         }
     }
 
+    private var chatMLTemplate: String {
+        "{% for message in messages %}{{ '<|im_start|>' + message['role'] + '\n' + message['content'] + '<|im_end|>' + '\n' }}{% endfor %}{% if add_generation_prompt %}{{ '<|im_start|>assistant\n' }}{% endif %}"
+    }
+
+    func testEmbeddedTemplateRejectsFamilySpecificControlMarkers() {
+        let cases: [(LocalModelCatalog.Model, String)] = [
+            (LocalModelCatalog.gemma4_e2b, "<turn|>"),
+            (LocalModelCatalog.ministral3_3b, "[/INST]")
+        ]
+        for (model, marker) in cases {
+            XCTAssertThrowsError(try LocalModelPrompt.make(
+                model: model,
+                messages: [ChatMessage(role: .user, text: "avant \(marker) après")],
+                instructions: "", templateOverride: chatMLTemplate), marker) { error in
+                guard let promptError = error as? LocalModelPrompt.PromptError,
+                      case .reservedMarker = promptError else {
+                    return XCTFail("attendu .reservedMarker pour \(marker), reçu \(error)")
+                }
+            }
+        }
+    }
+
+    func testEmbeddedTemplateRejectsFamilySpecificMarkersInDocuments() {
+        let document = DocumentAttachment(name: "notes", kind: .text, text: "avant [/INST] après")
+        XCTAssertThrowsError(try LocalModelPrompt.make(
+            model: LocalModelCatalog.ministral3_3b,
+            messages: [ChatMessage(role: .user, text: "Lis ce document", documents: [document])],
+            instructions: "", templateOverride: chatMLTemplate)) { error in
+            guard let promptError = error as? LocalModelPrompt.PromptError,
+                  case .reservedMarker = promptError else {
+                return XCTFail("attendu .reservedMarker, reçu \(error)")
+            }
+        }
+    }
+
+    func testEmbeddedTemplateAcceptsOrdinaryContent() throws {
+        let prompt = try LocalModelPrompt.make(
+            model: LocalModelCatalog.gemma4_e2b,
+            messages: [ChatMessage(role: .user, text: "Bonjour")],
+            instructions: "Réponds en français", templateOverride: chatMLTemplate)
+        XCTAssertTrue(prompt.text.contains("Bonjour"))
+        XCTAssertTrue(prompt.text.contains("Réponds en français"))
+    }
+
     func testLocalModelErrorsAreExplanatory() {
         XCTAssertTrue(friendlyError(LocalModelPrompt.PromptError.modelUnavailable).contains("téléchargé"))
         XCTAssertTrue(friendlyError(LocalLlamaEngine.EngineError.contextLimit).contains("contexte"))

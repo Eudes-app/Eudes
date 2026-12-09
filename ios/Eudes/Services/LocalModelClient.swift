@@ -21,22 +21,34 @@ struct LocalModelPrompt: Sendable {
         }
     }
 
-    static func make(model: LocalModelCatalog.Model, messages: [ChatMessage], instructions: String) throws -> Self {
+    static func make(model: LocalModelCatalog.Model, messages: [ChatMessage], instructions: String,
+                     templateOverride: String? = nil) throws -> Self {
         let validMessages = messages.filter { $0.state == .complete }
         guard validMessages.last?.role == .user else { throw PromptError.invalidMessage }
         var prompt = ""
         var images: [Data] = []
+        let embeddedTemplate: String?
+        if model.usesEmbeddedTemplate, validMessages.allSatisfy({ ($0.images ?? []).isEmpty }) {
+            embeddedTemplate = templateOverride ?? LocalModelCatalog.chatTemplate(for: model)
+        } else {
+            embeddedTemplate = nil
+        }
+        // Ces tokens sont spéciaux pour le tokenizer du modèle même quand le
+        // repli ChatML est utilisé : les refuser dans tous les chemins.
+        let controlTokens = model.embeddedControlTokens
         func checked(_ value: String) throws -> String {
             // The template is tokenized with special tokens enabled. Do not let
-            // user content create a forged role or a forged image marker.
-            guard !value.contains("<|"), !value.contains("<__media__>") else { throw PromptError.reservedMarker }
+            // user content create a forged role or a forged image marker. Some
+            // templates (Gemma 4, Ministral 3) use delimiters without « <| ».
+            guard !value.contains("<|"), !value.contains("<__media__>"),
+                  !controlTokens.contains(where: { value.contains($0) }) else {
+                throw PromptError.reservedMarker
+            }
             return value
         }
         // Un modèle dont le fichier porte son gabarit est rendu par llama.cpp. L'assemblage
         // ChatML ci-dessous reste le repli de LFM et des gabarits que llama.cpp ne connaît pas.
-        if model.usesEmbeddedTemplate,
-           validMessages.allSatisfy({ ($0.images ?? []).isEmpty }),
-           let template = LocalModelCatalog.chatTemplate(for: model) {
+        if let template = embeddedTemplate {
             var chat: [LocalChatTemplate.Message] = []
             if !instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 chat.append(.init(role: "system", content: try checked(instructions)))
