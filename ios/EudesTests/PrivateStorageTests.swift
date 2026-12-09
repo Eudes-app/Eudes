@@ -3800,6 +3800,26 @@ final class EphemeralConversationTests: XCTestCase {
         XCTAssertEqual(try fixture.storage.load().conversations.count, 1)
     }
 
+    /// Une amélioration de brouillon lancée en session éphémère ne doit pas revenir
+    /// dans le composeur une fois la conversation enregistrée dans l’historique.
+    @MainActor
+    func testSavingEphemeralConversationInvalidatesInFlightComposerEntry() async throws {
+        let fixture = try makeFixture()
+        defer {
+            try? FileManager.default.removeItem(at: fixture.directory)
+            fixture.defaults.removePersistentDomain(forName: fixture.suite)
+        }
+        fixture.store.startEphemeralConversation()
+        let sent = await fixture.store.sendChecked("Brouillon éphémère")
+        XCTAssertTrue(sent)
+        for _ in 0..<1000 where fixture.store.isGenerating { await Task.yield() }
+
+        let originEntry = fixture.store.composerEntryID
+        XCTAssertTrue(fixture.store.saveEphemeralConversationToHistory())
+        XCTAssertFalse(fixture.store.isEphemeralMode)
+        XCTAssertNotEqual(fixture.store.composerEntryID, originEntry)
+    }
+
     @MainActor
     func testEmptyEphemeralServerAndModelSelectionDoesNotOverwriteSavedConversation() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
