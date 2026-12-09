@@ -220,11 +220,12 @@ struct RootView: View {
     }
 
     /// L’historique en mode feuille doit finir de se fermer avant la demande de sortie
-    /// du mode éphémère : avant iOS 17.4, une alerte présentée pendant ce dismissal
-    /// n’apparaît pas et l’action serait perdue. En mode panneau latéral, aucun sheet
-    /// n’est en jeu et la demande part immédiatement.
+    /// du mode éphémère **quand une alerte doit s’afficher** : avant iOS 17.4, une alerte
+    /// présentée pendant ce dismissal n’apparaît pas et l’action serait perdue. Une
+    /// session vide n’affiche rien et s’exécute donc immédiatement, comme en mode
+    /// panneau latéral où aucun sheet n’est en jeu.
     private func leaveEphemeralFromHistory(_ action: PendingEphemeralExitAction) {
-        if store.conversationMenuMode == .bottom {
+        if store.conversationMenuMode == .bottom, store.hasEphemeralMessages {
             pendingHistoryExit = action
         } else {
             store.requestLeaveEphemeral(action)
