@@ -79,7 +79,9 @@ jobs:
           # allow_auto_merge=true sur le dépôt). La mutation GraphQL
           # addPullRequestToMergeQueue n'existe pas dans le schéma exposé au runner.
           head_now=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .head.sha)
+          base_now=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .base.ref)
           [ "$head_now" = "$HEAD_SHA" ] || { echo "::error::le head de la PR #$PR_NUMBER a changé depuis la vérification ($HEAD_SHA -> $head_now)"; exit 1; }
+          [ "$base_now" = "main" ] || { echo "::error::la base de la PR #$PR_NUMBER a changé depuis la vérification ($base_now)"; exit 1; }
           gh pr merge "$PR_NUMBER" --repo "$REPO" --merge
       - name: Wait for the merge to be effective
         run: |
