@@ -226,6 +226,12 @@ struct ChatView: View {
             store.markAutoCompactOffered(conversationID: id)
             showAutoCompactOffer = true
         }
+        .onChange(of: store.ephemeralSessionID) { oldSession, newSession in
+            if oldSession != nil || newSession != nil {
+                if !store.voiceAssistantRequested { draft = "" }
+                followsLatest = true
+            }
+        }
         .onChange(of: composerFocused) { _, focused in
             if focused && !covered && store.claimKeyboardIntroduction() {
                 composerFocused = false
@@ -245,13 +251,19 @@ struct ChatView: View {
         }
         .onChange(of: selectedPhotos) { _, items in
             guard !items.isEmpty else { return }
+            let originSession = store.ephemeralSessionID
             importingImages = true
             Task {
                 for item in items {
+                    if let originSession, store.ephemeralSessionID != originSession { break }
                     do {
                         guard let bytes = try await item.loadTransferable(type: Data.self) else { throw ImageAttachmentError.invalid }
-                        store.addImage(try ImageAttachment.importData(bytes))
-                    } catch { store.notice = error.localizedDescription }
+                        if let originSession, store.ephemeralSessionID != originSession { break }
+                        store.addImage(try ImageAttachment.importData(bytes), fromEphemeralSession: originSession)
+                    } catch {
+                        if let originSession, store.ephemeralSessionID != originSession { break }
+                        store.notice = error.localizedDescription
+                    }
                 }
                 selectedPhotos = []
                 importingImages = false
@@ -266,9 +278,13 @@ struct ChatView: View {
             VStack(spacing: 0) {
                 EmptyConversationView(topControlsHeight: topControlsHeight,
                                       needsServer: store.selectedServer == nil,
+                                      isEphemeral: store.isEphemeralMode,
                                       documents: store.draftDocuments,
                                       modelLabel: store.currentModelDisplayName,
                                       serverLabel: emptyStateServerLabel,
+                                      onStartEphemeral: {
+                                          store.startEphemeralConversation()
+                                      },
                                       onSuggestion: { suggestion in
                                           draft = suggestion
                                           composerFocused = true
@@ -278,8 +294,12 @@ struct ChatView: View {
                 .frame(maxHeight: .infinity)
             }
             .overlay(alignment: floatingControlsAlignment) {
-                ConversationNavigationControls(newConversation: store.newConversation)
-                    .padding(20)
+                if !store.isEphemeralMode {
+                    ConversationNavigationControls(newConversation: {
+                        store.requestLeaveEphemeral(.leaveToEmpty)
+                    })
+                        .padding(20)
+                }
             }
         }
     }
@@ -305,7 +325,7 @@ struct ChatView: View {
                     newConversationEnabled: store.newConversationSwipeEnabled,
                     canStartNewConversation: !store.isGenerating && !store.isPreparingSend && !isImprovingPrompt)
                 switch action {
-                case .newConversation: store.newConversation()
+                case .newConversation: store.requestLeaveEphemeral(.leaveToEmpty)
                 case .history: openHistory()
                 case nil: break
                 }
@@ -328,7 +348,7 @@ struct ChatView: View {
                 : "Pose ta question sur ces documents…"
         }
         switch store.draftImages.count {
-        case 0: return "Écris ton message…"
+        case 0: return store.isEphemeralMode ? "Message éphémère…" : "Écris ton message…"
         case 1: return "Pose ta question sur cette photo…"
         default: return "Pose ta question sur ces photos…"
         }
@@ -473,7 +493,9 @@ struct ChatView: View {
                             proxy.scrollTo("bottom", anchor: .bottom)
                         }
                     },
-                    newConversation: store.newConversation
+                    newConversation: {
+                        store.requestLeaveEphemeral(.leaveToEmpty)
+                    }
                 ).padding(20)
             }
         }
@@ -763,10 +785,15 @@ struct ChatView: View {
                     Button {
                         let current = draft
                         guard !current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                        // Le résultat doit revenir au composeur qui a lancé la demande :
+                        // quitter le mode éphémère réinitialise le composeur, et le texte
+                        // effacé ne doit pas y réapparaître quand la tâche se termine.
+                        let originEntry = store.composerEntryID
                         isImprovingPrompt = true
                         Task {
                             let improved = await store.improvePrompt(current)
                             isImprovingPrompt = false
+                            guard store.composerEntryID == originEntry else { return }
                             if let improved {
                                 improvementOriginal = current
                                 improvementResult = improved
@@ -824,9 +851,16 @@ struct ChatView: View {
             }
             .controlSurface(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(Palette.border.opacity(0.7), lineWidth: 0.5)
-                    .allowsHitTesting(false)
+                if store.isEphemeralMode {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .strokeBorder(Palette.muted.opacity(0.7),
+                                      style: StrokeStyle(lineWidth: 1.25, dash: [5, 4]))
+                        .allowsHitTesting(false)
+                } else {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .stroke(Palette.border.opacity(0.7), lineWidth: 0.5)
+                        .allowsHitTesting(false)
+                }
             }
             .frame(maxWidth: 720).padding(.horizontal, 18)
         }
@@ -1052,14 +1086,20 @@ struct ChatView: View {
             return
         }
         guard !importingImages, store.draftImages.count < ImageAttachment.maxCount else { return }
+        let originSession = store.ephemeralSessionID
         importingImages = true
         Task {
             for provider in providers.prefix(ImageAttachment.maxCount) {
+                if let originSession, store.ephemeralSessionID != originSession { break }
                 do {
                     let image = try await PastedImageLoader.load(provider)
-                    store.addPastedImage(image)
+                    if let originSession, store.ephemeralSessionID != originSession { break }
+                    store.addPastedImage(image, fromEphemeralSession: originSession)
                     if store.draftImages.contains(where: { $0.data == image.data }) { store.recordSuccessfulPaste() }
-                } catch { store.notice = error.localizedDescription }
+                } catch {
+                    if let originSession, store.ephemeralSessionID != originSession { break }
+                    store.notice = error.localizedDescription
+                }
             }
             importingImages = false
             refreshClipboardPresence()
@@ -1075,13 +1115,17 @@ struct ChatView: View {
                 store.notice = DocumentAttachmentError.limit.localizedDescription
                 return
             }
+            let originSession = store.ephemeralSessionID
             importingDocuments = true
             Task { @MainActor in
                 for url in urls.prefix(remaining) {
+                    if let originSession, store.ephemeralSessionID != originSession { break }
                     do {
                         let document = try await DocumentImport.load(url)
-                        store.addDocument(document)
+                        if let originSession, store.ephemeralSessionID != originSession { break }
+                        store.addDocument(document, fromEphemeralSession: originSession)
                     } catch {
+                        if let originSession, store.ephemeralSessionID != originSession { break }
                         store.notice = error.localizedDescription
                     }
                 }
@@ -1242,9 +1286,11 @@ private struct ConversationContextIndicator: View {
 private struct EmptyConversationView: View {
     let topControlsHeight: CGFloat
     let needsServer: Bool
+    let isEphemeral: Bool
     let documents: [DocumentAttachment]
     let modelLabel: String
     let serverLabel: String
+    let onStartEphemeral: () -> Void
     let onSuggestion: (String) -> Void
     let refreshConnection: @MainActor () async -> Void
 
@@ -1263,21 +1309,43 @@ private struct EmptyConversationView: View {
         GeometryReader { geometry in
             ScrollView {
                 VStack(spacing: 20) {
-                    ZStack {
-                        BrandMark(size: 100)
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Eudes, conversation vide")
-                    .accessibilityIdentifier("conversation.emptyLogo")
-                    if documents.isEmpty {
-                        if needsServer {
-                            Text("Ajoute un serveur pour commencer une conversation.")
-                                .font(.callout)
-                                .foregroundStyle(Palette.muted)
-                                .multilineTextAlignment(.center)
-                        }
+                    if isEphemeral {
+                        ephemeralEmptyState
                     } else {
-                        documentReady
+                        ZStack {
+                            BrandMark(size: 100)
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Eudes, conversation vide")
+                        .accessibilityIdentifier("conversation.emptyLogo")
+                        if documents.isEmpty {
+                            if needsServer {
+                                Text("Ajoute un serveur pour commencer une conversation.")
+                                    .font(.callout)
+                                    .foregroundStyle(Palette.muted)
+                                    .multilineTextAlignment(.center)
+                            } else {
+                                Button(action: onStartEphemeral) {
+                                    Label("Conversation éphémère", systemImage: "eye.slash")
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(Palette.ink)
+                                        .padding(.horizontal, 16)
+                                        .padding(.vertical, 10)
+                                        .frame(minHeight: 44)
+                                        .background(Palette.surface, in: Capsule())
+                                        .overlay(
+                                            Capsule()
+                                                .strokeBorder(Palette.muted.opacity(0.65),
+                                                              style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityHint("Ouvre une discussion temporaire en mémoire, sans sauvegarde dans l’historique")
+                                .accessibilityIdentifier("conversation.startEphemeral")
+                            }
+                        } else {
+                            documentReady
+                        }
                     }
                 }
                 .frame(maxWidth: 620)
@@ -1292,6 +1360,76 @@ private struct EmptyConversationView: View {
             .accessibilityAction(named: "Vérifier la connexion") { Task { await refreshConnection() } }
             .scrollDismissesKeyboard(.interactively)
         }
+    }
+
+    private var ephemeralEmptyState: some View {
+        VStack(spacing: 16) {
+            ZStack {
+                Circle()
+                    .fill(Palette.surface)
+                    .frame(width: 82, height: 82)
+                    .overlay(
+                        Circle()
+                            .strokeBorder(Palette.muted.opacity(0.65),
+                                          style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                    )
+                Image(systemName: "eye.slash")
+                    .font(.system(size: 30, weight: .regular))
+                    .foregroundStyle(Palette.ink)
+            }
+            .accessibilityHidden(true)
+
+            VStack(spacing: 6) {
+                Text("Conversation éphémère")
+                    .font(.title3.bold())
+                    .accessibilityAddTraits(.isHeader)
+                Text("Cette discussion reste uniquement en mémoire et disparaît dès que tu la quittes ou fermes Eudes.")
+                    .font(.callout)
+                    .foregroundStyle(Palette.muted)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 280)
+            }
+
+            if !documents.isEmpty {
+                documentReady
+            } else if needsServer {
+                Text("Ajoute un serveur pour commencer une conversation.")
+                    .font(.callout)
+                    .foregroundStyle(Palette.muted)
+                    .multilineTextAlignment(.center)
+            } else {
+                VStack(spacing: 8) {
+                    ephemeralFactRow(symbol: "lock.shield",
+                                     text: "Absente de l’historique et du stockage local")
+                    ephemeralFactRow(symbol: "tray.and.arrow.down",
+                                     text: "Enregistrable à tout moment via le menu « … »")
+                }
+                .frame(maxWidth: 300)
+            }
+        }
+        .accessibilityIdentifier("conversation.ephemeralEmpty")
+    }
+
+    private func ephemeralFactRow(symbol: String, text: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol)
+                .font(.subheadline)
+                .foregroundStyle(Palette.ink)
+                .frame(width: 20)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(.footnote)
+                .foregroundStyle(Palette.muted)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(Palette.border, lineWidth: 0.5)
+        )
     }
 
     private var documentReady: some View {
