@@ -12,6 +12,7 @@
     --warning:#B42318; --muted:#777777; --border:#E8E8E8; --on-accent:#FFFFFF;
     --page:#ECECEE; --page-ink:#171717; --page-muted:#6B6B6B; --card:#FFFFFF; --card-border:#DFDFDF;
     --sw-off:#E8E8E8; --knob:#FFFFFF; --scrim:rgba(0,0,0,.06); --field:#FFFFFF;
+    --ent-low:#EF4444; --ent-mid:#EAB308; --ent-high:#22C55E; --ent-track:#D8D8DE;
   }
   html[data-theme="dark"]{
     --accent:#FFFFFF; --background:#171717; --background-top:#303030; --background-middle:#242424;
@@ -19,15 +20,13 @@
     --warning:#FF6961; --muted:#A3A3A3; --border:#383838; --on-accent:#000000;
     --page:#0D0D0D; --page-ink:#F2F2F2; --page-muted:#9A9A9A; --card:#1D1D1D; --card-border:#2E2E2E;
     --sw-off:#383838; --knob:#000000; --scrim:rgba(255,255,255,.08); --field:#171717;
+    --ent-low:#EF4444; --ent-mid:#EAB308; --ent-high:#22C55E; --ent-track:#414146;
   }
   *{box-sizing:border-box; -webkit-font-smoothing:antialiased;}
   body{margin:0; font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif; background:var(--page); color:var(--page-ink); transition:background .25s;}
   .wrap{max-width:1180px; margin:0 auto; padding:28px 20px 80px;}
   h1{font-size:26px; margin:0 0 6px; letter-spacing:-.02em;}
   .page-sub{color:var(--page-muted); font-size:14.5px; line-height:1.5; margin:0 0 18px; max-width:880px;}
-  .swatches{display:flex; flex-wrap:wrap; gap:10px; margin:0 0 22px;}
-  .sw{display:flex; align-items:center; gap:6px; font-size:11px; color:var(--page-muted); border:1px solid var(--card-border); border-radius:10px; padding:5px 9px; background:var(--card);}
-  .sw i{width:14px; height:14px; border-radius:4px; display:inline-block; border:1px solid rgba(128,128,128,.35);}
   .controls{display:flex; align-items:center; gap:12px; margin-bottom:26px; flex-wrap:wrap;}
   .seg{display:inline-flex; background:var(--card); border:1px solid var(--card-border); border-radius:12px; padding:3px;}
   .seg button{font:inherit; font-size:13.5px; font-weight:600; border:0; background:transparent; color:var(--page-muted); padding:8px 18px; border-radius:9px; cursor:pointer;}
@@ -47,7 +46,6 @@
   .nav .back{display:flex; align-items:center; gap:4px; color:var(--ink); font-size:15.5px; font-weight:500; border:0; background:none; cursor:pointer; padding:0; font-family:inherit;}
   .nav .title{flex:1; text-align:center; font-size:16.5px; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
   .nav .right{flex:none; width:70px; display:flex; justify-content:flex-end;}
-  .nav .right button{border:0; background:none; color:var(--ink); font-size:15.5px; cursor:pointer; padding:0; font-family:inherit;}
   .scroll{flex:1; overflow-y:auto; overscroll-behavior:contain;}
   .scroll::-webkit-scrollbar{width:0;}
   .sec{margin:14px 16px 0; border-radius:14px; background:var(--surface); overflow:hidden;}
@@ -58,7 +56,6 @@
   .set-row .t{font-size:15.5px;}
   .set-row .s{font-size:12.5px; color:var(--muted); margin-top:2px; line-height:1.35;}
   .set-row.navrow{cursor:pointer;}
-  .set-row.off{opacity:.45; pointer-events:none;}
   .chev{flex:none; color:var(--muted);}
   .switch{width:51px; height:31px; border-radius:16px; background:var(--sw-off); position:relative; cursor:pointer; transition:background .2s; flex:none; display:inline-block;}
   .switch i{position:absolute; top:2px; left:2px; width:27px; height:27px; border-radius:50%; background:var(--knob); box-shadow:0 2px 5px rgba(0,0,0,.3); transition:left .2s;}
@@ -84,16 +81,19 @@
   .field label{display:block; font-size:12.5px; font-weight:600; color:var(--muted); margin:0 2px 6px;}
   .field .in{display:flex; align-items:center; background:var(--field); border:1px solid var(--border); border-radius:12px; padding:11px 12px; font-size:15.5px;}
   .field .in.dots{letter-spacing:2px;}
+  /* ===== Jauge d'entropie ===== */
+  .entropy{margin:2px 2px 12px;}
+  .entropy .bar{display:flex; gap:3px; height:5px;}
+  .entropy .bar span{flex:1; border-radius:3px; background:var(--ent-track); transition:background .2s;}
+  .entropy .bar span.f1{background:var(--ent-low);}
+  .entropy .bar span.f2{background:var(--ent-mid);}
+  .entropy .bar span.f3{background:var(--ent-high);}
+  .entropy .ent-label{display:flex; justify-content:space-between; font-size:11.5px; color:var(--muted); margin-top:5px;}
+  .entropy .ent-label b{font-weight:700;}
   .primary{width:100%; font:inherit; font-size:16.5px; font-weight:700; color:var(--on-accent); background:var(--accent); border:0; border-radius:14px; padding:15px; cursor:pointer; text-align:center; margin-top:8px;}
   .secondary{width:100%; font:inherit; font-size:15px; font-weight:600; color:var(--muted); background:none; border:0; padding:13px; cursor:pointer;}
   .warn-line{font-size:12.5px; color:var(--warning); line-height:1.45; margin:10px 2px 0;}
-  /* ===== Partage ===== */
-  .share{position:absolute; left:0; right:0; bottom:0; z-index:7; background:var(--surface); border-radius:22px 22px 0 0; padding:10px 16px 26px;}
-  .share .grab{width:36px; height:5px; border-radius:3px; background:var(--border); margin:6px auto 14px;}
-  .share h3{margin:0 0 14px; font-size:16px; text-align:center;}
-  .share-grid{display:grid; grid-template-columns:repeat(4,1fr); gap:14px 6px; margin-bottom:16px;}
-  .share-app{display:flex; flex-direction:column; align-items:center; gap:6px; font-size:11px; color:var(--muted);}
-  .share-app i{width:52px; height:52px; border-radius:14px; background:var(--user-bubble); display:flex; align-items:center; justify-content:center; color:var(--ink);}
+  .info-line{font-size:12.5px; color:var(--muted); line-height:1.45; margin:10px 2px 0;}
   .foot{margin-top:46px; font-size:12.5px; color:var(--page-muted); line-height:1.6; border-top:1px solid var(--card-border); padding-top:18px;}
   svg{display:block;}
   em{font-style:normal;}
@@ -103,23 +103,14 @@
 <div class="wrap">
 
 <header class="page">
-  <h1>Export chiffré de l'historique et sauvegarde iCloud optionnelle</h1>
-  <p class="page-sub">Maquette pour l'issue #112, iOS natif SwiftUI. Fidèle aux teintes de <em>DesignSystem.swift</em> : deux mécanismes de conservation, tous deux <b>désactivés par défaut</b> et soumis à un consentement explicite — export chiffré par mot de passe (AirDrop, Fichiers) et sauvegarde iCloud chiffrée de bout en bout. Teste en mode clair et sombre.</p>
-  <div class="swatches">
-    <span class="sw"><i style="background:#171717"></i>accent · clair</span>
-    <span class="sw"><i style="background:#FFFFFF;border-color:#888"></i>accent · sombre</span>
-    <span class="sw"><i style="background:#F7F7F7"></i>surface</span>
-    <span class="sw"><i style="background:#777777"></i>muted</span>
-    <span class="sw"><i style="background:#E8E8E8"></i>border</span>
-    <span class="sw"><i style="background:#B42318"></i>warningText</span>
-    <span class="sw">cornerRadius 14 · separator 0,5</span>
-  </div>
+  <h1>Export chiffré (mot de passe fort) et sauvegarde iCloud native</h1>
+  <p class="page-sub">Maquette pour l'issue #112, iOS natif SwiftUI. Deux mécanismes de conservation, tous deux <b>désactivés par défaut</b> — <b>Option A</b> : export chiffré AES-256-GCM par mot de passe avec <b>jauge d'entropie en temps réel</b> ; <b>Option B</b> : sauvegarde iCloud native (CloudKit standard, chiffrement Apple, <b>pas de E2EE</b>) avec consentement éclairé. Teste en mode clair et sombre.</p>
   <div class="controls">
     <div class="seg" role="tablist">
       <button id="btn-light" class="on" type="button">Clair</button>
       <button id="btn-dark" type="button">Sombre</button>
     </div>
-    <span class="hint">Les cases iCloud et « synchroniser la clé » (fig. 1) fonctionnent au clic et au clavier ; tout est décoché par défaut.</span>
+    <span class="hint">Tout est décoché par défaut. La jauge d'entropie (fig. 2) réagit à la saisie.</span>
   </div>
 </header>
 
@@ -131,7 +122,7 @@
     <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 20V9M7 13.5l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 4.5h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="14.5" r="4" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M11 11.5l8-8M16 6.5l2.5 2.5M13.5 9l2 2" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
     <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.2" width="14" height="9.3" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M8 10V7.8a4 4 0 018 0V10" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
-    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.8l4.2 4.2L19 6.8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 2.8v5.4c0 4.5-3 8.4-7 9.8-4-1.4-7-5.3-7-9.8V5.8L12 3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 11.8l2.2 2.2L15.5 9.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   </defs>
 </svg>
 
@@ -139,8 +130,8 @@
 
   <!-- ============ FIG 1 : Réglages → Sauvegarde ============ -->
   <figure class="fig">
-    <figcaption class="fig-title">Fig. 1 · Réglages → Sauvegarde et export
-      <small>iCloud chiffré : éteint par défaut, consentement explicite, état affiché, clé synchronisée via le trousseau iCloud ou non. L'export reste manuel.</small>
+    <figcaption class="fig-title">Fig. 1 · Réglages → Sauvegarde
+      <small>Option B (iCloud natif, CloudKit standard, clés Apple) : désactivée par défaut avec consentement éclairé. Option A (export chiffré) : manuel, toujours disponible.</small>
     </figcaption>
     <div class="phone"><div class="screen">
       <div class="island"></div>
@@ -159,29 +150,23 @@
       </div>
       <div class="scroll">
         <div class="sec">
-          <div class="sec-head">ICLOUD</div>
+          <div class="sec-head">ICLOUD (OPTION B)</div>
           <div class="set-row">
             <svg width="22" height="22" style="color:var(--ink);flex:none"><use href="#i-cloud"/></svg>
-            <label class="lbl" for="sw-icloud"><span class="t">Sauvegarde iCloud chiffrée</span><span class="s">Chiffrée sur l'appareil avant tout envoi. Désactivée par défaut.</span></label>
+            <label class="lbl" for="sw-icloud"><span class="t">Sauvegarde iCloud</span><span class="s">CloudKit standard — chiffrement Apple, clés détenues par Apple. Désactivée par défaut.</span></label>
             <input type="checkbox" id="sw-icloud" class="sr-only">
             <label class="switch" for="sw-icloud" aria-hidden="true"><i></i></label>
           </div>
-          <div class="set-row off" id="row-icloud-keysync">
-            <svg width="22" height="22" style="color:var(--muted);flex:none"><use href="#i-key"/></svg>
-            <label class="lbl" for="sw-icloud-keysync"><span class="t">Synchroniser la clé via le trousseau iCloud</span><span class="s">Un nouvel appareil peut restaurer la sauvegarde après connexion au compte Apple.</span></label>
-            <input type="checkbox" id="sw-icloud-keysync" class="sr-only">
-            <label class="switch" for="sw-icloud-keysync" aria-hidden="true"><i></i></label>
-          </div>
           <div class="set-row" id="row-icloud-state">
             <span class="lbl"><span class="t">État</span><span class="s" id="icloud-state-label">Non configurée — aucune donnée n'a quitté l'appareil.</span></span>
-            <span class="state-ok"><svg width="15" height="15" style="color:var(--muted)"><use href="#i-lock"/></svg>Chiffré</span>
+            <span class="state-ok"><svg width="15" height="15" style="color:var(--muted)"><use href="#i-cloud"/></svg>iCloud</span>
           </div>
         </div>
         <div class="sec">
-          <div class="sec-head">EXPORT MANUEL</div>
+          <div class="sec-head">EXPORT CHIFFRÉ (OPTION A)</div>
           <div class="set-row navrow">
             <svg width="22" height="22" style="color:var(--ink);flex:none"><use href="#i-down"/></svg>
-            <span class="lbl"><span class="t">Exporter l'historique chiffré</span><span class="s">Fichier chiffré par mot de passe, à partager par AirDrop ou Fichiers.</span></span>
+            <span class="lbl"><span class="t">Exporter l'historique chiffré</span><span class="s">Fichier AES-256 chiffré par mot de passe fort, partageable par AirDrop ou Fichiers.</span></span>
             <svg class="chev" width="15" height="15"><use href="#i-chev"/></svg>
           </div>
           <div class="set-row navrow">
@@ -190,21 +175,32 @@
             <svg class="chev" width="15" height="15"><use href="#i-chev"/></svg>
           </div>
         </div>
+        <div class="sec">
+          <div class="sec-head">À PROPOS DU MODÈLE DE MENACE</div>
+          <div class="set-row">
+            <svg width="22" height="22" style="color:var(--muted);flex:none"><use href="#i-shield"/></svg>
+            <span class="lbl"><span class="t">Option A — Export chiffré</span><span class="s">E2EE : la clé dérive de votre mot de passe, jamais transmise. Un fichier volé sans le mot de passe est illisible.</span></span>
+          </div>
+          <div class="set-row">
+            <svg width="22" height="22" style="color:var(--muted);flex:none"><use href="#i-cloud"/></svg>
+            <span class="lbl"><span class="t">Option B — iCloud natif</span><span class="s">Chiffrement Apple standard : protégé contre un tiers, pas contre Apple. Restauration automatique sur nouvel appareil.</span></span>
+          </div>
+        </div>
         <div style="height:18px"></div>
       </div>
     </div></div>
     <div class="notes"><ol>
-      <li><b>Consentement explicite</b> : la case iCloud est <b>décochée par défaut</b> ; à l'activation, une feuille de consentement rappelle que la sauvegarde est chiffrée de bout en bout. Les cases sont de vrais contrôles natifs (focus clavier visible, état exposé).</li>
-      <li><b>Deux modes de conservation de la clé</b> : « Synchroniser la clé via le trousseau iCloud » (récupération sur un nouvel appareil via le compte Apple) ou clé strictement locale. La ligne d'état affiche <b>« la clé ne quitte jamais l'iPhone » uniquement quand la synchronisation de clé est désactivée</b> — jamais comme promesse générale.</li>
-      <li>L'état affiché ne montre jamais de contenu de conversation.</li>
-      <li><b>Piste d'implémentation</b> : export via CryptoKit (AES-256-GCM, clé dérivée du mot de passe par PBKDF2), partage via <code>UIActivityViewController</code> ; iCloud via CloudKit avec champs chiffrés côté appareil, clé dans le trousseau (synchronisable ou non selon le réglage) ; réglages dans <code>SettingsView.swift</code>, persistance <code>PrivateStorage</code> avec migration explicite (défaut off).</li>
+      <li><b>Consentement éclairé</b> pour l'option B : à l'activation, une feuille explique que CloudKit standard signifie que les clés de chiffrement sont détenues par Apple (pas de E2EE), avec restauration automatique sur nouvel appareil via le compte Apple.</li>
+      <li>Les deux options sont <b>désactivées par défaut</b>. Aucun envoi de données sans activation explicite.</li>
+      <li>L'état iCloud affiche : non configurée / active / désactivée / erreur — jamais de contenu de conversation.</li>
+      <li><b>Piste d'implémentation</b> : Option A via CryptoKit (AES-256-GCM, PBKDF2) + <code>UIActivityViewController</code> ; Option B via CloudKit standard (pas de chiffrement app) ; réglages dans <code>BackupSettingsView.swift</code>, persistance <code>PrivateStorage</code>.</li>
     </ol></div>
   </figure>
 
-  <!-- ============ FIG 2 : Feuille d'export chiffré ============ -->
+  <!-- ============ FIG 2 : Feuille d'export chiffré avec jauge d'entropie ============ -->
   <figure class="fig">
-    <figcaption class="fig-title">Fig. 2 · La feuille « Exporter l'historique chiffré »
-      <small>Le mot de passe est demandé deux fois ; le fichier produit est illisible sans lui.</small>
+    <figcaption class="fig-title">Fig. 2 · Export chiffré — mot de passe fort avec jauge d'entropie
+      <small>Option A : le mot de passe est demandé deux fois ; une jauge affiche l'entropie en bits (calcul local, <code>longueur × log₂(alphabet)</code>). Le fichier est illisible sans le mot de passe.</small>
     </figcaption>
     <div class="phone"><div class="screen">
       <div class="island"></div>
@@ -218,7 +214,7 @@
       </div>
       <div class="nav">
         <button class="back"><svg width="13" height="13" style="transform:rotate(180deg)"><use href="#i-chev"/></svg>Sauvegarde</button>
-        <span class="title">Exporter</span>
+        <span class="title">Exporter chiffré</span>
         <span class="right"></span>
       </div>
       <div class="scroll" style="filter:blur(1px);opacity:.55">
@@ -232,25 +228,32 @@
       <div class="sheet">
         <div class="grab"></div>
         <h3>Exporter l'historique chiffré</h3>
-        <p class="sub">Le fichier est chiffré sur l'iPhone avec ce mot de passe. Il ne pourra être rouvert qu'avec lui.</p>
-        <div class="field"><label>MOT DE PASSE</label><div class="in dots">••••••••••</div></div>
-        <div class="field"><label>CONFIRMER LE MOT DE PASSE</label><div class="in dots">••••••••••</div></div>
+        <p class="sub">Le fichier est chiffré sur l'iPhone avec ce mot de passe (AES-256-GCM). Il ne pourra être rouvert qu'avec lui.</p>
+        <div class="field"><label>MOT DE PASSE</label><div class="in" id="pw-input">C0rrect-Horse-Battery-Staple!</div></div>
+        <div class="entropy">
+          <div class="bar" id="ent-bar">
+            <span class="f3"></span><span class="f3"></span><span class="f3"></span><span></span><span></span>
+          </div>
+          <div class="ent-label"><span>Entropie : <b id="ent-val">~118 bits</b></span><span style="color:var(--ent-high);font-weight:700">Fort</span></div>
+        </div>
+        <div class="field"><label>CONFIRMER LE MOT DE PASSE</label><div class="in dots">••••••••••••••••••••••••</div></div>
         <p class="warn-line">Mot de passe oublié = export irrécupérable. Eudes ne le conserve pas.</p>
         <button class="primary">Chiffrer et exporter</button>
         <button class="secondary">Annuler</button>
       </div>
     </div></div>
     <div class="notes"><ol>
-      <li>Après « Chiffrer et exporter », le fichier (<code>eudes-export-2026-12-05.eudesenc</code>) est proposé au partage : AirDrop, Fichiers, Mail… aucune ouverture automatique.</li>
-      <li>Le mot de passe n'est jamais stocké, ni dans le trousseau ni ailleurs ; la dérivation (PBKDF2, sel aléatoire) produit la clé AES-256-GCM du fichier.</li>
-      <li><b>Piste d'implémentation</b> : sérialisation de l'historique via <code>PrivateStorage</code>, chiffrement dans un service dédié testable par fixture, présentation via <code>UIActivityViewController</code>.</li>
+      <li><b>Jauge d'entropie en temps réel</b> : calcul local en bits = <code>longueur × log₂(taille de l'alphabet détecté)</code>. 3 paliers visuels : &lt; 40 bits (rouge, « Faible »), 40–70 bits (jaune, « Moyen »), &gt; 70 bits (vert, « Fort »). Aucun appel réseau, aucun dictionnaire externe.</li>
+      <li>Après « Chiffrer et exporter », le fichier (<code>eudes-export-2026-12-09.eudesenc</code>) est proposé au partage : AirDrop, Fichiers, Mail… aucune ouverture automatique.</li>
+      <li>Le mot de passe n'est jamais stocké ; la dérivation (PBKDF2-HMAC-SHA256, ~600 000 itérations, sel aléatoire 16 octets) produit la clé AES-256-GCM.</li>
+      <li><b>Piste d'implémentation</b> : sérialisation <code>AppData</code> via <code>JSONEncoder</code>, chiffrement dans <code>EncryptedBackup.swift</code> (CryptoKit), jauge dans <code>PasswordEntropy.swift</code>, partage via <code>UIActivityViewController</code>.</li>
     </ol></div>
   </figure>
 
   <!-- ============ FIG 3 : Restauration ============ -->
   <figure class="fig">
-    <figcaption class="fig-title">Fig. 3 · Restaurer depuis un export
-      <small>Import guidé : choix du fichier, mot de passe, puis aperçu avant remplacement.</small>
+    <figcaption class="fig-title">Fig. 3 · Restaurer depuis un export chiffré
+      <small>Import guidé : choix du fichier, mot de passe, puis aperçu avant remplacement de l'historique actuel.</small>
     </figcaption>
     <div class="phone"><div class="screen">
       <div class="island"></div>
@@ -292,15 +295,57 @@
       </div>
     </div></div>
     <div class="notes"><ol>
-      <li>La restauration demande une confirmation explicite quand l'historique actuel n'est pas vide (aperçu chiffré déchiffré localement, jamais transmis).</li>
-      <li>Mauvais mot de passe : message clair, aucun fichier partiellement importé.</li>
-      <li><b>Piste d'implémentation</b> : document picker (<code>UIDocumentPickerViewController</code>), déchiffrement en mémoire via le même service CryptoKit, écriture atomique dans <code>PrivateStorage</code> avec tests XCTest sur fixtures chiffrées.</li>
+      <li>La restauration demande une confirmation explicite quand l'historique actuel n'est pas vide (aperçu déchiffré localement, jamais transmis).</li>
+      <li>Mauvais mot de passe : message clair « Mot de passe incorrect », aucun fichier partiellement importé.</li>
+      <li><b>Piste d'implémentation</b> : document picker (<code>UIDocumentPickerViewController</code>), déchiffrement en mémoire via <code>EncryptedBackup.swift</code>, écriture atomique dans <code>PrivateStorage</code> avec tests XCTest sur fixtures chiffrées.</li>
+    </ol></div>
+  </figure>
+
+  <!-- ============ FIG 4 : Consentement iCloud (Option B) ============ -->
+  <figure class="fig">
+    <figcaption class="fig-title">Fig. 4 · Consentement éclairé — activation de la sauvegarde iCloud
+      <small>Option B : à l'activation, une feuille explique le modèle de menace CloudKit standard (clés Apple, pas de E2EE) avant de confirmer.</small>
+    </figcaption>
+    <div class="phone"><div class="screen">
+      <div class="island"></div>
+      <div class="sb">
+        <span class="time">9:41</span>
+        <span class="icons">
+          <svg width="18" height="12" viewBox="0 0 18 12"><rect x="0" y="7" width="3" height="5" rx="1" fill="currentColor"/><rect x="5" y="5" width="3" height="7" rx="1" fill="currentColor"/><rect x="10" y="2.5" width="3" height="9.5" rx="1" fill="currentColor"/><rect x="15" y="0" width="3" height="12" rx="1" fill="currentColor"/></svg>
+          <svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 11.5L.6 3.6a10.6 10.6 0 0114.8 0L8 11.5z" fill="currentColor"/></svg>
+          <svg width="26" height="12" viewBox="0 0 26 12"><rect x=".5" y=".5" width="21" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".38"/><rect x="2" y="2" width="15" height="8" rx="1.8" fill="currentColor"/><path d="M23 4v4a2.4 2.4 0 000-4z" fill="currentColor" opacity=".38"/></svg>
+        </span>
+      </div>
+      <div class="nav">
+        <button class="back"><svg width="13" height="13" style="transform:rotate(180deg)"><use href="#i-chev"/></svg>Sauvegarde</button>
+        <span class="title">Sauvegarde</span>
+        <span class="right"></span>
+      </div>
+      <div class="scroll" style="filter:blur(1px);opacity:.55">
+        <div class="sec">
+          <div class="set-row"><span class="lbl"><span class="t">Sauvegarde iCloud</span></span></div>
+        </div>
+      </div>
+      <div class="sheet-scrim"></div>
+      <div class="sheet">
+        <div class="grab"></div>
+        <h3>Activer la sauvegarde iCloud ?</h3>
+        <p class="sub">Vos conversations seront sauvegardées sur iCloud via CloudKit. <b>Attention :</b> il ne s'agit pas d'un chiffrement de bout en bout — Apple détient les clés de chiffrement. Un nouvel appareil pourra restaurer automatiquement.</p>
+        <p class="info-line">Alternative : utilisez l'export chiffré (Option A) pour un chiffrement de bout en bout par mot de passe.</p>
+        <button class="primary" style="margin-top:14px">J'ai compris, activer iCloud</button>
+        <button class="secondary">Annuler</button>
+      </div>
+    </div></div>
+    <div class="notes"><ol>
+      <li>Feuille de consentement obligatoire avant la première activation de l'option B.</li>
+      <li>Le texte rappelle explicitement l'absence de E2EE et oriente vers l'option A pour du E2EE.</li>
+      <li><b>Piste d'implémentation</b> : <code>CKContainer.defaultContainer()</code>, enregistrement dans une zone privée CloudKit, persistance de l'état dans <code>PrivateStorage</code> (<code>icloudBackupEnabled: Bool = false</code>).</li>
     </ol></div>
   </figure>
 
 </div>
 
-<div class="foot">Maquette de l'issue #112 — à valider avec le demandeur et @Adrienncl avant tout code. Teintes conformes à <code>ios/Eudes/UI/DesignSystem.swift</code> ; aucune donnée réelle dans cette page.</div>
+<div class="foot">Maquette de l'issue #112 (mise à jour) — Option A : export chiffré AES-256-GCM + jauge d'entropie ; Option B : iCloud natif CloudKit standard avec consentement éclairé. Teintes conformes à <code>ios/Eudes/UI/DesignSystem.swift</code> ; aucune donnée réelle dans cette page.</div>
 
 <script>
   var root = document.documentElement;
@@ -312,26 +357,15 @@
     root.setAttribute('data-theme','dark'); this.classList.add('on');
     document.getElementById('btn-light').classList.remove('on');
   });
-  var sw = document.getElementById('sw-icloud'), swKey = document.getElementById('sw-icloud-keysync'),
-      lbl = document.getElementById('icloud-state-label'), rowKey = document.getElementById('row-icloud-keysync'),
+  var sw = document.getElementById('sw-icloud'),
+      lbl = document.getElementById('icloud-state-label'),
       everOn = false;
-  function icloudStateLabel(){
-    if (sw.checked) {
-      return swKey.checked
-        ? 'Chiffrée de bout en bout — clé synchronisée via le trousseau iCloud : un nouvel appareil peut restaurer après connexion au compte Apple.'
-        : 'Chiffrée de bout en bout — la clé ne quitte jamais l’iPhone : sans export manuel, la sauvegarde est irrécupérable sur un nouvel appareil.';
-    }
-    return everOn
-      ? 'Sauvegarde désactivée — les sauvegardes chiffrées restent sur iCloud.'
-      : 'Non configurée — aucune donnée n’a quitté l’appareil.';
-  }
   sw.addEventListener('change', function(){
     if (sw.checked) everOn = true;
-    if (!sw.checked) swKey.checked = false;
-    rowKey.classList.toggle('off', !sw.checked);
-    lbl.textContent = icloudStateLabel();
+    lbl.textContent = sw.checked
+      ? 'Active — synchronisation via iCloud (CloudKit standard, clés Apple).'
+      : (everOn ? 'Désactivée — aucune nouvelle donnée envoyée.' : 'Non configurée — aucune donnée n'a quitté l'appareil.');
   });
-  swKey.addEventListener('change', function(){ lbl.textContent = icloudStateLabel(); });
 </script>
 </body>
 </html>
