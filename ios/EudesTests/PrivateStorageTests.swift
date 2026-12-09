@@ -592,7 +592,9 @@ final class PrivateStorageTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory); defaults.removePersistentDomain(forName: suite) }
         let profile = ServerProfile(name: "Fictif", baseURL: "https://example.invalid/v1", model: "alpha")
         var conversation = Conversation(serverID: profile.id, model: "alpha")
-        conversation.messages = [ChatMessage(role: .user, text: "Ancienne question"), ChatMessage(role: .assistant, text: "Ancienne réponse"), ChatMessage(role: .user, text: "Question récente"), ChatMessage(role: .assistant, text: "Réponse récente"), ChatMessage(role: .user, text: "Nouvelle question"), ChatMessage(role: .assistant, text: "", state: .failed)]
+        let oldQuestion = "Ancienne question : " + String(repeating: "contexte initial à résumer ", count: 10)
+        let oldAnswer = "Ancienne réponse : " + String(repeating: "explication détaillée à résumer ", count: 10)
+        conversation.messages = [ChatMessage(role: .user, text: oldQuestion), ChatMessage(role: .assistant, text: oldAnswer), ChatMessage(role: .user, text: "Question récente"), ChatMessage(role: .assistant, text: "Réponse récente"), ChatMessage(role: .user, text: "Nouvelle question"), ChatMessage(role: .assistant, text: "", state: .failed)]
         var data = AppData(); data.servers = [profile]; data.selectedServerID = profile.id
         data.conversations = [conversation]; data.selectedConversationID = conversation.id
         try PrivateStorage(directory: directory).save(data)
@@ -605,7 +607,7 @@ final class PrivateStorageTests: XCTestCase {
         XCTAssertEqual(current.messages.prefix(5).map(\.text), conversation.messages.prefix(5).map(\.text))
         let sent = await client.lastMessages
         XCTAssertTrue(sent.first?.text.contains("Résumé fictif") == true)
-        XCTAssertFalse(sent.contains(where: { $0.text == "Ancienne question" }))
+        XCTAssertFalse(sent.contains(where: { $0.text == oldQuestion }))
         XCTAssertTrue(sent.contains(where: { $0.text == "Nouvelle question" }))
         XCTAssertEqual(try PrivateStorage(directory: directory).load().conversations.first?.contextSummary, "Résumé fictif")
     }
@@ -876,6 +878,93 @@ final class PrivateStorageTests: XCTestCase {
         XCTAssertEqual(restored.selectedServer?.contextBudget(for: "alpha"), 6000)
         XCTAssertEqual(restored.data.maxTokens, 2048)
         XCTAssertEqual(restored.current?.messages.first?.text, "Fictif modifié")
+    }
+
+    @MainActor
+    func testOversizedStandaloneMessageIsRejectedBeforeSendPreservingDraft() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let suite = "EudesOversizedDraftTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { try? FileManager.default.removeItem(at: directory); defaults.removePersistentDomain(forName: suite) }
+        var profile = ServerProfile(name: "Fictif", baseURL: "https://192.168.1.20/v1", model: "alpha")
+        profile.setContextBudget(2_048, model: "alpha")
+        var data = AppData(); data.servers = [profile]; data.selectedServerID = profile.id
+        let storage = try PrivateStorage(directory: directory); try storage.save(data)
+        let client = BackgroundFixture()
+        let store = AppStore(storageDirectory: directory, defaults: defaults, client: client, readKey: { _ in "" })
+
+        let hugeDraft = String(repeating: "a", count: 7_921)
+        let accepted = await store.sendChecked(hugeDraft)
+        XCTAssertFalse(accepted)
+        XCTAssertNil(store.current)
+        XCTAssertTrue(store.data.conversations.isEmpty)
+        let sends = await client.sends
+        XCTAssertEqual(sends, 0)
+        XCTAssertTrue(store.notice?.contains("Ta saisie est conservée") == true)
+    }
+
+    @MainActor
+    func testFirstTurnContextExceededRestoresDraftAndRemovesEmptyConversation() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let suite = "EudesFirstTurnOverflowTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { try? FileManager.default.removeItem(at: directory); defaults.removePersistentDomain(forName: suite) }
+        var profile = ServerProfile(name: "Fictif", baseURL: "https://192.168.1.20/v1", model: "alpha")
+        profile.setContextBudget(2_048, model: "alpha")
+        var data = AppData(); data.servers = [profile]; data.selectedServerID = profile.id
+        let storage = try PrivateStorage(directory: directory); try storage.save(data)
+        let client = ContextExceededFixture()
+        let store = AppStore(storageDirectory: directory, defaults: defaults, client: client, readKey: { _ in "" })
+
+        let accepted = await store.sendChecked("Message dense qui dépasse au tokenizer")
+        XCTAssertTrue(accepted)
+        for _ in 0..<200 where store.isGenerating { await Task.yield() }
+        XCTAssertFalse(store.isGenerating)
+        XCTAssertNil(store.current)
+        XCTAssertTrue(store.data.conversations.isEmpty)
+        XCTAssertEqual(store.restoredDraft, "Message dense qui dépasse au tokenizer")
+        XCTAssertEqual(store.consumeRestoredDraft(), "Message dense qui dépasse au tokenizer")
+        XCTAssertNil(store.restoredDraft)
+        XCTAssertTrue(store.notice?.contains("Ta saisie est conservée") == true)
+    }
+
+    @MainActor
+    func testContextExceededWithPriorHistoryKeepsConversationForCompaction() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let suite = "EudesHistoryOverflowTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { try? FileManager.default.removeItem(at: directory); defaults.removePersistentDomain(forName: suite) }
+        var profile = ServerProfile(name: "Fictif", baseURL: "https://192.168.1.20/v1", model: "alpha")
+        profile.setContextBudget(2_048, model: "alpha")
+        let longText = String(repeating: "Contenu précédent suffisamment long pour compacter. ", count: 6)
+        let conversation = Conversation(
+            serverID: profile.id,
+            model: "alpha",
+            messages: [
+                ChatMessage(role: .user, text: "Question 1 : \(longText)"),
+                ChatMessage(role: .assistant, text: "Réponse 1 : \(longText)"),
+                ChatMessage(role: .user, text: "Question 2 : \(longText)"),
+                ChatMessage(role: .assistant, text: "Réponse 2 : \(longText)")
+            ]
+        )
+        var data = AppData()
+        data.servers = [profile]
+        data.selectedServerID = profile.id
+        data.conversations = [conversation]
+        data.selectedConversationID = conversation.id
+        let storage = try PrivateStorage(directory: directory); try storage.save(data)
+        let client = ContextExceededFixture()
+        let store = AppStore(storageDirectory: directory, defaults: defaults, client: client, readKey: { _ in "" })
+
+        let accepted = await store.sendChecked("Continue")
+        XCTAssertTrue(accepted)
+        for _ in 0..<200 where store.isGenerating { await Task.yield() }
+        XCTAssertFalse(store.isGenerating)
+        let current = try XCTUnwrap(store.current)
+        XCTAssertEqual(current.id, conversation.id)
+        XCTAssertEqual(current.messages.last?.contextLimitReached, true)
+        XCTAssertNil(store.restoredDraft)
+        XCTAssertTrue(store.canCompact(current, retry: true))
     }
 
     @MainActor
@@ -1821,6 +1910,14 @@ private actor CompactionFixture: EudesAPIClient {
                 temperature: Double, maxTokens: Int?, onText: @escaping @MainActor (String) -> Void) async throws {
         if systemPrompt.hasPrefix("Résume fidèlement") { await onText("Résumé fictif") }
         else { lastMessages = messages; await onText("Réponse fictive") }
+    }
+}
+
+private struct ContextExceededFixture: EudesAPIClient {
+    func models(profile: ServerProfile, key: String) async throws -> [String] { [profile.model] }
+    func stream(profile: ServerProfile, key: String, model: String, messages: [ChatMessage], systemPrompt: String,
+                temperature: Double, maxTokens: Int?, onText: @escaping @MainActor (String) -> Void) async throws {
+        throw EudesError.contextExceeded
     }
 }
 

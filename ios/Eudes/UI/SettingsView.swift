@@ -1509,6 +1509,17 @@ private struct ConversationSettingsView: View {
             } header: { Text("Correcteur") }
             footer: { Text("Le clavier iOS souligne les fautes et peut corriger les mots automatiquement pendant la frappe, selon la langue et le clavier utilisés.") }
             .listRowBackground(Palette.surface)
+            Section {
+                Toggle("Compactage automatique du contexte", isOn: Binding(
+                    get: { store.autoCompactContext }, set: { store.setAutoCompactContext($0) }
+                ))
+                .accessibilityIdentifier("context.autoCompact")
+                LabeledContent("Alerte de contexte", value: "\(ContextUsage.warningPercent) %")
+            } header: { Text("Contexte") }
+            footer: {
+                Text("Désactivé par défaut. Eudes ne résume jamais la conversation sans ton accord. À 80 %, un avertissement propose de compacter ; à 100 %, la réponse s’arrête avec une carte « Contexte plein » et le message envoyé reste dans la conversation.")
+            }
+            .listRowBackground(Palette.surface)
             Section("Historique") {
                 Button("Effacer toutes les conversations", role: .destructive) { confirmErase = true }
             }
