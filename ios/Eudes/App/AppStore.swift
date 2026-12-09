@@ -2037,6 +2037,9 @@ final class AppStore: ObservableObject {
             return false
         }
         clearEphemeralState()
+        // Le composeur repart de zéro : un résultat d’amélioration lancé dans la
+        // session éphémère ne doit pas réapparaître dans un brouillon normal.
+        composerEntryID = UUID()
         return true
     }
 
