@@ -48,14 +48,30 @@ struct SSEDecoder {
     }
 }
 
+/// A single tool/function call requested by the model in a streaming delta.
+/// Supports the OpenAI Chat Completions format (tool_calls with function.name/arguments).
+struct CompletionToolCall: Decodable, Equatable, Sendable {
+    var id: String?
+    var type: String?
+    var function: Function?
+    struct Function: Decodable, Equatable, Sendable {
+        var name: String?
+        var arguments: String?
+    }
+    enum CodingKeys: String, CodingKey {
+        case id, type, function
+    }
+}
+
 struct CompletionChunk: Decodable {
     struct Choice: Decodable {
         struct Delta: Decodable {
             var content: String?
             var reasoning: String?
             var reasoningContent: String?
+            var toolCalls: [CompletionToolCall]?
             enum CodingKeys: String, CodingKey {
-                case content, reasoning
+                case content, reasoning, toolCalls = "tool_calls"
                 case reasoningContent = "reasoning_content"
             }
         }
@@ -75,6 +91,18 @@ struct CompletionChunk: Decodable {
         // Empty choices are valid usage-only events. Only choice zero is requested.
         guard let choice = choices.first else { return ("", "", false, nil) }
         return (choice.delta?.content ?? "", choice.delta?.reasoningContent ?? choice.delta?.reasoning ?? "", choice.finishReason != nil, choice.finishReason)
+    }
+
+    /// Extrait les appels d'outils (tool_calls) du premier choix d'un chunk SSE.
+    /// Retourne un tableau vide si le chunk n'en contient pas, nil si le payload est invalide.
+    /// Nouveau dans le fix #105 : permet aux modèles locaux (Qwen via llama.cpp) de signaler
+    /// leurs appels web_search / web_fetch dans le stream, précédemment ignorés au décodage.
+    static func parseToolCalls(_ payload: String) -> [CompletionToolCall]? {
+        if payload.trimmingCharacters(in: .whitespacesAndNewlines) == "[DONE]" { return [] }
+        guard let data = payload.data(using: .utf8),
+              let chunk = try? JSONDecoder().decode(Self.self, from: data),
+              chunk.error == nil else { return nil }
+        return chunk.choices?.first?.delta?.toolCalls ?? []
     }
 }
 
