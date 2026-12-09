@@ -3802,6 +3802,38 @@ final class EphemeralConversationTests: XCTestCase {
         let savedQuestion = store.data.conversations.first?.messages.first(where: { $0.role == .user })
         XCTAssertEqual(savedQuestion?.webSearchRequested, true)
     }
+
+    @MainActor
+    func testVoiceShortcutKeepsThePersistedConversationForTheNextTurn() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let suite = "EudesEphemeral." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        let profile = ServerProfile(name: "Fixture", baseURL: "https://example.invalid/v1", model: "alpha")
+        var data = AppData()
+        data.servers = [profile]
+        data.selectedServerID = profile.id
+        try PrivateStorage(directory: directory).save(data)
+        let store = AppStore(storageDirectory: directory, defaults: defaults, client: ShortcutFixture(),
+                             readKey: { _ in "" },
+                             applicationIsActive: { true }, protectedDataAvailable: { true })
+        store.startEphemeralConversation()
+
+        _ = try await store.answerShortcut("Première question")
+        // En mode éphémère, `current` ne désigne pas la conversation persistée :
+        // c'est `data.selectedConversationID` que l'assistant vocal reprend au tour suivant.
+        let persistedID = try XCTUnwrap(store.data.conversations.first?.id)
+        XCTAssertEqual(store.data.selectedConversationID, persistedID)
+        XCTAssertTrue(store.isEphemeralMode)
+
+        _ = try await store.answerShortcut("Deuxième question", continuing: store.data.selectedConversationID)
+        XCTAssertEqual(store.data.conversations.count, 1, "La deuxième question doit poursuivre la même conversation")
+        XCTAssertEqual(store.data.conversations.first?.messages.filter { $0.role == .user }.count, 2)
+        XCTAssertTrue(store.isEphemeralMode)
+    }
 }
 
 private actor RecordingEphemeralVoiceSearch: WebSearching {
