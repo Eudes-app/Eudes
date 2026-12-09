@@ -131,9 +131,14 @@ struct MessageView: View {
                         AbandonPendingResponseButton(action: onAbandonPendingResponse)
                     }
                 } else if message.state == .interrupted || message.state == .failed {
-                    Label(message.state == .interrupted ? "Réponse interrompue" : "Réponse incomplète — réessaie ci-dessous",
-                          systemImage: "pause.circle")
-                        .font(.caption).foregroundStyle(Palette.muted)
+                    let contextLimitLabel = message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? "Contexte plein — envoi impossible"
+                        : "Contexte plein — réponse interrompue"
+                    Label(message.contextLimitReached == true
+                            ? contextLimitLabel
+                            : (message.state == .interrupted ? "Réponse interrompue" : "Réponse incomplète — réessaie ci-dessous"),
+                          systemImage: message.contextLimitReached == true ? "exclamationmark.triangle" : "pause.circle")
+                        .font(.caption).foregroundStyle(message.contextLimitReached == true ? Palette.warningText : Palette.muted)
                     DisclosureGroup(message.state == .interrupted ? "Détails de l’interruption" : "Détails de l’erreur", isExpanded: $showFailureDetail) {
                         Text(message.failureDetail ?? "Aucun détail n’a été enregistré pour cette réponse.")
                             .font(.footnote).foregroundStyle(Palette.muted)
