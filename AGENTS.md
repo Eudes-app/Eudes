@@ -14,7 +14,7 @@ changes. For execution details, consult [the delivery workflow documentation](do
 and the current `.github/workflows/` files.
 
 Single exception: an assistant may dispatch the dedicated merge workflow
-(`​.github/workflows/merge-pr.yml`, `workflow_dispatch`, input `pr_number`) for
+(`.github/workflows/merge-pr.yml`, `workflow_dispatch`, input `pr_number`) for
 one pull request at a time, with no prior human confirmation required, provided
 the pull request is open, non-draft, mergeable and its required checks are green
 on the head commit. The workflow records only a neutral audit comment on the pull
