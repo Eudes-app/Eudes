@@ -7,8 +7,12 @@ struct SettingsView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var path: [SettingsDestination]
 
-    init(openServerConfiguration: Bool = false) {
-        _path = State(initialValue: openServerConfiguration ? [.connections] : [])
+    init(openServerConfiguration: Bool = false, openPersonas: Bool = false) {
+        if openPersonas {
+            _path = State(initialValue: [.personas])
+        } else {
+            _path = State(initialValue: openServerConfiguration ? [.connections] : [])
+        }
     }
 
     var body: some View {
@@ -51,11 +55,12 @@ struct SettingsView: View {
 }
 
 private enum SettingsDestination: String, Hashable {
-    case connections, voice, web, appearance, conversations, privacy, diagnostics, about
+    case connections, personas, voice, web, appearance, conversations, privacy, diagnostics, about
 
     var title: LocalizedStringResource {
         switch self {
         case .connections: "Modèles et serveurs"
+        case .personas: "Personas"
         case .voice: "Assistant vocal"
         case .web: "Recherche Web"
         case .appearance: "Apparence"
@@ -69,6 +74,7 @@ private enum SettingsDestination: String, Hashable {
     var subtitle: LocalizedStringResource? {
         switch self {
         case .connections: "Sur cet iPhone ou via une API"
+        case .personas: "Avatars, personnalités et modèles"
         case .voice: "Voix, transcription et Siri"
         case .web: "Chat et mode vocal"
         case .appearance: "Thème, icône et transparence"
@@ -82,6 +88,7 @@ private enum SettingsDestination: String, Hashable {
     var symbol: String {
         switch self {
         case .connections: "server.rack"
+        case .personas: "face.smiling"
         case .voice: "waveform"
         case .web: "globe"
         case .appearance: "circle.lefthalf.filled"
@@ -100,6 +107,8 @@ private struct SettingsHomeView: View {
                 SettingsHomeHeader()
                 SettingsMenuGroup(title: "TON ASSISTANT") {
                     SettingsMenuRow(destination: .connections)
+                    SettingsMenuDivider()
+                    SettingsMenuRow(destination: .personas)
                     SettingsMenuDivider()
                     SettingsMenuRow(destination: .voice)
                     SettingsMenuDivider()
@@ -216,6 +225,8 @@ private struct SettingsDestinationView: View {
         switch destination {
         case .connections:
             ConnectionSettingsView()
+        case .personas:
+            PersonasSettingsView()
         case .voice:
             SettingsForm {
                 VoiceModelSettingsSection()

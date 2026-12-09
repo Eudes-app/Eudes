@@ -22,6 +22,7 @@ struct RootView: View {
     @State private var showConnection = false
     @State private var editorRoute: ServerEditorRoute?
     @State private var settingsAtServer = false
+    @State private var settingsAtPersonas = false
     @State private var backgroundVoice = BackgroundVoiceSession.shared
     @State private var hiddenVoiceSession: UUID?
     @State private var sessionLogged = false
@@ -43,6 +44,11 @@ struct RootView: View {
                              covered: showHistory || showSettings || showAddServer || showConnection || editorRoute != nil || showIntroduction || pendingDeletion != nil || store.voiceAssistantRequested || (backgroundVoice.isRunning && backgroundVoice.sessionID != hiddenVoiceSession),
                              openHistory: {
                                  withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { showHistory = true }
+                             },
+                             openModels: {
+                                 settingsAtPersonas = false
+                                 settingsAtServer = true
+                                 showSettings = true
                              })
                         .accessibilityHidden(showHistory && store.conversationMenuMode != .bottom)
                     header
@@ -118,8 +124,11 @@ struct RootView: View {
         .sheet(item: $editorRoute) { route in
             ServerEditorView(profile: route.profile, initialSection: route.section)
         }
-        .sheet(isPresented: $showSettings, onDismiss: { settingsAtServer = false }) {
-            SettingsView(openServerConfiguration: settingsAtServer)
+        .sheet(isPresented: $showSettings, onDismiss: {
+            settingsAtServer = false
+            settingsAtPersonas = false
+        }) {
+            SettingsView(openServerConfiguration: settingsAtServer, openPersonas: settingsAtPersonas)
         }
         .sheet(isPresented: $showAddServer) { ServerEditorView() }
         .fullScreenCover(isPresented: $store.voiceAssistantRequested) {
@@ -235,10 +244,19 @@ struct RootView: View {
     private var header: some View {
         HStack(spacing: 12) {
             if store.conversationMenuMode != .right { historyButton }
-            ConversationModelButton(model: store.currentModelDisplayName) {
-                settingsAtServer = true
-                showSettings = true
-            }
+            ConversationModelButton(
+                model: store.currentModelDisplayName,
+                openAllModels: {
+                    settingsAtPersonas = false
+                    settingsAtServer = true
+                    showSettings = true
+                },
+                openPersonas: {
+                    settingsAtServer = false
+                    settingsAtPersonas = true
+                    showSettings = true
+                }
+            )
             .disabled(store.isGenerating || store.isPreparingSend)
             .frame(maxWidth: .infinity)
             Menu {
@@ -275,7 +293,17 @@ private struct ConversationModelButton: View {
     @EnvironmentObject private var store: AppStore
     let model: String
     var openAllModels: () -> Void
+    var openPersonas: () -> Void = {}
     @State private var showingMenu = false
+
+    private var headerAvatarState: PersonaAvatarState {
+        guard store.isGenerating else { return .idle }
+        if store.isSearchingWeb { return .searching }
+        if let last = store.current?.messages.last, last.role == .assistant, last.state == .streaming {
+            return last.text.isEmpty ? .thinking : .responding
+        }
+        return .thinking
+    }
 
     var body: some View {
         let name = model.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -285,6 +313,9 @@ private struct ConversationModelButton: View {
             showingMenu.toggle()
         } label: {
             HStack(spacing: 8) {
+                if let persona = store.activePersona {
+                    PersonaAvatarView(avatar: persona.avatar, size: 22, state: headerAvatarState)
+                }
                 if name.isEmpty {
                     Text("Choisir un modèle")
                 } else {
@@ -306,28 +337,37 @@ private struct ConversationModelButton: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Choisir le modèle")
-        .accessibilityValue(name.isEmpty ? Text("Aucun modèle sélectionné") : Text(name))
-        .accessibilityHint("Ouvre le menu des modèles installés ; « Tous les modèles » pour le catalogue complet.")
+        .accessibilityLabel("Choisir le modèle ou le persona")
+        .accessibilityValue(accessibilityValue(for: name))
+        .accessibilityHint("Ouvre le menu rapide des personas et des modèles installés.")
         .accessibilityIdentifier("conversation.modelPicker")
         // Le Menu natif ne sait afficher qu'un texte et une icône : un popover porte
         // la jauge de poids et le résumé en clair, comme dans le catalogue.
         .popover(isPresented: $showingMenu) {
             ConversationModelMenu(store: store,
                                   openAllModels: openAllModels,
+                                  openPersonas: openPersonas,
                                   close: { showingMenu = false })
                 .presentationCompactAdaptation(.popover)
         }
     }
+
+    private func accessibilityValue(for name: String) -> Text {
+        let modelText = name.isEmpty ? "Aucun modèle sélectionné" : name
+        if let persona = store.activePersona {
+            return Text("\(persona.name), \(modelText)")
+        }
+        return Text(modelText)
+    }
 }
 
-/// Le menu rapide de la conversation : Apple Intelligence, puis les modèles installés
-/// avec leur jauge de poids, puis « Tous les modèles ». Un tap à l'extérieur ferme le
-/// popover ; une sélection ferme aussi le menu.
+/// Le menu rapide de la conversation : personas actifs, Apple Intelligence, les modèles installés
+/// avec leur jauge de poids, puis « Tous les modèles » et « Gérer les personas ».
 private struct ConversationModelMenu: View {
     @ObservedObject var store: AppStore
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let openAllModels: () -> Void
+    let openPersonas: () -> Void
     let close: () -> Void
     @State private var contentHeight: CGFloat = 0
 
@@ -349,6 +389,38 @@ private struct ConversationModelMenu: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
+                if !store.personas.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Persona")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Palette.muted)
+                            .padding(.horizontal, 8)
+                            .padding(.top, 4)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                personaChip(title: "Standard", avatar: nil, selected: store.activePersona == nil) {
+                                    close()
+                                    store.selectPersona(nil)
+                                }
+                                ForEach(store.personas) { persona in
+                                    personaChip(title: persona.name, avatar: persona.avatar,
+                                                selected: store.activePersona?.id == persona.id) {
+                                        close()
+                                        store.selectPersona(persona.id)
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 6)
+                        }
+                    }
+                    .padding(.bottom, 4)
+                    Rectangle()
+                        .fill(Palette.border)
+                        .frame(height: Palette.separatorWidth)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .accessibilityHidden(true)
+                }
                 if store.connectionChoices.contains(where: { $0.isApple }) {
                     row(
                         symbol: store.selectedServer?.isApple == true ? "checkmark" : "apple.logo",
@@ -373,6 +445,21 @@ private struct ConversationModelMenu: View {
                         action: { chooseModel(model.id) }
                     )
                 }
+                ForEach(store.data.servers) { server in
+                    let selected = store.selectedServer?.id == server.id
+                    row(
+                        symbol: selected ? "checkmark" : "server.rack",
+                        title: server.name.isEmpty ? server.model : server.name,
+                        summary: server.model.isEmpty ? nil : server.model,
+                        selected: selected,
+                        disabled: selectionDisabled,
+                        identifier: "conversation.modelMenu.server.\(server.id.uuidString)",
+                        action: {
+                            close()
+                            store.selectServer(server.id)
+                        }
+                    )
+                }
                 Rectangle()
                     .fill(Palette.border)
                     .frame(height: Palette.separatorWidth)
@@ -384,6 +471,12 @@ private struct ConversationModelMenu: View {
                     title: "Tous les modèles",
                     identifier: "conversation.modelMenu.all",
                     action: showAllModels
+                )
+                row(
+                    symbol: "face.smiling",
+                    title: "Gérer les personas",
+                    identifier: "conversation.modelMenu.personas",
+                    action: showPersonas
                 )
             }
             .padding(6)
@@ -397,9 +490,35 @@ private struct ConversationModelMenu: View {
         // Le popover prend la hauteur de son contenu, plafonnée comme la maquette :
         // au-delà, la liste défile au lieu de dépasser l'écran.
         .frame(width: dynamicTypeSize.isAccessibilitySize ? 320 : 280,
-               height: min(max(contentHeight, 44), 452))
+               height: min(max(contentHeight, 44), 480))
         .scrollIndicators(.hidden)
         .onPreferenceChange(ConversationModelMenuHeight.self) { contentHeight = $0 }
+    }
+
+    private func personaChip(title: String, avatar: PersonaAvatar?, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if let avatar {
+                    PersonaAvatarView(avatar: avatar, size: 18, state: .idle)
+                }
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
+            .background(selected ? Palette.accent : Palette.surface, in: Capsule())
+            .foregroundStyle(selected ? Palette.onAccent : Palette.ink)
+            .overlay(Capsule().stroke(selected ? Palette.accent : Palette.border, lineWidth: 0.5))
+        }
+        .buttonStyle(.plain)
+        .disabled(selectionDisabled)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func showPersonas() {
+        close()
+        openPersonas()
     }
 
     private func row(

@@ -88,6 +88,11 @@
 		EA7E00000000000000000024 /* Eudes/UI/AutoSortPlanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7E00000000000000000014 /* Eudes/UI/AutoSortPlanView.swift */; };
 		EA7E00000000000000000025 /* Eudes/UI/AutoSortSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7E00000000000000000015 /* Eudes/UI/AutoSortSettingsSection.swift */; };
 		EA7E00000000000000000026 /* Eudes/UI/AutoSortEntryButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7E00000000000000000016 /* Eudes/UI/AutoSortEntryButton.swift */; };
+		EA9A00000000000000000021 /* Eudes/Features/Personas/PersonaModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA9A00000000000000000011 /* Eudes/Features/Personas/PersonaModels.swift */; };
+		EA9A00000000000000000022 /* Eudes/Features/Personas/PersonaModelRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA9A00000000000000000012 /* Eudes/Features/Personas/PersonaModelRouter.swift */; };
+		EA9A00000000000000000023 /* Eudes/UI/PersonaAvatarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA9A00000000000000000013 /* Eudes/UI/PersonaAvatarView.swift */; };
+		EA9A00000000000000000024 /* Eudes/UI/PersonaViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA9A00000000000000000014 /* Eudes/UI/PersonaViews.swift */; };
+		EA9A00000000000000000025 /* EudesTests/PersonaTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA9A00000000000000000015 /* EudesTests/PersonaTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -206,6 +211,11 @@
 		EA7E00000000000000000014 /* Eudes/UI/AutoSortPlanView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/UI/AutoSortPlanView.swift; sourceTree = SOURCE_ROOT; };
 		EA7E00000000000000000015 /* Eudes/UI/AutoSortSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/UI/AutoSortSettingsSection.swift; sourceTree = SOURCE_ROOT; };
 		EA7E00000000000000000016 /* Eudes/UI/AutoSortEntryButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/UI/AutoSortEntryButton.swift; sourceTree = SOURCE_ROOT; };
+		EA9A00000000000000000011 /* Eudes/Features/Personas/PersonaModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Features/Personas/PersonaModels.swift; sourceTree = SOURCE_ROOT; };
+		EA9A00000000000000000012 /* Eudes/Features/Personas/PersonaModelRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Features/Personas/PersonaModelRouter.swift; sourceTree = SOURCE_ROOT; };
+		EA9A00000000000000000013 /* Eudes/UI/PersonaAvatarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/UI/PersonaAvatarView.swift; sourceTree = SOURCE_ROOT; };
+		EA9A00000000000000000014 /* Eudes/UI/PersonaViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/UI/PersonaViews.swift; sourceTree = SOURCE_ROOT; };
+		EA9A00000000000000000015 /* EudesTests/PersonaTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EudesTests/PersonaTests.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -312,6 +322,8 @@
 				EA7E00000000000000000011 /* Eudes/Features/AutoSort/AutoSortModels.swift */,
 				EA7E00000000000000000012 /* Eudes/Features/AutoSort/AutoSortClassifier.swift */,
 				EA7E00000000000000000013 /* Eudes/Features/AutoSort/AutoSortCoordinator.swift */,
+				EA9A00000000000000000011 /* Eudes/Features/Personas/PersonaModels.swift */,
+				EA9A00000000000000000012 /* Eudes/Features/Personas/PersonaModelRouter.swift */,
 			);
 			name = Features;
 			sourceTree = "<group>";
@@ -333,6 +345,8 @@
 				EA7E00000000000000000014 /* Eudes/UI/AutoSortPlanView.swift */,
 				EA7E00000000000000000015 /* Eudes/UI/AutoSortSettingsSection.swift */,
 				EA7E00000000000000000016 /* Eudes/UI/AutoSortEntryButton.swift */,
+				EA9A00000000000000000013 /* Eudes/UI/PersonaAvatarView.swift */,
+				EA9A00000000000000000014 /* Eudes/UI/PersonaViews.swift */,
 			);
 			name = UI;
 			sourceTree = "<group>";
@@ -365,6 +379,7 @@
 				F75A93EDC15D2825D6C2080F /* EudesTests/LocalEndpointTests.swift */,
 				CA4E0A0000000000000003 /* EudesTests/PrivacyUsageTests.swift */,
 				D611D0843D71C392E985B599 /* EudesTests/PrivateStorageTests.swift */,
+				EA9A00000000000000000015 /* EudesTests/PersonaTests.swift */,
 				0934F5FE32CBD99795059D50 /* EudesTests/SSEDecoderTests.swift */,
 				D1A6C0DE0000000000000003 /* EudesTests/DiagnosticLogTests.swift */,
 				EE0000000000000000000005 /* EudesTests/PocketTTSTests.swift */,
@@ -560,6 +575,10 @@
 				EA7E00000000000000000024 /* Eudes/UI/AutoSortPlanView.swift in Sources */,
 				EA7E00000000000000000025 /* Eudes/UI/AutoSortSettingsSection.swift in Sources */,
 				EA7E00000000000000000026 /* Eudes/UI/AutoSortEntryButton.swift in Sources */,
+				EA9A00000000000000000021 /* Eudes/Features/Personas/PersonaModels.swift in Sources */,
+				EA9A00000000000000000022 /* Eudes/Features/Personas/PersonaModelRouter.swift in Sources */,
+				EA9A00000000000000000023 /* Eudes/UI/PersonaAvatarView.swift in Sources */,
+				EA9A00000000000000000024 /* Eudes/UI/PersonaViews.swift in Sources */,
 				C0CF018B6F6DCA4857B98F19 /* Eudes/UI/MessageView.swift in Sources */,
 				0DBD19FA00E702E581585D9C /* Eudes/UI/RootView.swift in Sources */,
 				F0DBAE453099B5D200C48281 /* AppleSpeechTranscription.swift in Sources */,
@@ -607,6 +626,7 @@
 				42B6A222A95F1571ABD47F54 /* EudesTests/LocalEndpointTests.swift in Sources */,
 				CA4E0A0000000000000004 /* EudesTests/PrivacyUsageTests.swift in Sources */,
 				81BCCB00A0460D5366E46209 /* EudesTests/PrivateStorageTests.swift in Sources */,
+				EA9A00000000000000000025 /* EudesTests/PersonaTests.swift in Sources */,
 				EF3B3812E247F20060112D9A /* EudesTests/SSEDecoderTests.swift in Sources */,
 				D1A6C0DE0000000000000004 /* EudesTests/DiagnosticLogTests.swift in Sources */,
 				F03811FF309865B400FF8BDE /* WebSearchPolicyTests.swift in Sources */,

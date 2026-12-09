@@ -1,0 +1,967 @@
+<!doctype html>
+<html lang="fr" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Eudes — Personas avatars vivants & customisables (maquette)</title>
+<style>
+  /* ===== Tokens Eudes (ios/Eudes/UI/DesignSystem.swift) ===== */
+  html[data-theme="light"]{
+    --e-accent:#171717; --e-bg:#FFFFFF; --e-bg-top:#FFFFFF; --e-bg-mid:#FFFFFF;
+    --e-surface:#F7F7F7; --e-bubble:#F0F0F0; --e-ink:#171717; --e-muted:#777777;
+    --e-border:#E8E8E8; --e-track:#D8D8DE; --e-on-accent:#FFFFFF;
+    --e-menu:rgba(250,250,250,.96);
+    --ui-ink:#171717; --ui-muted:#666666; --ui-card:#FFFFFF; --ui-border:#E2E2E6;
+  }
+  html[data-theme="dark"]{
+    --e-accent:#FFFFFF; --e-bg:#171717; --e-bg-top:#303030; --e-bg-mid:#242424;
+    --e-surface:#242424; --e-bubble:#343434; --e-ink:#FFFFFF; --e-muted:#A3A3A3;
+    --e-border:#383838; --e-track:#414146; --e-on-accent:#000000;
+    --e-menu:rgba(38,38,38,.96);
+    --ui-ink:#F2F2F2; --ui-muted:#A3A3A3; --ui-card:#1E1E20; --ui-border:#323236;
+  }
+  :root{
+    --c1:#22C55E; --c2:#84CC16; --c3:#EAB308; --c4:#F97316; --c5:#EF4444;
+  }
+  *{box-sizing:border-box; -webkit-font-smoothing:antialiased;}
+  html,body{margin:0; padding:0; background:transparent;}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;
+    color:var(--foreground, var(--ui-ink));
+  }
+  svg.ui-ico{width:1em; height:1em; stroke:currentColor; fill:none; stroke-width:1.85;
+             stroke-linecap:round; stroke-linejoin:round; flex:none;}
+
+  .wrap{width:100%; max-width:712px; margin:0 auto; padding:4px 0 12px;}
+
+  /* ===== Barre d'outils ===== */
+  .toolbar{
+    display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+    gap:8px; margin-bottom:14px;
+  }
+  .seg{
+    display:inline-flex; background:var(--card, var(--ui-card));
+    border:1px solid var(--border, var(--ui-border)); border-radius:10px; padding:2px;
+  }
+  .seg button{
+    font:inherit; font-size:12px; font-weight:600; border:0; background:transparent;
+    color:var(--muted-foreground, var(--ui-muted)); padding:5px 11px; border-radius:8px; cursor:pointer;
+  }
+  .seg button.on{background:var(--primary, var(--e-accent)); color:var(--primary-foreground, var(--e-on-accent));}
+  .scenarios{display:flex; flex-wrap:wrap; gap:6px;}
+  .chip{
+    font:inherit; font-size:12px; font-weight:600; cursor:pointer;
+    color:var(--foreground, var(--ui-ink));
+    background:var(--card, var(--ui-card)); border:1px solid var(--border, var(--ui-border));
+    border-radius:999px; padding:5px 11px;
+  }
+  .chip.on{
+    background:var(--primary, var(--e-accent)); color:var(--primary-foreground, var(--e-on-accent));
+    border-color:var(--primary, var(--e-accent));
+  }
+
+  /* ===== Grille des 2 téléphones ===== */
+  .grid{
+    display:grid; grid-template-columns:repeat(2, minmax(0, 344px));
+    justify-content:center; gap:18px; align-items:start;
+  }
+  @media (max-width:700px){ .grid{grid-template-columns:minmax(0, 344px);} }
+  .col-title{
+    font-size:11.5px; font-weight:700; letter-spacing:.02em; text-transform:uppercase;
+    color:var(--muted-foreground, var(--ui-muted)); margin:0 4px 8px;
+    display:flex; align-items:center; justify-content:space-between; gap:8px;
+  }
+  .col-title span:last-child{font-weight:600; opacity:.85; text-transform:none; letter-spacing:0;}
+
+  /* ===== Châssis iPhone ===== */
+  .phone{
+    width:100%; background:#0B0B0C; border-radius:48px; padding:10px;
+    box-shadow:0 18px 40px -12px rgba(0,0,0,.38), 0 0 0 1px rgba(128,128,128,.22);
+  }
+  .screen{
+    background:linear-gradient(180deg,var(--e-bg-top) 0%,var(--e-bg-mid) 55%,var(--e-bg) 100%);
+    border-radius:39px; overflow:hidden; position:relative; height:676px;
+    display:flex; flex-direction:column; color:var(--e-ink);
+  }
+  .island{
+    position:absolute; top:9px; left:50%; transform:translateX(-50%);
+    width:104px; height:29px; background:#000; border-radius:18px; z-index:6; pointer-events:none;
+  }
+  .sb{
+    display:flex; justify-content:space-between; align-items:center;
+    padding:12px 22px 4px; flex:none; font-size:13px; font-weight:600;
+  }
+  .sb .right{display:flex; gap:5px; align-items:center; font-size:10.5px; opacity:.9;}
+
+  /* ===== En-tête conversation ===== */
+  .chat-head{display:flex; align-items:center; gap:7px; padding:4px 12px 8px; flex:none;}
+  .round-btn{
+    width:36px; height:36px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+    background:var(--e-surface); border:1px solid var(--e-border); color:var(--e-ink); cursor:pointer; flex:none;
+  }
+  .round-btn svg{font-size:16px;}
+  .model-capsule{
+    flex:1; display:flex; align-items:center; justify-content:center; gap:6px; min-height:36px;
+    padding:0 10px; border-radius:999px; border:1px solid var(--e-border); background:var(--e-surface);
+    color:var(--e-ink); font:inherit; font-size:13px; font-weight:600; cursor:pointer; min-width:0;
+  }
+  .model-capsule .cap-name{overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .model-capsule .cap-chev{font-size:11px; opacity:.65;}
+  .cap-av{width:22px; height:22px; flex:none; display:inline-flex; align-items:center; justify-content:center;}
+
+  /* ===== Animations des petits avatars ===== */
+  .av-wrap{display:inline-flex; align-items:center; justify-content:center; position:relative; flex:none;}
+  .av-svg{width:100%; height:100%; overflow:visible; display:block;}
+
+  /* Repos : respiration douce + clignement naturel */
+  .av-state-idle .av-body{
+    transform-origin:32px 38px;
+    animation:avBreathe 3.4s ease-in-out infinite;
+  }
+  .av-state-idle .av-eyes{
+    transform-origin:32px 32px;
+    animation:avBlink 4.6s ease-in-out infinite;
+  }
+  @keyframes avBreathe{
+    0%,100%{transform:translateY(0) scale(1,1);}
+    50%{transform:translateY(-1.3px) scale(1.015,.988);}
+  }
+  @keyframes avBlink{
+    0%,44%,48%,100%{transform:scaleY(1);}
+    46%{transform:scaleY(.12);}
+  }
+
+  /* Réflexion : léger balancement + yeux vers le haut + petites bulles qui flottent */
+  .av-state-thinking .av-body{
+    transform-origin:32px 36px;
+    animation:avThinkTilt 2.1s ease-in-out infinite;
+  }
+  .av-state-thinking .av-pupils{
+    animation:avThinkEyes 2.1s ease-in-out infinite;
+  }
+  .av-state-thinking .av-fx-think{opacity:1;}
+  .av-state-thinking .av-dot-1{animation:avFloat 1.5s ease-in-out infinite;}
+  .av-state-thinking .av-dot-2{animation:avFloat 1.5s ease-in-out .3s infinite;}
+  .av-state-thinking .av-dot-3{animation:avFloat 1.5s ease-in-out .6s infinite;}
+  @keyframes avThinkTilt{
+    0%,100%{transform:translateY(0) rotate(-3.5deg);}
+    50%{transform:translateY(-2.4px) rotate(3.5deg);}
+  }
+  @keyframes avThinkEyes{
+    0%,100%{transform:translate(-1.5px,-2px);}
+    50%{transform:translate(1.8px,-2.2px);}
+  }
+  @keyframes avFloat{
+    0%,100%{transform:translateY(0) scale(.85); opacity:.45;}
+    50%{transform:translateY(-3.5px) scale(1.15); opacity:1;}
+  }
+
+  /* Réponse en cours : rebond léger + bouche/onde vivante */
+  .av-state-responding .av-body{
+    transform-origin:32px 42px;
+    animation:avTalkBounce .75s ease-in-out infinite;
+  }
+  .av-state-responding .av-mouth{
+    transform-origin:32px 40px;
+    animation:avTalkMouth .42s ease-in-out infinite;
+  }
+  .av-state-responding .av-fx-speak{opacity:1;}
+  .av-state-responding .av-wave-1{animation:avWave .9s ease-out infinite;}
+  .av-state-responding .av-wave-2{animation:avWave .9s ease-out .3s infinite;}
+  @keyframes avTalkBounce{
+    0%,100%{transform:translateY(0) scale(1,1);}
+    50%{transform:translateY(-2px) scale(1.02,.98);}
+  }
+  @keyframes avTalkMouth{
+    0%,100%{transform:scaleY(.7);}
+    50%{transform:scaleY(1.35);}
+  }
+  @keyframes avWave{
+    0%{transform:scale(.75); opacity:.9;}
+    100%{transform:scale(1.28); opacity:0;}
+  }
+
+  /* Recherche Web : balayage curieux gauche-droite */
+  .av-state-searching .av-body{
+    transform-origin:32px 36px;
+    animation:avSearchBob 1.6s ease-in-out infinite;
+  }
+  .av-state-searching .av-pupils{
+    animation:avSearchScan 1.6s ease-in-out infinite;
+  }
+  .av-state-searching .av-fx-search{opacity:1; animation:avSpin 3s linear infinite; transform-origin:52px 14px;}
+  @keyframes avSearchBob{
+    0%,100%{transform:translateY(0);}
+    50%{transform:translateY(-1.8px);}
+  }
+  @keyframes avSearchScan{
+    0%,100%{transform:translateX(-2.2px);}
+    50%{transform:translateX(2.2px);}
+  }
+  @keyframes avSpin{from{transform:rotate(0deg);} to{transform:rotate(360deg);}}
+
+  .av-fx-think, .av-fx-speak, .av-fx-search{opacity:0; transition:opacity .2s;}
+
+  /* ===== Corps conversation (Accueil ou Chat actif) ===== */
+  .chat-body{flex:1; position:relative; min-height:0; display:flex; flex-direction:column;}
+  .empty-area{
+    flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    padding:8px 14px 10px; gap:12px; overflow-y:auto;
+  }
+  .empty-area::-webkit-scrollbar{width:0;}
+  .hero-title{font-size:18px; font-weight:700; letter-spacing:-.02em; margin:0; text-align:center;}
+  .hero-sub{font-size:12.5px; color:var(--e-muted); text-align:center; margin:2px 0 0; line-height:1.4; max-width:250px;}
+  .route-pill{
+    display:inline-flex; align-items:center; gap:5px; padding:4px 10px; border-radius:999px;
+    background:var(--e-surface); border:1px solid var(--e-border);
+    font-size:11px; font-weight:500; color:var(--e-muted);
+  }
+  .route-pill b{color:var(--e-ink); font-weight:600;}
+  .route-pill.override{border-style:dashed;}
+
+  .strip-label{
+    width:100%; display:flex; align-items:center; justify-content:space-between;
+    font-size:11px; font-weight:600; color:var(--e-muted); padding:0 2px; margin-bottom:-4px;
+  }
+  .persona-grid{width:100%; display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:7px;}
+  .p-card{
+    display:flex; align-items:center; gap:8px; padding:7px 8px; border-radius:14px;
+    background:var(--e-surface); border:1.2px solid var(--e-border); color:var(--e-ink);
+    font:inherit; text-align:left; cursor:pointer; transition:transform .12s, border-color .15s; min-width:0;
+  }
+  .p-card:active{transform:scale(.98);}
+  .p-card.on{border-color:var(--e-accent); box-shadow:0 0 0 1px var(--e-accent) inset;}
+  .p-meta{min-width:0; flex:1;}
+  .p-name{font-size:12.5px; font-weight:600; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .p-model{font-size:10px; color:var(--e-muted); display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:1px;}
+  .p-card.add-card{justify-content:center; border-style:dashed; color:var(--e-muted); font-size:12px; font-weight:600; min-height:48px;}
+
+  /* Vue conversation active avec avatar vivant */
+  .transcript{
+    flex:1; overflow-y:auto; padding:10px 14px 14px; display:flex; flex-direction:column; gap:14px;
+  }
+  .transcript::-webkit-scrollbar{width:0;}
+  .msg-user{
+    align-self:flex-end; max-width:82%; background:var(--e-bubble); color:var(--e-ink);
+    padding:9px 13px; border-radius:18px 18px 5px 18px; font-size:13px; line-height:1.45;
+  }
+  .msg-ai-row{display:flex; align-items:flex-start; gap:9px;}
+  .msg-ai-col{flex:1; min-width:0;}
+  .msg-ai-meta{display:flex; align-items:center; gap:6px; margin-bottom:4px;}
+  .msg-ai-name{font-size:12px; font-weight:700;}
+  .msg-ai-state{
+    font-size:10.5px; color:var(--e-muted); padding:2px 7px; border-radius:999px;
+    background:var(--e-surface); border:1px solid var(--e-border);
+  }
+  .msg-ai-text{font-size:13px; line-height:1.5; color:var(--e-ink);}
+  .thinking-box{
+    font-size:11.5px; color:var(--e-muted); background:var(--e-surface);
+    border:1px solid var(--e-border); border-radius:12px; padding:8px 10px; line-height:1.45;
+  }
+  .cursor-blink{
+    display:inline-block; width:2px; height:13px; background:var(--e-ink);
+    vertical-align:-2px; margin-left:2px; animation:cur .8s steps(2) infinite;
+  }
+  @keyframes cur{0%,100%{opacity:1;} 50%{opacity:0;}}
+
+  /* ===== Popover modèle + persona ===== */
+  .menu-scrim{position:absolute; inset:0; z-index:9; display:none; background:rgba(0,0,0,.08);}
+  .menu-scrim.show{display:block;}
+  .model-menu{
+    position:absolute; z-index:10; top:4px; left:50%; transform:translateX(-50%); width:262px;
+    max-height:468px; overflow-y:auto; background:var(--e-menu); border:1px solid var(--e-border);
+    border-radius:16px; padding:6px; box-shadow:0 18px 40px rgba(0,0,0,.28);
+    backdrop-filter:blur(18px); display:none;
+  }
+  .model-menu::-webkit-scrollbar{width:0;}
+  .model-menu.show{display:block; animation:menuIn .15s ease-out;}
+  @keyframes menuIn{from{opacity:0; transform:translateX(-50%) scale(.97);} to{opacity:1; transform:translateX(-50%) scale(1);}}
+  .menu-sec{font-size:10px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--e-muted); padding:6px 10px 4px;}
+  .menu-chips{display:flex; gap:5px; overflow-x:auto; padding:2px 6px 6px;}
+  .menu-chips::-webkit-scrollbar{height:0;}
+  .m-chip{
+    display:inline-flex; align-items:center; gap:5px; padding:4px 9px; border-radius:999px;
+    background:var(--e-surface); border:1px solid var(--e-border); color:var(--e-ink);
+    font:inherit; font-size:11.5px; font-weight:600; cursor:pointer; white-space:nowrap; flex:none;
+  }
+  .m-chip.on{background:var(--e-accent); color:var(--e-on-accent); border-color:var(--e-accent);}
+  .menu-item{
+    display:flex; align-items:center; gap:9px; width:100%; padding:8px 9px; border:0; border-radius:9px;
+    background:none; color:var(--e-ink); font:inherit; font-size:13px; text-align:left; cursor:pointer;
+  }
+  .menu-item:active{background:var(--e-bubble);}
+  .menu-item .lines{display:flex; flex-direction:column; gap:2px; min-width:0; flex:1;}
+  .menu-item .name{overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500;}
+  .menu-item .sub{display:flex; align-items:center; gap:5px; font-size:10.5px; color:var(--e-muted);}
+  .menu-sep{height:.5px; background:var(--e-border); margin:4px 8px;}
+  .gauge{display:inline-flex; align-items:center; gap:2px; flex:none;}
+  .gauge i{display:block; width:5px; height:4px; border-radius:999px; background:var(--e-track);}
+  .gauge i.on:nth-child(1){background:var(--c1);} .gauge i.on:nth-child(2){background:var(--c2);}
+  .gauge i.on:nth-child(3){background:var(--c3);} .gauge i.on:nth-child(4){background:var(--c4);}
+  .gauge i.on:nth-child(5){background:var(--c5);}
+
+  /* ===== Composeur ===== */
+  .composer{
+    flex:none; margin:6px 12px 12px; padding:8px 9px; border-radius:20px;
+    background:var(--e-surface); border:1px solid var(--e-border);
+  }
+  .composer .field{font-size:13px; color:var(--e-muted); padding:4px 6px 10px;}
+  .composer .tools{display:flex; align-items:center; gap:5px;}
+  .composer .spacer{flex:1;}
+  .composer .tool{
+    width:30px; height:30px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+    background:none; border:0; color:var(--e-ink);
+  }
+  .composer .tool.send{background:var(--e-accent); color:var(--e-on-accent);}
+
+  /* ===== Téléphone droit : Studio d'avatar ===== */
+  .sheet-nav{
+    display:flex; align-items:center; justify-content:space-between; gap:8px;
+    padding:4px 14px 8px; flex:none; border-bottom:.5px solid var(--e-border);
+  }
+  .sheet-nav h2{font-size:13.5px; font-weight:700; margin:0; white-space:nowrap;}
+  .nav-tabs{
+    display:inline-flex; background:var(--e-surface); border:1px solid var(--e-border);
+    border-radius:9px; padding:2px; gap:2px;
+  }
+  .nav-tabs button{
+    border:0; background:transparent; color:var(--e-muted); font:inherit; font-size:11.5px;
+    font-weight:600; padding:4px 9px; border-radius:7px; cursor:pointer;
+  }
+  .nav-tabs button.on{background:var(--e-accent); color:var(--e-on-accent);}
+
+  .studio-scroll{
+    flex:1; overflow-y:auto; padding:12px 14px 16px; display:flex; flex-direction:column; gap:11px;
+  }
+  .studio-scroll::-webkit-scrollbar{width:0;}
+
+  .preview-stage{
+    display:flex; flex-direction:column; align-items:center; gap:8px; padding:12px 10px 10px;
+    border-radius:16px; background:var(--e-surface); border:1px solid var(--e-border);
+  }
+  .preview-meta{text-align:center;}
+  .preview-meta .pn{font-size:14.5px; font-weight:700;}
+  .preview-meta .ps{font-size:11px; color:var(--e-muted); margin-top:1px;}
+  .state-pills{display:flex; gap:4px; flex-wrap:wrap; justify-content:center;}
+  .state-pills button{
+    border:1px solid var(--e-border); background:var(--e-bg); color:var(--e-muted);
+    border-radius:999px; padding:3px 9px; font:inherit; font-size:10.5px; font-weight:600; cursor:pointer;
+  }
+  .state-pills button.on{background:var(--e-accent); color:var(--e-on-accent); border-color:var(--e-accent);}
+
+  .field-grp{display:flex; flex-direction:column; gap:5px;}
+  .field-lbl{
+    font-size:10.5px; font-weight:700; letter-spacing:.04em; text-transform:uppercase;
+    color:var(--e-muted); display:flex; align-items:center; justify-content:space-between;
+  }
+  .vis-card{
+    background:var(--e-surface); border:1px solid var(--e-border); border-radius:14px; padding:9px;
+    display:flex; flex-direction:column; gap:8px;
+  }
+  .opt-row{display:flex; gap:5px; overflow-x:auto; padding-bottom:2px;}
+  .opt-row::-webkit-scrollbar{height:0;}
+  .opt-btn{
+    flex:none; padding:5px 9px; border-radius:9px; border:1px solid var(--e-border);
+    background:var(--e-bg); color:var(--e-ink); font:inherit; font-size:11px; font-weight:600; cursor:pointer;
+  }
+  .opt-btn.on{background:var(--e-accent); color:var(--e-on-accent); border-color:var(--e-accent);}
+  .swatch-row{display:flex; align-items:center; gap:7px; flex-wrap:wrap;}
+  .swatch{width:23px; height:23px; border-radius:50%; border:2px solid transparent; cursor:pointer; padding:0;}
+  .swatch.on{box-shadow:0 0 0 2px var(--e-surface), 0 0 0 3.5px var(--e-accent);}
+
+  .input, .select, .textarea{
+    width:100%; font:inherit; font-size:12.5px; color:var(--e-ink); background:var(--e-surface);
+    border:1px solid var(--e-border); border-radius:11px; padding:8px 10px; outline:none;
+  }
+  .input:focus, .select:focus, .textarea:focus{border-color:var(--e-accent);}
+  .textarea{resize:none; min-height:50px; line-height:1.4;}
+  .primary-btn{
+    width:100%; border:0; border-radius:12px; padding:10px; font:inherit; font-size:13px;
+    font-weight:700; background:var(--e-accent); color:var(--e-on-accent); cursor:pointer;
+  }
+  .list-item{
+    display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:13px;
+    background:var(--e-surface); border:1px solid var(--e-border); cursor:pointer;
+  }
+  .list-item .grow{flex:1; min-width:0;}
+  .list-item .ln{font-size:13px; font-weight:600;}
+  .list-item .ls{font-size:11px; color:var(--e-muted); margin-top:1px;}
+  .list-item .lt{font-size:10px; font-weight:600; color:var(--e-muted); margin-top:2px;}
+  .ghost-btn{
+    border:1px solid var(--e-border); background:var(--e-bg); color:var(--e-ink);
+    border-radius:8px; padding:5px 8px; font:inherit; font-size:11px; font-weight:600; cursor:pointer;
+  }
+  .note-foot{font-size:11px; color:var(--e-muted); line-height:1.45; margin:0;}
+  .toast{
+    position:absolute; z-index:20; left:50%; bottom:74px; transform:translateX(-50%);
+    background:var(--e-accent); color:var(--e-on-accent); border-radius:999px;
+    padding:6px 12px; font-size:11px; font-weight:600; white-space:nowrap;
+    opacity:0; transition:opacity .2s; pointer-events:none;
+  }
+  .toast.show{opacity:1;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="toolbar">
+    <div class="seg" role="group" aria-label="Apparence">
+      <button id="btnLight" class="on" onclick="setTheme('light')">Clair</button>
+      <button id="btnDark" onclick="setTheme('dark')">Sombre</button>
+    </div>
+    <div class="scenarios">
+      <button class="chip on" id="scHome" onclick="applyScenario('home')">Accueil</button>
+      <button class="chip" id="scThink" onclick="applyScenario('thinking')">En réflexion</button>
+      <button class="chip" id="scSpeak" onclick="applyScenario('responding')">En réponse</button>
+      <button class="chip" id="scSearch" onclick="applyScenario('searching')">Recherche Web</button>
+      <button class="chip" id="scMenu" onclick="applyScenario('menu')">Changer de LLM</button>
+    </div>
+  </div>
+
+  <div class="grid">
+    <!-- TÉLÉPHONE 1 : EXPÉRIENCE AU QUOTIDIEN -->
+    <div>
+      <div class="col-title"><span>1. Au quotidien (Chat)</span><span id="leftStateTag">Au repos</span></div>
+      <div class="phone">
+        <div class="screen">
+          <div class="island"></div>
+          <div class="sb"><span>9:41</span><span class="right"><span>5G</span><span>100 %</span></span></div>
+
+          <div class="chat-head">
+            <button class="round-btn" aria-label="Conversations">
+              <svg class="ui-ico" viewBox="0 0 24 24"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+            </button>
+            <button class="model-capsule" onclick="toggleMenu()">
+              <span class="cap-av" id="capAv"></span>
+              <span class="cap-name" id="capName">Qwen3.5 4B</span>
+              <svg class="ui-ico cap-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <button class="round-btn" aria-label="Actions">
+              <svg class="ui-ico" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.4" fill="currentColor" stroke="none"/></svg>
+            </button>
+          </div>
+
+          <div class="chat-body">
+            <div class="menu-scrim" id="menuScrim" onclick="closeMenu()"></div>
+            <div class="model-menu" id="modelMenu"></div>
+            <div id="leftMain" style="display:flex; flex-direction:column; flex:1; min-height:0;"></div>
+            <div class="toast" id="leftToast"></div>
+          </div>
+
+          <div class="composer">
+            <div class="field" id="composerPlaceholder">Écrire à Réflexion…</div>
+            <div class="tools">
+              <div class="tool"><svg class="ui-ico" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></div>
+              <div class="tool"><svg class="ui-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M2.5 12h19M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></div>
+              <div class="spacer"></div>
+              <div class="tool send"><svg class="ui-ico" viewBox="0 0 24 24"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="6 11 12 5 18 11"/></svg></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TÉLÉPHONE 2 : STUDIO D'AVATAR PERSONA -->
+    <div>
+      <div class="col-title"><span>2. Studio d'avatar</span><span>Animé en direct</span></div>
+      <div class="phone">
+        <div class="screen">
+          <div class="island"></div>
+          <div class="sb"><span>9:41</span><span class="right"><span>5G</span><span>100 %</span></span></div>
+
+          <div class="sheet-nav">
+            <h2 id="rightTitle">Créer l'avatar</h2>
+            <div class="nav-tabs">
+              <button id="tabEditor" class="on" onclick="setRightTab('editor')">Éditeur</button>
+              <button id="tabList" onclick="setRightTab('list')">Mes personas</button>
+            </div>
+          </div>
+
+          <div class="studio-scroll" id="rightBody"></div>
+          <div class="toast" id="rightToast"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const TINTS = [
+  { id:'mono',   label:'Monochrome', bgL:'#E8E8EC', bgD:'#34343A', bodyL:'#222226', bodyD:'#F2F2F5', faceL:'#FFFFFF', faceD:'#171717', cheek:'#F472B6' },
+  { id:'indigo', label:'Indigo',     bgL:'#EEF2FF', bgD:'#26294A', bodyL:'#5B5CE6', bodyD:'#818CF8', faceL:'#FFFFFF', faceD:'#171724', cheek:'#FDA4AF' },
+  { id:'sage',   label:'Sauge',      bgL:'#ECFDF5', bgD:'#1E352B', bodyL:'#2E9E6B', bodyD:'#4ADE80', faceL:'#FFFFFF', faceD:'#10241A', cheek:'#FDBA74' },
+  { id:'amber',  label:'Ambre',      bgL:'#FEF3C7', bgD:'#3B2F18', bodyL:'#D97706', bodyD:'#FBBF24', faceL:'#FFFFFF', faceD:'#241A09', cheek:'#FB7185' },
+  { id:'coral',  label:'Corail',     bgL:'#FFEDD5', bgD:'#3D241C', bodyL:'#EA580C', bodyD:'#FB923C', faceL:'#FFFFFF', faceD:'#24120C', cheek:'#FDE047' },
+  { id:'ocean',  label:'Océan',      bgL:'#E0F2FE', bgD:'#193242', bodyL:'#0284C7', bodyD:'#38BDF8', faceL:'#FFFFFF', faceD:'#0C1F2B', cheek:'#F9A8D4' },
+  { id:'plum',   label:'Prune',      bgL:'#F3E8FF', bgD:'#332145', bodyL:'#9333EA', bodyD:'#C084FC', faceL:'#FFFFFF', faceD:'#1D1029', cheek:'#FDBA74' },
+  { id:'rose',   label:'Rose',       bgL:'#FFE4E6', bgD:'#3E1E28', bodyL:'#E11D48', bodyD:'#FB7185', faceL:'#FFFFFF', faceD:'#260F16', cheek:'#FDE68A' }
+];
+
+const SHAPES = [
+  { id:'round', label:'Rond' },
+  { id:'squircle', label:'Galet' },
+  { id:'cloud', label:'Nuage' },
+  { id:'cat', label:'Chaton' },
+  { id:'bot', label:'Robot' }
+];
+
+const EXPRESSIONS = [
+  { id:'happy', label:'Souriant' },
+  { id:'curious', label:'Curieux' },
+  { id:'calm', label:'Serein' },
+  { id:'smart', label:'Malin' }
+];
+
+const ACCESSORIES = [
+  { id:'none', label:'Aucun' },
+  { id:'glasses', label:'Lunettes' },
+  { id:'sparkle', label:'Étincelle' },
+  { id:'beret', label:'Béret' },
+  { id:'lens', label:'Objectif' },
+  { id:'leaf', label:'Feuille' }
+];
+
+const MODELS = [
+  { id:'apple', title:'Apple Intelligence', installed:true, level:null, size:'Intégré', vision:false },
+  { id:'qwen35_2b', title:'Qwen3.5 2B', installed:true, level:2, size:'1,3 Go', vision:false },
+  { id:'qwen35_4b', title:'Qwen3.5 4B', installed:true, level:4, size:'2,7 Go', vision:false },
+  { id:'lfm3-vision', title:'LFM3 VL 2B', installed:true, level:2, size:'1,3 Go', vision:true }
+];
+
+let state = {
+  theme: 'light',
+  scenario: 'home',       // home | thinking | responding | searching | menu
+  previewState: 'thinking', // idle | thinking | responding | searching
+  menuOpen: false,
+  rightTab: 'editor',
+  activePersonaId: 'reflexion',
+  activeModelId: 'qwen35_4b',
+  manualOverride: false,
+  personas: [
+    {
+      id:'quotidien', name:'Quotidien', subtitle:'Simple et rapide',
+      shape:'round', expression:'happy', accessory:'none', tint:'mono',
+      instruction:'Réponds simplement et clairement aux questions du quotidien.',
+      target:'qwen35_2b'
+    },
+    {
+      id:'reflexion', name:'Réflexion', subtitle:'Analyse étape par étape',
+      shape:'squircle', expression:'smart', accessory:'glasses', tint:'indigo',
+      instruction:'Structure ton raisonnement étape par étape avant de conclure.',
+      target:'qwen35_4b'
+    },
+    {
+      id:'redaction', name:'Rédaction', subtitle:'Écrire et reformuler',
+      shape:'cloud', expression:'calm', accessory:'beret', tint:'amber',
+      instruction:'Aide à écrire, corriger et reformuler avec un style naturel.',
+      target:'qwen35_2b'
+    },
+    {
+      id:'vision', name:'Vision', subtitle:'Photos et captures',
+      shape:'bot', expression:'curious', accessory:'lens', tint:'ocean',
+      instruction:'Décris précisément les images et réponds à la question.',
+      target:'lfm3-vision'
+    }
+  ],
+  draft: null
+};
+state.draft = clone(state.personas[1]);
+
+function clone(x){ return JSON.parse(JSON.stringify(x)); }
+function getTint(id){ return TINTS.find(t => t.id === id) || TINTS[0]; }
+function getModel(id){ return MODELS.find(m => m.id === id) || MODELS[1]; }
+
+/* ===== Rendu SVG vectoriel d'un petit avatar vivant ===== */
+function renderAvatar(p, size, animState='idle'){
+  const t = getTint(p.tint);
+  const dark = state.theme === 'dark';
+  const bg = dark ? t.bgD : t.bgL;
+  const body = dark ? t.bodyD : t.bodyL;
+  const face = dark ? t.faceD : t.faceL;
+  const compact = size <= 28;
+
+  // Silhouette du corps
+  let bodyPath = '';
+  if (p.shape === 'round') {
+    bodyPath = `<circle cx="32" cy="35" r="20" fill="${body}"/>`;
+  } else if (p.shape === 'squircle') {
+    bodyPath = `<rect x="12" y="15" width="40" height="40" rx="15" fill="${body}"/>`;
+  } else if (p.shape === 'cloud') {
+    bodyPath = `<path d="M18 48h28a11 11 0 0 0 2-21.8A13 13 0 0 0 23 23a10 10 0 0 0-5 25Z" fill="${body}"/>`;
+  } else if (p.shape === 'cat') {
+    bodyPath = `<path d="M16 25 L19 12 L27 20 Q32 18 37 20 L45 12 L48 25 A19 19 0 1 1 16 25 Z" fill="${body}"/>`;
+  } else { // bot
+    bodyPath = `<line x1="32" y1="10" x2="32" y2="16" stroke="${body}" stroke-width="2.6" stroke-linecap="round"/>
+                <circle cx="32" cy="9" r="3" fill="${body}"/>
+                <rect x="13" y="16" width="38" height="36" rx="12" fill="${body}"/>`;
+  }
+
+  // Yeux + pupilles
+  let eyes = '';
+  if (p.expression === 'calm') {
+    eyes = `<path d="M22 33 q3.5 -3 7 0" stroke="${face}" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+            <path d="M35 33 q3.5 -3 7 0" stroke="${face}" stroke-width="2.6" fill="none" stroke-linecap="round"/>`;
+  } else if (p.expression === 'curious') {
+    eyes = `<g class="av-pupils">
+              <circle cx="25.5" cy="33" r="3.2" fill="${face}"/>
+              <circle cx="38.5" cy="32.2" r="4" fill="${face}"/>
+            </g>`;
+  } else if (p.expression === 'smart') {
+    eyes = `<g class="av-pupils">
+              <circle cx="25.5" cy="33" r="2.9" fill="${face}"/>
+              <circle cx="38.5" cy="33" r="2.9" fill="${face}"/>
+              <line x1="22" y1="27.5" x2="28.5" y2="28.2" stroke="${face}" stroke-width="2" stroke-linecap="round"/>
+              <line x1="35.5" y1="28.2" x2="42" y2="27.5" stroke="${face}" stroke-width="2" stroke-linecap="round"/>
+            </g>`;
+  } else { // happy
+    eyes = `<g class="av-pupils">
+              <circle cx="25.5" cy="33" r="3.1" fill="${face}"/>
+              <circle cx="38.5" cy="33" r="3.1" fill="${face}"/>
+            </g>`;
+  }
+
+  // Bouche (s'anime pendant responding)
+  let mouth = '';
+  if (animState === 'responding') {
+    mouth = `<ellipse class="av-mouth" cx="32" cy="41.5" rx="4.2" ry="3" fill="${face}"/>`;
+  } else if (animState === 'thinking') {
+    mouth = `<circle cx="33.5" cy="41.5" r="2.1" fill="${face}"/>`;
+  } else if (p.expression === 'curious') {
+    mouth = `<circle cx="32" cy="41.5" r="2.3" fill="${face}"/>`;
+  } else {
+    mouth = `<path class="av-mouth" d="M27.5 40.5 q4.5 4.2 9 0" stroke="${face}" stroke-width="2.4" fill="none" stroke-linecap="round"/>`;
+  }
+
+  // Accessoire
+  let acc = '';
+  if (!compact) {
+    if (p.accessory === 'glasses') {
+      acc = `<circle cx="25.5" cy="33" r="5.6" fill="none" stroke="${face}" stroke-width="1.8" opacity=".92"/>
+             <circle cx="38.5" cy="33" r="5.6" fill="none" stroke="${face}" stroke-width="1.8" opacity=".92"/>
+             <line x1="31.1" y1="33" x2="32.9" y2="33" stroke="${face}" stroke-width="1.8" opacity=".92"/>`;
+    } else if (p.accessory === 'sparkle') {
+      acc = `<path d="M50 11 l1.3 3.4 3.4 1.3 -3.4 1.3 -1.3 3.4 -1.3-3.4 -3.4-1.3 3.4-1.3z" fill="${body}"/>`;
+    } else if (p.accessory === 'beret') {
+      acc = `<ellipse cx="32" cy="16" rx="14" ry="5" fill="${body}" stroke="${bg}" stroke-width="1.8"/>
+             <line x1="32" y1="10" x2="33.5" y2="12.5" stroke="${body}" stroke-width="2.2" stroke-linecap="round"/>`;
+    } else if (p.accessory === 'lens') {
+      acc = `<circle cx="46" cy="45" r="6" fill="${bg}" stroke="${body}" stroke-width="2"/>
+             <circle cx="46" cy="45" r="2.5" fill="${body}"/>`;
+    } else if (p.accessory === 'leaf') {
+      acc = `<path d="M32 16 C32 9 41 7 43 13 C38 15 35 16 32 16Z" fill="#22C55E"/>`;
+    }
+  }
+
+  // Effets d'état animés (bulles de réflexion, ondes de parole, recherche)
+  const fx = compact ? '' : `
+    <g class="av-fx-think">
+      <circle class="av-dot-1" cx="49" cy="18" r="2.2" fill="${body}"/>
+      <circle class="av-dot-2" cx="54" cy="12" r="3" fill="${body}"/>
+      <circle class="av-dot-3" cx="44" cy="11" r="1.8" fill="${body}"/>
+    </g>
+    <g class="av-fx-speak">
+      <path class="av-wave-1" d="M55 29 q4 6 0 12" stroke="${body}" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+      <path class="av-wave-2" d="M59 26 q5 9 0 18" stroke="${body}" stroke-width="2" fill="none" stroke-linecap="round"/>
+    </g>
+    <g class="av-fx-search">
+      <circle cx="52" cy="14" r="5" fill="none" stroke="${body}" stroke-width="2" stroke-dasharray="6 4"/>
+    </g>
+  `;
+
+  return `
+    <span class="av-wrap av-state-${animState}" style="width:${size}px;height:${size}px;">
+      <svg class="av-svg" viewBox="0 0 64 64">
+        <rect x="2" y="2" width="60" height="60" rx="${Math.round(size < 30 ? 30 : 18)}" fill="${bg}"/>
+        <g class="av-body">
+          ${bodyPath}
+          ${!compact ? `<circle cx="20.5" cy="38.5" r="2.4" fill="${t.cheek}" opacity=".45"/>
+                        <circle cx="43.5" cy="38.5" r="2.4" fill="${t.cheek}" opacity=".45"/>` : ''}
+          <g class="av-eyes">${eyes}</g>
+          ${mouth}
+          ${acc}
+        </g>
+        ${fx}
+      </svg>
+    </span>
+  `;
+}
+
+function showToast(which, msg){
+  const el = document.getElementById(which === 'left' ? 'leftToast' : 'rightToast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('show'), 2000);
+}
+
+function setTheme(t){
+  state.theme = t;
+  document.documentElement.setAttribute('data-theme', t);
+  document.getElementById('btnLight').classList.toggle('on', t === 'light');
+  document.getElementById('btnDark').classList.toggle('on', t === 'dark');
+  render();
+}
+
+function setRightTab(tab){
+  state.rightTab = tab;
+  document.getElementById('tabEditor').classList.toggle('on', tab === 'editor');
+  document.getElementById('tabList').classList.toggle('on', tab === 'list');
+  document.getElementById('rightTitle').textContent = tab === 'editor' ? "Créer l'avatar" : 'Mes personas';
+  renderRight();
+}
+
+function selectPersona(id, fromMenu=false){
+  state.activePersonaId = id;
+  state.manualOverride = false;
+  if (id) {
+    const p = state.personas.find(x => x.id === id);
+    if (p) {
+      state.activeModelId = p.target;
+      state.draft = clone(p);
+    }
+  }
+  if (fromMenu) state.menuOpen = false;
+  render();
+}
+
+function selectModelManually(modelId){
+  state.activeModelId = modelId;
+  state.menuOpen = false;
+  const activeP = state.personas.find(x => x.id === state.activePersonaId);
+  state.manualOverride = Boolean(activeP && activeP.target !== modelId);
+  showToast('left', state.manualOverride && activeP
+    ? `${getModel(modelId).title} · « ${activeP.name} » conservé`
+    : `Modèle : ${getModel(modelId).title}`);
+  render();
+}
+
+function toggleMenu(){ state.menuOpen = !state.menuOpen; renderLeft(); }
+function closeMenu(){ state.menuOpen = false; renderLeft(); }
+
+function applyScenario(name){
+  state.scenario = name;
+  ['scHome','scThink','scSpeak','scSearch','scMenu'].forEach(id => document.getElementById(id).classList.remove('on'));
+  const map = { home:'scHome', thinking:'scThink', responding:'scSpeak', searching:'scSearch', menu:'scMenu' };
+  document.getElementById(map[name]).classList.add('on');
+  state.menuOpen = (name === 'menu');
+  if (name === 'thinking' || name === 'responding' || name === 'searching') {
+    state.previewState = name;
+  } else {
+    state.previewState = 'idle';
+  }
+  render();
+}
+
+function startNewPersona(){
+  state.draft = {
+    id:'custom_' + Date.now(), name:'Milo', subtitle:'Idées créatives & cuisine',
+    shape:'cat', expression:'happy', accessory:'leaf', tint:'sage',
+    instruction:'Propose des idées simples, originales et faciles à réaliser au quotidien.',
+    target:'qwen35_2b'
+  };
+  setRightTab('editor');
+  showToast('right', 'Nouvel avatar prêt à personnaliser');
+}
+
+function saveDraft(){
+  const d = clone(state.draft);
+  d.name = (d.name || '').trim() || 'Mon assistant';
+  d.subtitle = (d.subtitle || '').trim() || 'Assistant personnalisé';
+  const idx = state.personas.findIndex(p => p.id === d.id);
+  if (idx >= 0) state.personas[idx] = d;
+  else state.personas.push(d);
+  selectPersona(d.id);
+  showToast('right', `« ${d.name} » enregistré`);
+}
+
+function renderGauge(level){
+  if (!level) return '';
+  let s = '<span class="gauge">';
+  for (let i=1;i<=5;i++) s += `<i class="${i<=level?'on':''}"></i>`;
+  return s + '</span>';
+}
+
+function renderLeft(){
+  const activeP = state.personas.find(p => p.id === state.activePersonaId) || state.personas[0];
+  const activeM = getModel(state.activeModelId);
+  const chatAnim = (state.scenario === 'thinking' || state.scenario === 'responding' || state.scenario === 'searching')
+    ? state.scenario : 'idle';
+
+  // Capsule en haut
+  document.getElementById('capAv').innerHTML = renderAvatar(activeP, 22, chatAnim);
+  document.getElementById('capName').textContent = activeM.title;
+  const tagMap = { idle:'Au repos', thinking:'Réfléchit…', responding:'Répond…', searching:'Cherche sur le Web…' };
+  document.getElementById('leftStateTag').textContent = state.manualOverride
+    ? 'Modèle changé · avatar gardé'
+    : tagMap[chatAnim];
+
+  // Popover rapide
+  document.getElementById('menuScrim').classList.toggle('show', state.menuOpen);
+  const menu = document.getElementById('modelMenu');
+  menu.classList.toggle('show', state.menuOpen);
+  const personaChips = state.personas.map(p =>
+    `<button class="m-chip ${activeP.id===p.id?'on':''}" onclick="selectPersona('${p.id}',true)">${renderAvatar(p,18,'idle')}<span>${p.name}</span></button>`
+  ).join('');
+  const modelRows = MODELS.map(m => {
+    const sel = m.id === activeM.id;
+    const ico = sel
+      ? '<svg class="ui-ico" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>'
+      : '<svg class="ui-ico" viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="2.5"/><line x1="11" y1="18" x2="13" y2="18"/></svg>';
+    const sub = m.level ? `<span class="sub">${renderGauge(m.level)}<span>${m.vision?'Vision · ':''}${m.size}</span></span>` : '<span class="sub">Sur cet iPhone</span>';
+    return `<button class="menu-item" onclick="selectModelManually('${m.id}')">${ico}<span class="lines"><span class="name">${m.title}</span>${sub}</span></button>`;
+  }).join('');
+  menu.innerHTML = `
+    <div class="menu-sec">Persona actif</div>
+    <div class="menu-chips">${personaChips}</div>
+    <div class="menu-sep"></div>
+    <div class="menu-sec">Modèle de cette conversation</div>
+    ${modelRows}
+  `;
+
+  const main = document.getElementById('leftMain');
+  if (state.scenario === 'home' || state.scenario === 'menu') {
+    const cards = state.personas.map(p => `
+      <button class="p-card ${activeP.id===p.id?'on':''}" onclick="selectPersona('${p.id}')">
+        ${renderAvatar(p, 36, activeP.id===p.id ? 'idle' : 'idle')}
+        <span class="p-meta">
+          <span class="p-name">${p.name}</span>
+          <span class="p-model">${getModel(p.target).title}</span>
+        </span>
+      </button>
+    `).join('');
+    main.innerHTML = `
+      <div class="empty-area">
+        ${renderAvatar(activeP, 86, 'idle')}
+        <div>
+          <p class="hero-title">${activeP.name}</p>
+          <p class="hero-sub">${activeP.subtitle}</p>
+        </div>
+        <div class="route-pill ${state.manualOverride?'override':''}">
+          <span>${state.manualOverride ? 'Modèle ponctuel :' : 'Modèle par défaut :'}</span>
+          <b>${activeM.title}</b>
+        </div>
+        <div class="strip-label"><span>Tes personas</span><span>Tap pour basculer</span></div>
+        <div class="persona-grid">
+          ${cards}
+          <button class="p-card add-card" onclick="startNewPersona()">+ Créer un avatar</button>
+        </div>
+      </div>
+    `;
+  } else {
+    const stateBadge = state.scenario === 'thinking' ? 'Réfléchit…'
+      : state.scenario === 'searching' ? 'Recherche Web…' : 'Écrit…';
+    const aiContent = state.scenario === 'thinking'
+      ? `<div class="thinking-box">Je compare les trois options en tenant compte de ton budget et du temps disponible…</div>`
+      : state.scenario === 'searching'
+      ? `<div class="thinking-box">Vérification des horaires et tarifs récents sur 2 sources…</div>`
+      : `<div class="msg-ai-text">Voici un plan simple en 3 étapes :<br><br><b>1.</b> Commence par les priorités du matin.<br><b>2.</b> Regroupe les petits messages en une seule plage.<br><b>3.</b> Garde 20 min de marge en fin de journée.<span class="cursor-blink"></span></div>`;
+
+    main.innerHTML = `
+      <div class="transcript">
+        <div class="msg-user">Aide-moi à organiser ma journée simplement sans me surcharger.</div>
+        <div class="msg-ai-row">
+          ${renderAvatar(activeP, 42, chatAnim)}
+          <div class="msg-ai-col">
+            <div class="msg-ai-meta">
+              <span class="msg-ai-name">${activeP.name}</span>
+              <span class="msg-ai-state">${stateBadge}</span>
+            </div>
+            ${aiContent}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+  document.getElementById('composerPlaceholder').textContent = `Écrire à ${activeP.name}…`;
+}
+
+function renderRight(){
+  const body = document.getElementById('rightBody');
+  if (state.rightTab === 'list') {
+    body.innerHTML = `
+      ${state.personas.map(p => `
+        <div class="list-item" onclick="editPersona('${p.id}')">
+          ${renderAvatar(p, 42, 'idle')}
+          <div class="grow">
+            <div class="ln">${p.name}</div>
+            <div class="ls">${p.subtitle}</div>
+            <div class="lt">Modèle : ${getModel(p.target).title}</div>
+          </div>
+          <button class="ghost-btn" onclick="event.stopPropagation(); editPersona('${p.id}')">Modifier</button>
+        </div>
+      `).join('')}
+      <button class="primary-btn" onclick="startNewPersona()">+ Nouvel avatar</button>
+      <p class="note-foot">Les animations respectent automatiquement le réglage iOS « Réduire les animations ».</p>
+    `;
+    return;
+  }
+
+  const d = state.draft;
+  const pStates = [
+    ['idle','Repos'], ['thinking','Réflexion'], ['responding','Réponse'], ['searching','Web']
+  ];
+  const swatches = TINTS.map(t => {
+    const col = state.theme === 'dark' ? t.bodyD : t.bodyL;
+    return `<button class="swatch ${d.tint===t.id?'on':''}" style="background:${col};" title="${t.label}" onclick="updateDraft('tint','${t.id}')"></button>`;
+  }).join('');
+
+  body.innerHTML = `
+    <div class="preview-stage">
+      ${renderAvatar(d, 78, state.previewState)}
+      <div class="preview-meta">
+        <div class="pn">${escapeHtml(d.name || 'Mon assistant')}</div>
+        <div class="ps">${escapeHtml(d.subtitle || 'Rôle en une ligne')}</div>
+      </div>
+      <div class="state-pills">
+        ${pStates.map(([k,lbl]) => `<button class="${state.previewState===k?'on':''}" onclick="setPreviewState('${k}')">${lbl}</button>`).join('')}
+      </div>
+    </div>
+
+    <div class="field-grp">
+      <span class="field-lbl">Silhouette & regard</span>
+      <div class="vis-card">
+        <div class="opt-row">
+          ${SHAPES.map(s => `<button class="opt-btn ${d.shape===s.id?'on':''}" onclick="updateDraft('shape','${s.id}')">${s.label}</button>`).join('')}
+        </div>
+        <div class="opt-row">
+          ${EXPRESSIONS.map(e => `<button class="opt-btn ${d.expression===e.id?'on':''}" onclick="updateDraft('expression','${e.id}')">${e.label}</button>`).join('')}
+        </div>
+        <div class="opt-row">
+          ${ACCESSORIES.map(a => `<button class="opt-btn ${d.accessory===a.id?'on':''}" onclick="updateDraft('accessory','${a.id}')">${a.label}</button>`).join('')}
+        </div>
+        <div class="swatch-row">${swatches}</div>
+      </div>
+    </div>
+
+    <div class="field-grp">
+      <span class="field-lbl">Nom & modèle par défaut</span>
+      <input class="input" value="${escapeAttr(d.name)}" placeholder="Nom du persona" oninput="updateDraftText('name', this.value)">
+      <select class="select" onchange="updateDraft('target', this.value)">
+        ${MODELS.map(m => `<option value="${m.id}" ${d.target===m.id?'selected':''}>${m.title}${m.vision?' · Vision':''}</option>`).join('')}
+      </select>
+    </div>
+
+    <div class="field-grp">
+      <span class="field-lbl">Personnalité</span>
+      <textarea class="textarea" oninput="updateDraftText('instruction', this.value)">${escapeHtml(d.instruction)}</textarea>
+    </div>
+
+    <button class="primary-btn" onclick="saveDraft()">Enregistrer et utiliser</button>
+  `;
+}
+
+function setPreviewState(s){ state.previewState = s; renderRight(); }
+function editPersona(id){ const p = state.personas.find(x => x.id === id); if (p){ state.draft = clone(p); setRightTab('editor'); } }
+function updateDraft(k, v){ state.draft[k] = v; renderRight(); }
+function updateDraftText(k, v){
+  state.draft[k] = v;
+  const pn = document.querySelector('.preview-meta .pn');
+  if (k === 'name' && pn) pn.textContent = v || 'Mon assistant';
+}
+function escapeHtml(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function escapeAttr(s){ return escapeHtml(s).replace(/"/g,'&quot;'); }
+
+function render(){ renderLeft(); renderRight(); }
+render();
+</script>
+</body>
+</html>
