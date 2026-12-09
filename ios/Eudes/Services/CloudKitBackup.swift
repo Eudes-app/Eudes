@@ -52,15 +52,22 @@ final class CloudKitBackup: ObservableObject {
     }
 
     /// Pousse l'historique sérialisé (JSON) vers CloudKit dans la base privée.
+    /// Crée le record s'il n'existe pas encore, sinon le met à jour.
     func uploadBackup(jsonData: Data) async throws {
         guard isEnabled else { return }
-        // Écriture dans un fichier temporaire puis upload comme CKAsset
         let tempURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("eudes-backup-\(UUID().uuidString).json")
         try jsonData.write(to: tempURL, options: .atomic)
         defer { try? FileManager.default.removeItem(at: tempURL) }
+
         let asset = CKAsset(fileURL: tempURL)
-        let record = try await database.record(for: Self.recordID)
+        let record: CKRecord
+        do {
+            record = try await database.record(for: Self.recordID)
+        } catch {
+            // Le record n'existe pas encore : on le crée.
+            record = CKRecord(recordType: Self.recordType, recordID: Self.recordID)
+        }
         record["payload"] = asset
         record["schemaVersion"] = 1
         record["uploadedAt"] = Date()

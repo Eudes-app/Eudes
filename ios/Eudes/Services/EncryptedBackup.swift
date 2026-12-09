@@ -1,6 +1,7 @@
 import Foundation
 import CryptoKit
 import Security
+import CommonCrypto
 
 /// Service de chiffrement/déchiffrement pour l'export chiffré de l'historique (issue #112, Option A).
 /// Chiffrement symétrique AES-256-GCM via CryptoKit, clé dérivée du mot de passe par PBKDF2-HMAC-SHA256.
@@ -50,7 +51,7 @@ enum EncryptedBackup {
     /// Taille maximale d'un fichier d'export (500 Mo)
     static let maxFileSize = 500 * 1024 * 1024
 
-    // MARK: - Dérivation de clé (PBKDF2-HMAC-SHA256 via Security)
+    // MARK: - Dérivation de clé (PBKDF2-HMAC-SHA256 via CommonCrypto)
 
     /// Dérive une clé AES-256 à partir du mot de passe et du sel via PBKDF2-HMAC-SHA256.
     static func deriveKey(password: String, salt: Data, iterations: Int = pbkdf2Iterations) throws -> SymmetricKey {
@@ -61,13 +62,13 @@ enum EncryptedBackup {
                 passwordData.withUnsafeBytes { passwordBytes in
                     CCKeyDerivationPBKDF(
                         CCPBKDFAlgorithm(kCCPBKDF2),
-                        passwordBytes.bindMemory(to: Int8.self).baseAddress.map { UnsafePointer($0) } ?? nil,
+                        passwordBytes.baseAddress.map { UnsafePointer($0) },
                         passwordData.count,
-                        saltBytes.bindMemory(to: UInt8.self).baseAddress,
+                        saltBytes.baseAddress,
                         salt.count,
                         CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256),
                         UInt32(iterations),
-                        derivedKeyBytes.bindMemory(to: UInt8.self).baseAddress,
+                        derivedKeyBytes.baseAddress,
                         derivedKeyData.count
                     )
                 }
@@ -81,10 +82,6 @@ enum EncryptedBackup {
 
     /// Chiffre les données JSON de l'historique avec le mot de passe.
     /// Retourne le fichier .eudesenc complet (magic + sel + nonce + ciphertext + tag).
-    /// - Parameters:
-    ///   - jsonData: les données JSON à chiffrer (AppData sérialisé)
-    ///   - password: le mot de passe utilisateur (minimum 40 bits d'entropie requis)
-    /// - Returns: les octets du fichier chiffré
     static func encrypt(jsonData: Data, password: String) throws -> Data {
         let entropy = PasswordEntropy.bits(password)
         guard entropy >= minimumEntropyBits else {
@@ -97,7 +94,7 @@ enum EncryptedBackup {
         var output = Data()
         output.append(magic)
         output.append(salt)
-        output.append(sealed.nonce.withUnsafeBytes { Data($0) })
+        output.append(Data(sealed.nonce))
         output.append(sealed.ciphertext)
         output.append(sealed.tag)
         return output
@@ -106,26 +103,17 @@ enum EncryptedBackup {
     // MARK: - Déchiffrement
 
     /// Déchiffre un fichier .eudesenc avec le mot de passe.
-    /// - Parameters:
-    ///   - fileData: les octets du fichier .eudesenc
-    ///   - password: le mot de passe
-    /// - Returns: les données JSON déchiffrées
     static func decrypt(fileData: Data, password: String) throws -> Data {
-        guard fileData.count > magic.count + saltSize + nonceSize + 16 else {
-            throw BackupError.invalidFileFormat
-        }
-        guard fileData.prefix(magic.count) == magic else {
-            throw BackupError.invalidFileFormat
-        }
+        let headerSize = magic.count + saltSize + nonceSize + 16
+        guard fileData.count > headerSize else { throw BackupError.invalidFileFormat }
+        guard fileData.prefix(magic.count) == magic else { throw BackupError.invalidFileFormat }
         var offset = magic.count
         let salt = fileData.subdata(in: offset..<offset + saltSize)
         offset += saltSize
         let nonceData = fileData.subdata(in: offset..<offset + nonceSize)
         offset += nonceSize
-        let tagSize = 16
-        guard fileData.count > offset + tagSize else { throw BackupError.invalidFileFormat }
-        let ciphertext = fileData.subdata(in: offset..<fileData.count - tagSize)
-        let tag = fileData.suffix(tagSize)
+        let ciphertext = fileData.subdata(in: offset..<fileData.count - 16)
+        let tag = fileData.suffix(16)
 
         let key = try deriveKey(password: password, salt: salt)
         let nonce = try AES.GCM.Nonce(data: nonceData)
@@ -139,13 +127,6 @@ enum EncryptedBackup {
 
     // MARK: - Helpers
 
-    /// Génère des octets aléatoires cryptographiquement sûrs.
-    static func randomBytes(count: Int) -> Data {
-        var data = Data(count: count)
-        _ = data.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, count, $0.baseAddress!) }
-        return data
-    }
-
     /// Nom de fichier d'export suggéré, ex. eudes-export-2026-12-09.eudesenc
     static func suggestedFileName(date: Date = Date()) -> String {
         let formatter = DateFormatter()
@@ -154,10 +135,10 @@ enum EncryptedBackup {
     }
 }
 
-// MARK: - CommonCrypto bridge
-import CommonCrypto
+// MARK: - Random bytes helper
 
 private extension Data {
+    /// Génère des octets aléatoires cryptographiquement sûrs via SecRandomCopyBytes.
     static func randomBytes(count: Int) -> Data {
         var data = Data(count: count)
         _ = data.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, count, $0.baseAddress!) }
