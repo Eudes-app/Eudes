@@ -2,38 +2,81 @@ import XCTest
 @testable import Eudes
 
 /// Tests pour le parsing des tool_calls dans les chunks SSE (fix #105).
-/// Avant le fix, CompletionChunk.Delta ignorait le champ tool_calls :
-/// les modèles locaux (Qwen via llama.cpp) ne pouvaient pas signaler leurs appels.
+/// Avant le fix, les tool_calls streamés par les modèles locaux (Qwen via llama.cpp)
+/// étaient ignorés : aucun mécanisme ne les extrayait du delta.
 final class SSEDecoderToolCallsTests: XCTestCase {
 
+    // Construit un payload SSE Chat Completions avec les tool_calls donnés.
+    private func chunkPayload(toolCalls: [[String: Any]]?, content: String? = nil) -> String {
+        var delta: [String: Any] = [:]
+        if let content { delta["content"] = content }
+        if let toolCalls { delta["tool_calls"] = toolCalls }
+        let choice: [String: Any] = ["delta": delta, "finish_reason": NSNull()]
+        let chunk: [String: Any] = ["choices": [choice]]
+        let data = try! JSONSerialization.data(withJSONObject: chunk)
+        return String(data: data, encoding: .utf8)!
+    }
+
+    private func webSearchCall(id: String, query: String, index: Int? = nil) -> [String: Any] {
+        var call: [String: Any] = [
+            "id": id,
+            "type": "function",
+            "function": [
+                "name": "web_search",
+                "arguments": "{\"query\":\"" + query + "\"}"
+            ]
+        ]
+        if let index { call["index"] = index }
+        return call
+    }
+
     func testParseToolCallsWebSearch() {
-        let payload = #"{"choices":[{"delta":{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"web_search","arguments":"{"query":"météo Paris"}"}}]},"finish_reason":null}]}"#
+        let payload = chunkPayload(toolCalls: [webSearchCall(id: "call_1", query: "météo Paris")])
         let calls = CompletionChunk.parseToolCalls(payload)
         XCTAssertNotNil(calls)
         XCTAssertEqual(calls?.count, 1)
         XCTAssertEqual(calls?.first?.id, "call_1")
-        XCTAssertEqual(calls?.first?.function?.name, "web_search")
-        XCTAssertEqual(calls?.first?.function?.arguments, "{\"query\":\"météo Paris\"}")
+        XCTAssertEqual(calls?.first?.name, "web_search")
+        XCTAssertEqual(calls?.first?.arguments, "{\"query\":\"météo Paris\"}")
     }
 
     func testParseToolCallsWebFetch() {
-        let payload = #"{"choices":[{"delta":{"tool_calls":[{"id":"call_2","type":"function","function":{"name":"web_fetch","arguments":"{"source":3}"}}]}}]}"#
-        let calls = CompletionChunk.parseToolCalls(payload)
-        XCTAssertEqual(calls?.first?.function?.name, "web_fetch")
-        XCTAssertEqual(calls?.first?.function?.arguments, "{\"source\":3}")
+        let call: [String: Any] = [
+            "id": "call_2", "type": "function",
+            "function": ["name": "web_fetch", "arguments": "{\"source\":3}"]
+        ]
+        let calls = CompletionChunk.parseToolCalls(chunkPayload(toolCalls: [call]))
+        XCTAssertEqual(calls?.first?.name, "web_fetch")
+        XCTAssertEqual(calls?.first?.arguments, "{\"source\":3}")
     }
 
     func testParseToolCallsMultipleInOneChunk() {
-        let payload = #"{"choices":[{"delta":{"tool_calls":[{"id":"a","type":"function","function":{"name":"web_search","arguments":"{\"query\":\"a\"}"}},{"id":"b","type":"function","function":{"name":"web_search","arguments":"{\"query\":\"b\"}"}}]}}]}"#
+        let payload = chunkPayload(toolCalls: [
+            webSearchCall(id: "a", query: "a", index: 0),
+            webSearchCall(id: "b", query: "b", index: 1)
+        ])
         let calls = CompletionChunk.parseToolCalls(payload)
         XCTAssertEqual(calls?.count, 2)
         XCTAssertEqual(calls?[0].id, "a")
+        XCTAssertEqual(calls?[0].index, 0)
         XCTAssertEqual(calls?[1].id, "b")
+        XCTAssertEqual(calls?[1].index, 1)
+    }
+
+    func testParseToolCallsContinuationPreservesIndex() {
+        // Chunk de continuation : index + arguments seuls, sans id (streaming)
+        let continuation: [String: Any] = [
+            "index": 1,
+            "function": ["arguments": "{\"query\":\"suite\"}"]
+        ]
+        let calls = CompletionChunk.parseToolCalls(chunkPayload(toolCalls: [continuation]))
+        XCTAssertEqual(calls?.first?.index, 1)
+        XCTAssertNil(calls?.first?.id)
+        XCTAssertEqual(calls?.first?.arguments, "{\"query\":\"suite\"}")
     }
 
     func testParseToolCallsEmptyWhenNoCalls() {
-        let payload = #"{"choices":[{"delta":{"content":"texte normal"},"finish_reason":null}]}"#
-        let calls = CompletionChunk.parseToolCalls(payload)
+        let calls = CompletionChunk.parseToolCalls(chunkPayload(toolCalls: nil, content: "texte normal"))
         XCTAssertNotNil(calls)
         XCTAssertTrue(calls?.isEmpty == true)
     }
@@ -46,29 +89,29 @@ final class SSEDecoderToolCallsTests: XCTestCase {
 
     func testParseToolCallsInvalidPayloadReturnsNil() {
         XCTAssertNil(CompletionChunk.parseToolCalls("pas du json"))
-        XCTAssertNil(CompletionChunk.parseToolCalls(#"{"error":{"message":"bad"}}"#))
-    }
-
-    func testParseToolCallsStreamingDelta() {
-        // Chunk 1 : début de l'appel (nom)
-        let chunk1 = #"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_x","type":"function","function":{"name":"web_search"}}]}}]}"#
-        let calls1 = CompletionChunk.parseToolCalls(chunk1)
-        XCTAssertEqual(calls1?.first?.function?.name, "web_search")
-        XCTAssertNil(calls1?.first?.function?.arguments)
-
-        // Chunk 2 : arguments partiels (streaming)
-        let chunk2 = #"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"query\":\"a"}}]}}]}"#
-        let calls2 = CompletionChunk.parseToolCalls(chunk2)
-        XCTAssertEqual(calls2?.first?.function?.arguments, "{\"query\":\"a")
+        let errorPayload = String(data: try! JSONSerialization.data(withJSONObject: ["error": ["message": "bad"]]), encoding: .utf8)!
+        XCTAssertNil(CompletionChunk.parseToolCalls(errorPayload))
     }
 
     func testParseStillWorksAlongsideToolCalls() {
         // Le parsing texte existant ne doit pas être cassé par la présence de tool_calls
-        let payload = #"{"choices":[{"delta":{"content":"Bonjour","tool_calls":[{"id":"c","type":"function","function":{"name":"web_search","arguments":"{}"}}]},"finish_reason":null}]}"#
+        let payload = chunkPayload(toolCalls: [webSearchCall(id: "c", query: "x")], content: "Bonjour")
         let (text, _, finished, _) = try! CompletionChunk.parse(payload)
         XCTAssertEqual(text, "Bonjour")
         XCTAssertFalse(finished)
         let calls = CompletionChunk.parseToolCalls(payload)
         XCTAssertEqual(calls?.count, 1)
+    }
+
+    func testParseToolCallsToleratesMalformedCall() {
+        // Un tool_call mal formé (function en string au lieu d'objet) ne doit pas faire échouer
+        // l'extraction des autres appels ni le stream texte.
+        let badCall: [String: Any] = ["id": "bad", "function": "pas un objet"]
+        let payload = chunkPayload(toolCalls: [badCall, webSearchCall(id: "ok", query: "test")], content: "Hello")
+        let calls = CompletionChunk.parseToolCalls(payload)
+        XCTAssertEqual(calls?.count, 2) // le call mal formé est quand même retourné (name/arguments nil)
+        XCTAssertEqual(calls?[1].name, "web_search")
+        let (text, _, _, _) = try! CompletionChunk.parse(payload)
+        XCTAssertEqual(text, "Hello")
     }
 }
