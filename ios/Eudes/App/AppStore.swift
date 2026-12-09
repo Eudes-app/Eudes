@@ -165,9 +165,22 @@ final class NoResponseContinuation: ResponseContinuationScheduling {
     func finish(token: UUID, success: Bool) {}
 }
 
+enum PendingEphemeralExitAction: Equatable {
+    case leaveToEmpty
+    case startNewEphemeral
+    case openConversation(Conversation)
+}
+
 @MainActor
 final class AppStore: ObservableObject {
     @Published private(set) var data = AppData()
+    @Published private(set) var isEphemeralMode = false
+    @Published private(set) var ephemeralSessionID: UUID?
+    @Published private var ephemeralConversation: Conversation?
+    @Published private var ephemeralDraftImages: [ImageAttachment] = []
+    @Published private var ephemeralDraftDocuments: [DocumentAttachment] = []
+    @Published var pendingEphemeralExit: PendingEphemeralExitAction?
+    var hasEphemeralMessages: Bool { isEphemeralMode && !(ephemeralConversation?.messages.isEmpty ?? true) }
     @Published private(set) var isGenerating = false
     @Published private(set) var chatWebSearchMode: ChatWebSearchMode
     @Published private(set) var voiceWebSearchMode: VoiceWebSearchMode
@@ -190,7 +203,14 @@ final class AppStore: ObservableObject {
         set {
             guard canToggleConversationWebSearch, !isGenerating, !isPreparingSend else { return }
             if newValue { maybeShowWebSearchEngineNotice() }
-            if let index = currentIndex {
+            if isEphemeralMode {
+                if var conversation = ephemeralConversation {
+                    conversation.webSearchEnabled = newValue
+                    ephemeralConversation = conversation
+                } else {
+                    draftWebSearchEnabled = newValue
+                }
+            } else if let index = currentIndex {
                 let previous = data.conversations[index].webSearchEnabled
                 data.conversations[index].webSearchEnabled = newValue
                 if !persist() { data.conversations[index].webSearchEnabled = previous }
@@ -203,9 +223,22 @@ final class AppStore: ObservableObject {
     var effectiveVoiceWebSearchMode: VoiceWebSearchMode {
         webSearchMasterEnabled ? voiceWebSearchMode : .disabled
     }
+    private func chatWebSearchEnabled(for conversation: Conversation) -> Bool {
+        guard webSearchMasterEnabled else { return false }
+        switch chatWebSearchMode {
+        case .disabled: return false
+        case .allConversations: return true
+        case .perConversation: return conversation.webSearchEnabled ?? false
+        }
+    }
+    private func usesWebSearch(for conversation: Conversation) -> Bool {
+        guard let question = conversation.messages.last(where: { $0.role == .user }) else { return false }
+        return question.isVoiceRequest == true
+            ? effectiveVoiceWebSearchMode.shouldSearch(for: question.text)
+            : chatWebSearchEnabled(for: conversation)
+    }
     var retryUsesWebSearch: Bool {
-        guard let question = current?.messages.last(where: { $0.role == .user }) else { return false }
-        return question.isVoiceRequest == true ? effectiveVoiceWebSearchMode.shouldSearch(for: question.text) : webSearchEnabled
+        current.map { usesWebSearch(for: $0) } ?? false
     }
     func setChatWebSearchMode(_ mode: ChatWebSearchMode) {
         guard !isGenerating, !isPreparingSend else { return }
@@ -274,7 +307,14 @@ final class AppStore: ObservableObject {
         let profileID = model.supportsImages ? ServerProfile.lfmVisionID : ServerProfile.lfmTextID
         data.localModelID = model.id
         data.selectedServerID = profileID
-        if let index = currentIndex {
+        if isEphemeralMode {
+            if var conversation = ephemeralConversation {
+                stampLegacyReasoningSources(in: &conversation)
+                conversation.serverID = profileID
+                conversation.model = model.id
+                ephemeralConversation = conversation
+            }
+        } else if let index = currentIndex {
             stampLegacyReasoningSources(at: index)
             data.conversations[index].serverID = profileID
             data.conversations[index].model = model.id
@@ -314,7 +354,14 @@ final class AppStore: ObservableObject {
             // pas se retrouver avec un modèle de vision, et inversement.
             if data.selectedServerID == ServerProfile.lfmTextID || data.selectedServerID == ServerProfile.lfmVisionID {
                 data.selectedServerID = profileID
-                if let index = currentIndex {
+                if isEphemeralMode {
+                    if var conversation = ephemeralConversation {
+                        stampLegacyReasoningSources(in: &conversation)
+                        conversation.serverID = profileID
+                        conversation.model = replacement.id
+                        ephemeralConversation = conversation
+                    }
+                } else if let index = currentIndex {
                     stampLegacyReasoningSources(at: index)
                     data.conversations[index].serverID = profileID
                     data.conversations[index].model = replacement.id
@@ -836,8 +883,8 @@ final class AppStore: ObservableObject {
     /// Une réponse locale interrompue par le verrouillage doit pouvoir reprendre : la
     /// décharger reviendrait à la recharger dans la seconde.
     private var hasPausedLocalAnswer: Bool {
-        guard let index = currentIndex, let profile = selectedServer, profile.isLocalLFM,
-              let message = data.conversations[index].messages.last else { return false }
+        guard let profile = selectedServer, profile.isLocalLFM,
+              let message = current?.messages.last else { return false }
         return message.role == .assistant && message.state == .interrupted
             && message.resumeLocalAfterUnlock == true
     }
@@ -875,14 +922,17 @@ final class AppStore: ObservableObject {
     private func pauseLocalForForegroundLoss() {
         guard isGenerating, selectedServer?.isLocalLFM == true else { return }
         let cancelled = generation
-        if let index = currentIndex,
-           let message = data.conversations[index].messages.lastIndex(where: { $0.role == .assistant && $0.state == .streaming }) {
-            data.conversations[index].messages[message].resumeLocalAfterUnlock = true
-            pausedLocalAnswerIDs.insert(data.conversations[index].messages[message].id)
+        if let conversationID = current?.id {
+            mutateConversation(conversationID) { conversation in
+                if let message = conversation.messages.lastIndex(where: { $0.role == .assistant && $0.state == .streaming }) {
+                    conversation.messages[message].resumeLocalAfterUnlock = true
+                    pausedLocalAnswerIDs.insert(conversation.messages[message].id)
+                }
+            }
         }
         stop(reason: .protectedData)
         cancelledLocalGeneration = cancelled
-        guard persist() else {
+        guard isEphemeralMode || persist() else {
             notice = "La réponse en pause n’a pas pu être enregistrée. Elle reste en mémoire tant qu'Eudes est ouverte."
             return
         }
@@ -894,13 +944,13 @@ final class AppStore: ObservableObject {
     /// l'utilisateur retrouve la réponse interrompue et la relance lui-même.
     func resumeLocalAfterForegroundReturn() {
         guard localResumeTask == nil, !isGenerating, !isPreparingSend, applicationIsActive(), protectedDataAvailable(),
-              let index = currentIndex, let profile = selectedServer, profile.isLocalLFM,
-              let message = data.conversations[index].messages.last,
+              let active = current, let profile = selectedServer, profile.isLocalLFM,
+              let message = active.messages.last,
               message.role == .assistant, message.state == .interrupted,
               message.resumeLocalAfterUnlock == true,
               pausedLocalAnswerIDs.contains(message.id),
               message.reasoningServerID == profile.id, message.reasoningModel == currentModel else { return }
-        let conversationID = data.conversations[index].id
+        let conversationID = active.id
         let messageID = message.id
         let cancelled = cancelledLocalGeneration
         isPreparingSend = true
@@ -1164,7 +1214,7 @@ final class AppStore: ObservableObject {
         defer { isCheckingSend = false }
         // Capture the target and drafts before any await so a navigation or draft
         // change during context counting or compaction aborts the send.
-        let identity = connectionIdentity, conversation = data.selectedConversationID
+        let identity = connectionIdentity, conversation = current?.id, wasEphemeral = isEphemeralMode
         let images = draftImages, documents = draftDocuments
         let useWeb = webSearchEnabled
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1189,7 +1239,7 @@ final class AppStore: ObservableObject {
                ) {
                 guard !isPreparingSend, !isGenerating,
                       identity == connectionIdentity,
-                      conversation == data.selectedConversationID,
+                      conversation == current?.id, wasEphemeral == isEphemeralMode,
                       images == draftImages, documents == draftDocuments else { return false }
                 if let overflow = Self.standaloneContextOverflowNotice(
                     profile: profile, model: currentModel, message: candidate,
@@ -1211,7 +1261,7 @@ final class AppStore: ObservableObject {
             let measured = await countContext(text: text) ?? assessment.estimatedInput
             guard !isPreparingSend, !isGenerating,
                   identity == connectionIdentity,
-                  conversation == data.selectedConversationID,
+                  conversation == current?.id, wasEphemeral == isEphemeralMode,
                   images == draftImages, documents == draftDocuments else { return false }
             if autoCompactContext, measured * 100 >= budget * ContextUsage.warningPercent {
                 preSendAutoCompactAttempted = true
@@ -1222,7 +1272,7 @@ final class AppStore: ObservableObject {
         isPreparingSend = true
         defer { isPreparingSend = false }
         guard await checkConnection(), identity == connectionIdentity,
-              conversation == data.selectedConversationID,
+              conversation == current?.id, wasEphemeral == isEphemeralMode,
               images == draftImages, documents == draftDocuments else { return false }
         return send(text, useWeb: useWeb, autoCompactAlreadyAttempted: preSendAutoCompactAttempted)
     }
@@ -1234,8 +1284,9 @@ final class AppStore: ObservableObject {
         }
         isPreparingSend = true
         defer { isPreparingSend = false }
-        let identity = connectionIdentity, conversation = data.selectedConversationID
-        guard await checkConnection(), identity == connectionIdentity, conversation == data.selectedConversationID else { return }
+        let identity = connectionIdentity, conversation = current?.id, wasEphemeral = isEphemeralMode
+        guard await checkConnection(), identity == connectionIdentity,
+              conversation == current?.id, wasEphemeral == isEphemeralMode else { return }
         retry()
     }
 
@@ -1371,7 +1422,10 @@ final class AppStore: ObservableObject {
         }
     }
 
-    var current: Conversation? { data.conversations.first { $0.id == data.selectedConversationID } }
+    var current: Conversation? {
+        if isEphemeralMode { return ephemeralConversation }
+        return data.conversations.first { $0.id == data.selectedConversationID }
+    }
     var selectedServer: ServerProfile? {
         let id = current?.serverID ?? data.selectedServerID
         if id == ServerProfile.lfmTextID || id == ServerProfile.lfmVisionID {
@@ -1423,16 +1477,20 @@ final class AppStore: ObservableObject {
     }
 
     private func stampLegacyReasoningSources(at index: Int) {
-        let serverID = data.conversations[index].serverID
-        let model = data.conversations[index].model
+        stampLegacyReasoningSources(in: &data.conversations[index])
+    }
+
+    private func stampLegacyReasoningSources(in conversation: inout Conversation) {
+        let serverID = conversation.serverID
+        let model = conversation.model
         let visible = data.servers.first(where: { $0.id == serverID })?.showsReasoning(for: model) ?? true
-        for i in data.conversations[index].messages.indices {
-            guard data.conversations[index].messages[i].role == .assistant,
-                  data.conversations[index].messages[i].reasoning != nil,
-                  data.conversations[index].messages[i].reasoningServerID == nil else { continue }
-            data.conversations[index].messages[i].reasoningServerID = serverID
-            data.conversations[index].messages[i].reasoningModel = model
-            data.conversations[index].messages[i].reasoningVisibleIfSourceMissing = visible
+        for i in conversation.messages.indices {
+            guard conversation.messages[i].role == .assistant,
+                  conversation.messages[i].reasoning != nil,
+                  conversation.messages[i].reasoningServerID == nil else { continue }
+            conversation.messages[i].reasoningServerID = serverID
+            conversation.messages[i].reasoningModel = model
+            conversation.messages[i].reasoningVisibleIfSourceMissing = visible
         }
     }
 
@@ -1441,7 +1499,13 @@ final class AppStore: ObservableObject {
     }
     func selectDraftModel(_ model: String) {
         guard !isGenerating, !isPreparingSend, let server = selectedServer, modelChoices.contains(model) else { return }
-        if let index = currentIndex {
+        if isEphemeralMode {
+            if var conversation = ephemeralConversation {
+                stampLegacyReasoningSources(in: &conversation)
+                conversation.model = model
+                ephemeralConversation = conversation
+            }
+        } else if let index = currentIndex {
             stampLegacyReasoningSources(at: index)
             data.conversations[index].model = model
         }
@@ -1718,28 +1782,39 @@ final class AppStore: ObservableObject {
         }
     }
 
-    var draftImages: [ImageAttachment] { data.imageDraft ?? [] }
+    var draftImages: [ImageAttachment] { isEphemeralMode ? ephemeralDraftImages : (data.imageDraft ?? []) }
     var canAttachImages: Bool { selectedServer?.supportsImages(currentModel) == true && !isGenerating }
-    func addImage(_ image: ImageAttachment) {
+    func addImage(_ image: ImageAttachment, fromEphemeralSession sessionID: UUID? = nil) {
+        if let sessionID, ephemeralSessionID != sessionID { return }
         guard draftImages.count < ImageAttachment.maxCount else { notice = ImageAttachmentError.limit.localizedDescription; return }
         // Keep an explicitly imported image even if selection changed during import.
-        data.imageDraft = draftImages + [image]
-        _ = persist()
+        if isEphemeralMode {
+            ephemeralDraftImages.append(image)
+        } else {
+            data.imageDraft = draftImages + [image]
+            _ = persist()
+        }
     }
-    func addPastedImage(_ image: ImageAttachment) {
+    func addPastedImage(_ image: ImageAttachment, fromEphemeralSession sessionID: UUID? = nil) {
+        if let sessionID, ephemeralSessionID != sessionID { return }
         // Repeated native paste and thumbnail taps must not duplicate an attachment.
         guard !draftImages.contains(where: { $0.data == image.data }) else { return }
-        addImage(image)
+        addImage(image, fromEphemeralSession: sessionID)
     }
     func removeImage(_ id: UUID) {
-        data.imageDraft = draftImages.filter { $0.id != id }
-        _ = persist()
+        if isEphemeralMode {
+            ephemeralDraftImages.removeAll { $0.id == id }
+        } else {
+            data.imageDraft = draftImages.filter { $0.id != id }
+            _ = persist()
+        }
     }
 
-    var draftDocuments: [DocumentAttachment] { data.documentDraft ?? [] }
+    var draftDocuments: [DocumentAttachment] { isEphemeralMode ? ephemeralDraftDocuments : (data.documentDraft ?? []) }
     var documentExtractBytes: Int { draftDocuments.reduce(0) { $0 + $1.textBytes } }
     var canAttachDocuments: Bool { !isGenerating }
-    func addDocument(_ document: DocumentAttachment) {
+    func addDocument(_ document: DocumentAttachment, fromEphemeralSession sessionID: UUID? = nil) {
+        if let sessionID, ephemeralSessionID != sessionID { return }
         guard draftDocuments.count < DocumentAttachment.maxCount else {
             notice = DocumentAttachmentError.limit.localizedDescription; return
         }
@@ -1751,12 +1826,20 @@ final class AppStore: ObservableObject {
         guard documentExtractBytes + document.textBytes <= DocumentAttachment.maxTotalTextBytes else {
             notice = DocumentAttachmentError.limit.localizedDescription; return
         }
-        data.documentDraft = draftDocuments + [document]
-        _ = persist()
+        if isEphemeralMode {
+            ephemeralDraftDocuments.append(document)
+        } else {
+            data.documentDraft = draftDocuments + [document]
+            _ = persist()
+        }
     }
     func removeDocument(_ id: UUID) {
-        data.documentDraft = draftDocuments.filter { $0.id != id }
-        _ = persist()
+        if isEphemeralMode {
+            ephemeralDraftDocuments.removeAll { $0.id == id }
+        } else {
+            data.documentDraft = draftDocuments.filter { $0.id != id }
+            _ = persist()
+        }
     }
 
     func saveNow() { _ = persist() }
@@ -1804,7 +1887,14 @@ final class AppStore: ObservableObject {
         data.selectedServerID = profile.id
         if data.draftModels == nil { data.draftModels = [:] }
         data.draftModels?[profile.id.uuidString] = profile.model
-        if let index = currentIndex {
+        if isEphemeralMode {
+            if var conversation = ephemeralConversation {
+                stampLegacyReasoningSources(in: &conversation)
+                conversation.serverID = profile.id
+                conversation.model = profile.model
+                ephemeralConversation = conversation
+            }
+        } else if let index = currentIndex {
             stampLegacyReasoningSources(at: index)
             data.conversations[index].serverID = profile.id
             data.conversations[index].model = profile.model
@@ -1862,7 +1952,14 @@ final class AppStore: ObservableObject {
             }
         }
         data.selectedServerID = id
-        if let index = currentIndex {
+        if isEphemeralMode {
+            if var conversation = ephemeralConversation {
+                stampLegacyReasoningSources(in: &conversation)
+                conversation.serverID = id
+                conversation.model = data.draftModels?[id.uuidString] ?? server.model
+                ephemeralConversation = conversation
+            }
+        } else if let index = currentIndex {
             stampLegacyReasoningSources(at: index)
             data.conversations[index].serverID = id
             data.conversations[index].model = data.draftModels?[id.uuidString] ?? server.model
@@ -1875,6 +1972,7 @@ final class AppStore: ObservableObject {
         composerEntryID = UUID()
         resetModelLoading()
         stop(reason: .conversationChanged)
+        clearEphemeralState()
         data.selectedConversationID = nil
         draftWebSearchEnabled = false
         refreshAppleAvailability()
@@ -1886,11 +1984,136 @@ final class AppStore: ObservableObject {
         composerEntryID = UUID()
         resetModelLoading()
         stop(reason: .conversationChanged)
+        clearEphemeralState()
         data.selectedConversationID = conversation.id
         draftWebSearchEnabled = false
         data.selectedServerID = conversation.serverID
         _ = persist()
         resumeLocalAfterForegroundReturn()
+    }
+
+    /// Ouvre une conversation éphémère en mémoire uniquement, jamais écrite dans `workspace.json`.
+    func startEphemeralConversation() {
+        composerEntryID = UUID()
+        resetModelLoading()
+        stop(reason: .conversationChanged)
+        pendingEphemeralExit = nil
+        isEphemeralMode = true
+        ephemeralSessionID = UUID()
+        ephemeralConversation = nil
+        ephemeralDraftImages = []
+        ephemeralDraftDocuments = []
+        draftWebSearchEnabled = false
+        refreshAppleAvailability()
+    }
+
+    /// Purge la conversation éphémère en mémoire et revient à une conversation normale vide.
+    func discardEphemeralConversation() {
+        guard isEphemeralMode else { return }
+        composerEntryID = UUID()
+        resetModelLoading()
+        stop(reason: .conversationChanged)
+        clearEphemeralState()
+        data.selectedConversationID = nil
+        draftWebSearchEnabled = false
+        refreshAppleAvailability()
+        _ = persist()
+    }
+
+    /// Bascule volontairement la conversation éphémère en cours dans l’historique (`workspace.json`).
+    @discardableResult
+    func saveEphemeralConversationToHistory() -> Bool {
+        guard isEphemeralMode, let conversation = ephemeralConversation, !conversation.messages.isEmpty else {
+            discardEphemeralConversation()
+            return false
+        }
+        guard !isGenerating, !isPreparingSend else { return false }
+        let previous = data
+        data.conversations.append(conversation)
+        data.selectedConversationID = conversation.id
+        data.selectedServerID = conversation.serverID
+        guard persist() else {
+            data = previous
+            return false
+        }
+        clearEphemeralState()
+        // Le composeur repart de zéro : un résultat d’amélioration lancé dans la
+        // session éphémère ne doit pas réapparaître dans un brouillon normal.
+        composerEntryID = UUID()
+        return true
+    }
+
+    /// Demande de quitter le mode éphémère : confirme uniquement si au moins un message existe.
+    func requestLeaveEphemeral(_ action: PendingEphemeralExitAction) {
+        if hasEphemeralMessages {
+            pendingEphemeralExit = action
+        } else {
+            performEphemeralExit(action, saveFirst: false)
+        }
+    }
+
+    func confirmEphemeralExit(saveFirst: Bool) {
+        guard let action = pendingEphemeralExit else { return }
+        pendingEphemeralExit = nil
+        performEphemeralExit(action, saveFirst: saveFirst)
+    }
+
+    func cancelEphemeralExit() {
+        pendingEphemeralExit = nil
+    }
+
+    private func performEphemeralExit(_ action: PendingEphemeralExitAction, saveFirst: Bool) {
+        if saveFirst {
+            guard saveEphemeralConversationToHistory() else { return }
+            switch action {
+            case .leaveToEmpty:
+                break
+            case .startNewEphemeral:
+                startEphemeralConversation()
+            case .openConversation(let conversation):
+                selectConversation(conversation)
+            }
+            return
+        }
+        switch action {
+        case .leaveToEmpty:
+            if isEphemeralMode { discardEphemeralConversation() } else { newConversation() }
+        case .startNewEphemeral:
+            startEphemeralConversation()
+        case .openConversation(let conversation):
+            selectConversation(conversation)
+        }
+    }
+
+    private func clearEphemeralState() {
+        pendingEphemeralExit = nil
+        isEphemeralMode = false
+        ephemeralSessionID = nil
+        ephemeralConversation = nil
+        ephemeralDraftImages = []
+        ephemeralDraftDocuments = []
+    }
+
+    private func isEphemeralConversation(_ id: UUID) -> Bool {
+        isEphemeralMode && ephemeralConversation?.id == id
+    }
+
+    @discardableResult
+    private func persistConversation(_ conversationID: UUID) -> Bool {
+        if isEphemeralConversation(conversationID) { return true }
+        return persist()
+    }
+
+    @discardableResult
+    private func mutateConversation(_ conversationID: UUID, _ body: (inout Conversation) -> Void) -> Bool {
+        if isEphemeralMode, var conversation = ephemeralConversation, conversation.id == conversationID {
+            body(&conversation)
+            ephemeralConversation = conversation
+            return true
+        }
+        guard let ci = data.conversations.firstIndex(where: { $0.id == conversationID }) else { return false }
+        body(&data.conversations[ci])
+        return true
     }
 
     /// Restore the visible workspace if saving reports an error. A protection error
@@ -2028,8 +2251,10 @@ final class AppStore: ObservableObject {
 
     @discardableResult private func send(_ text: String, imagesOverride: [ImageAttachment]? = nil,
                                          allowContinuedProcessing: Bool = true, useWeb: Bool = false,
-                                         isVoiceRequest: Bool = false, autoCompactAlreadyAttempted: Bool = false) -> Bool {
+                                         isVoiceRequest: Bool = false, forcePersisted: Bool = false,
+                                         autoCompactAlreadyAttempted: Bool = false) -> Bool {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ephemeral = isEphemeralMode && !forcePersisted
         let documents = imagesOverride == nil ? draftDocuments : []
         guard (!text.isEmpty || !draftImages.isEmpty || !documents.isEmpty), !isGenerating, startupError == nil else { return false }
         guard !hasPendingRemoteResponse else {
@@ -2060,21 +2285,45 @@ final class AppStore: ObservableObject {
             notice = overflow
             return false
         }
+        let existingMessages = current?.modelMessages ?? []
         do {
             if server.isApple {
-                try AppleModelClient.validate(model: currentModel, messages: (current?.modelMessages ?? []) + [candidate])
+                try AppleModelClient.validate(model: currentModel, messages: existingMessages + [candidate])
             } else if server.isLocalLFM {
                 guard let model = LocalModelCatalog.models.first(where: { $0.id == currentModel && $0.id == server.model }) else {
                     throw LocalModelPrompt.PromptError.invalidModel
                 }
-                _ = try LocalModelPrompt.make(model: model, messages: (current?.modelMessages ?? []) + [candidate], instructions: instructions)
+                _ = try LocalModelPrompt.make(model: model, messages: existingMessages + [candidate], instructions: instructions)
             } else {
             _ = try LocalAPIClient.completionRequest(profile: server, key: "", model: currentModel,
-                messages: (current?.modelMessages ?? []) + [candidate], systemPrompt: instructions,
+                messages: existingMessages + [candidate], systemPrompt: instructions,
                 temperature: server.effectiveCreativity, maxTokens: data.requestedMaxTokens)
             }
         } catch { notice = error.localizedDescription; return false }
-        if current == nil {
+        if ephemeral {
+            var conversation = ephemeralConversation ?? Conversation(serverID: server.id, model: currentModel,
+                                                                     webSearchEnabled: draftWebSearchEnabled ? true : nil)
+            if autoCompactAlreadyAttempted {
+                autoCompactAttempted.insert(conversation.id)
+            } else {
+                autoCompactAttempted.remove(conversation.id)
+            }
+            conversation.messages.append(candidate)
+            if imagesOverride == nil {
+                ephemeralDraftImages = []
+                ephemeralDraftDocuments = []
+            }
+            if conversation.messages.count == 1 {
+                conversation.title = text.isEmpty
+                    ? (documents.first?.name ?? "Image")
+                    : String(text.replacingOccurrences(of: "\n", with: " ").prefix(55))
+            }
+            conversation.updatedAt = Date()
+            ephemeralConversation = conversation
+            beginReply(allowContinuedProcessing: allowContinuedProcessing)
+            return true
+        }
+        if currentIndex == nil {
             let conversation = Conversation(serverID: server.id, model: currentModel,
                                             webSearchEnabled: draftWebSearchEnabled ? true : nil)
             data.conversations.append(conversation)
@@ -2098,7 +2347,7 @@ final class AppStore: ObservableObject {
         }
         data.conversations[index].updatedAt = Date()
         guard persist() else { data = beforeSend; return false }
-        beginReply(allowContinuedProcessing: allowContinuedProcessing)
+        beginReply(allowContinuedProcessing: allowContinuedProcessing, forcePersisted: forcePersisted)
         return true
     }
 
@@ -2151,7 +2400,8 @@ final class AppStore: ObservableObject {
         }
         data.selectedConversationID = conversation.id
         guard send(text, imagesOverride: [], allowContinuedProcessing: false,
-                   useWeb: effectiveVoiceWebSearchMode.shouldSearch(for: text), isVoiceRequest: true) else {
+                   useWeb: effectiveVoiceWebSearchMode.shouldSearch(for: text), isVoiceRequest: true,
+                   forcePersisted: true) else {
             data = previous
             throw EudesShortcutError.sendFailed
         }
@@ -2173,11 +2423,15 @@ final class AppStore: ObservableObject {
     }
 
     private func retry() {
-        guard !isGenerating, !hasPendingRemoteResponse, let index = currentIndex, selectedServer != nil else { return }
-        if data.conversations[index].messages.last?.role == .assistant {
-            data.conversations[index].messages.removeLast()
+        guard !isGenerating, !hasPendingRemoteResponse, let active = current, selectedServer != nil else { return }
+        var hasUserMessage = false
+        mutateConversation(active.id) { conversation in
+            if conversation.messages.last?.role == .assistant {
+                conversation.messages.removeLast()
+            }
+            hasUserMessage = conversation.messages.last?.role == .user
         }
-        guard data.conversations[index].messages.last?.role == .user else { return }
+        guard hasUserMessage else { return }
         beginReply()
     }
 
@@ -2236,19 +2490,28 @@ final class AppStore: ObservableObject {
         }
     }
 
-    private func beginReply(allowContinuedProcessing: Bool = true, resuming resumeID: UUID? = nil) {
-        guard let index = currentIndex, let profile = selectedServer else { return }
-        let resumed = resumeID.flatMap { id in data.conversations[index].messages.last(where: { $0.id == id && $0.resumeLocalAfterUnlock == true }) }
+    private func beginReply(allowContinuedProcessing: Bool = true, resuming resumeID: UUID? = nil,
+                            forcePersisted: Bool = false) {
+        let ephemeral = isEphemeralMode && !forcePersisted
+        guard let active = (ephemeral ? ephemeralConversation : currentIndex.map { data.conversations[$0] }),
+              let profile = selectedServer else { return }
+        let conversationID = active.id
+        let resumed = resumeID.flatMap { id in active.messages.last(where: { $0.id == id && $0.resumeLocalAfterUnlock == true }) }
         if resumeID != nil && resumed == nil { return }
-        if resumed == nil, let questionIndex = data.conversations[index].messages.lastIndex(where: { $0.role == .user }) {
-            let useWeb = retryUsesWebSearch
-            data.conversations[index].messages[questionIndex].webSearchRequested = useWeb ? true : nil
+        if resumed == nil {
+            let useWeb = usesWebSearch(for: active)
+            mutateConversation(conversationID) { conversation in
+                if let questionIndex = conversation.messages.lastIndex(where: { $0.role == .user }) {
+                    conversation.messages[questionIndex].webSearchRequested = useWeb ? true : nil
+                }
+            }
         }
-        let conversationID = data.conversations[index].id
-        let model = data.conversations[index].model
-        let history = data.conversations[index].modelMessages
+        guard let updatedActive = (ephemeral ? ephemeralConversation : data.conversations.first { $0.id == conversationID }) else { return }
+        let model = updatedActive.model
+        let history = updatedActive.modelMessages
         let searchQuestion = history.last(where: { $0.role == .user })
         let needsWeb = searchQuestion?.webSearchRequested == true && (resumed == nil || resumed?.webContext == nil)
+        let usesBackground = !ephemeral && profile.usesOpenAIBackground
         var placeholder = resumed ?? ChatMessage(role: .assistant, text: "", state: .streaming,
                                       reasoningServerID: profile.id, reasoningModel: model,
                                       reasoningVisibleIfSourceMissing: profile.showsReasoning(for: model))
@@ -2260,20 +2523,26 @@ final class AppStore: ObservableObject {
         if needsWeb { placeholder.webResearchTrace = WebResearchTrace() }
         else if resumed == nil { placeholder.webResearchTrace = nil }
         let placeholderID = placeholder.id
-        if profile.usesOpenAIBackground && !needsWeb { placeholder.remoteSubmissionPending = true }
-        if let resumed, let existing = data.conversations[index].messages.firstIndex(where: { $0.id == resumed.id }) {
-            data.conversations[index].messages[existing] = placeholder
-        } else { data.conversations[index].messages.append(placeholder) }
-        guard persist() else {
-            if let existing = data.conversations[index].messages.firstIndex(where: { $0.id == placeholder.id }) {
-                data.conversations[index].messages[existing].state = .failed
+        if usesBackground && !needsWeb { placeholder.remoteSubmissionPending = true }
+        mutateConversation(conversationID) { conversation in
+            if let resumed, let existing = conversation.messages.firstIndex(where: { $0.id == resumed.id }) {
+                conversation.messages[existing] = placeholder
+            } else {
+                conversation.messages.append(placeholder)
+            }
+        }
+        guard persistConversation(conversationID) else {
+            mutateConversation(conversationID) { conversation in
+                if let existing = conversation.messages.firstIndex(where: { $0.id == placeholder.id }) {
+                    conversation.messages[existing].state = .failed
+                }
             }
             return
         }
         invalidateConnection()
         let token = UUID()
         generationID = token
-        generationIsRemote = profile.usesOpenAIBackground && !needsWeb
+        generationIsRemote = usesBackground && !needsWeb
         continuedGenerationID = nil
         isGenerating = true
         isSearchingWeb = needsWeb
@@ -2287,7 +2556,7 @@ final class AppStore: ObservableObject {
         }
         // Continuous tasks must originate in the foreground from a user's action.
         // Apple on-device inference has different background resource requirements.
-        if allowContinuedProcessing && !profile.isOnDevice && !profile.usesOpenAIBackground && applicationIsActive() {
+        if allowContinuedProcessing && !profile.isOnDevice && !usesBackground && applicationIsActive() {
             responseContinuation.start(token: token, onGranted: { [weak self] granted in
                 guard let self, self.generationID == granted else { return }
                 self.continuedGenerationID = granted
@@ -2325,27 +2594,35 @@ final class AppStore: ObservableObject {
                         model: model, messages: history, systemPrompt: researchPrompt,
                         temperature: temperature, maxTokens: maxTokens, maximumToolCalls: maximumToolCalls,
                         onTrace: { [weak self] trace in
-                            guard let self, self.generationID == token,
-                                  let ci = self.data.conversations.firstIndex(where: { $0.id == conversationID }),
-                                  let mi = self.data.conversations[ci].messages.firstIndex(where: { $0.id == placeholderID }) else { return }
-                            self.data.conversations[ci].messages[mi].webResearchTrace = trace
+                            guard let self, self.generationID == token else { return }
+                            var updated = false
+                            self.mutateConversation(conversationID) { conversation in
+                                guard let mi = conversation.messages.firstIndex(where: { $0.id == placeholderID }) else { return }
+                                conversation.messages[mi].webResearchTrace = trace
+                                updated = true
+                            }
+                            guard updated else { return }
                             self.webResearchTrace = trace
                             // Persist activity independently of sources, including failures and zero calls.
-                            _ = self.persist()
+                            _ = self.persistConversation(conversationID)
                         })
                     try Task.checkCancellation()
-                    guard self.generationID == token,
-                          let ci = self.data.conversations.firstIndex(where: { $0.id == conversationID }),
-                          let mi = self.data.conversations[ci].messages.firstIndex(where: { $0.id == placeholder.id }) else { return }
+                    guard self.generationID == token else { return }
                     requestHistory = HybridWebResearch.appending(context, to: history)
                     try HybridWebResearch.validateContext(profile: profile, model: model,
                         messages: requestHistory, instructions: requestPrompt, maxTokens: maxTokens)
-                    self.data.conversations[ci].messages[mi].webContext = context
-                    if profile.usesOpenAIBackground {
-                        self.data.conversations[ci].messages[mi].remoteSubmissionPending = true
-                        self.generationIsRemote = true
+                    var applied = false
+                    self.mutateConversation(conversationID) { conversation in
+                        guard let mi = conversation.messages.firstIndex(where: { $0.id == placeholder.id }) else { return }
+                        conversation.messages[mi].webContext = context
+                        if usesBackground {
+                            conversation.messages[mi].remoteSubmissionPending = true
+                            self.generationIsRemote = true
+                        }
+                        applied = true
                     }
-                    guard self.persist() else { throw EudesError.storage("") }
+                    guard applied else { return }
+                    guard self.persistConversation(conversationID) else { throw EudesError.storage("") }
                     self.isSearchingWeb = false
                 }
                 let onText: @MainActor (String) -> Void = { [weak self] text in
@@ -2357,7 +2634,7 @@ final class AppStore: ObservableObject {
                             text: text.count < preservedText.count ? preservedText : text, state: .streaming)
                         if Date().timeIntervalSince(self.lastCheckpoint) >= 1 {
                             self.lastCheckpoint = Date()
-                            _ = self.persist()
+                            _ = self.persistConversation(conversationID)
                         }
                     }
                 let onReasoning: @MainActor (String) -> Void = { [weak self] reasoning in
@@ -2369,16 +2646,17 @@ final class AppStore: ObservableObject {
                             reasoning: reasoning.count < preservedReasoning.count ? preservedReasoning : reasoning, state: .streaming)
                         if Date().timeIntervalSince(self.lastCheckpoint) >= 1 {
                             self.lastCheckpoint = Date()
-                            _ = self.persist()
+                            _ = self.persistConversation(conversationID)
                         }
                     }
                 let onUsage: @MainActor (TokenUsage) -> Void = { [weak self] usage in
-                        guard let self, self.generationID == token,
-                              let ci = self.data.conversations.firstIndex(where: { $0.id == conversationID }),
-                              let mi = self.data.conversations[ci].messages.firstIndex(where: { $0.id == placeholder.id }) else { return }
-                        self.data.conversations[ci].messages[mi].usage = usage
+                        guard let self, self.generationID == token else { return }
+                        self.mutateConversation(conversationID) { conversation in
+                            guard let mi = conversation.messages.firstIndex(where: { $0.id == placeholder.id }) else { return }
+                            conversation.messages[mi].usage = usage
+                        }
                     }
-                if profile.usesOpenAIBackground {
+                if usesBackground {
                     let baseURL = try LocalEndpoint(profile.baseURL, allowsHTTP: profile.allowsHTTP).baseURL.absoluteString
                     try await self.recoverableClient.start(profile: profile, key: key, model: model,
                         messages: requestHistory, systemPrompt: requestPrompt, temperature: temperature, maxTokens: maxTokens,
@@ -2389,10 +2667,11 @@ final class AppStore: ObservableObject {
                                 profile: profile, baseURL: baseURL, key: key)
                         }, onText: onText, onReasoning: onReasoning, onUsage: onUsage)
                     guard self.generationID == token else { return }
-                    if let ci = self.data.conversations.firstIndex(where: { $0.id == conversationID }),
-                       let mi = self.data.conversations[ci].messages.firstIndex(where: { $0.id == placeholder.id }) {
-                        self.data.conversations[ci].messages[mi].remoteResponse = nil
-                        self.data.conversations[ci].messages[mi].remoteSubmissionPending = nil
+                    self.mutateConversation(conversationID) { conversation in
+                        if let mi = conversation.messages.firstIndex(where: { $0.id == placeholder.id }) {
+                            conversation.messages[mi].remoteResponse = nil
+                            conversation.messages[mi].remoteSubmissionPending = nil
+                        }
                     }
                 } else {
                     try await self.engine(for: profile).streamWithReasoning(profile: profile, key: key, model: model,
@@ -2401,9 +2680,10 @@ final class AppStore: ObservableObject {
                 }
                 if resumed != nil {
                     if latestText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        if let ci = self.data.conversations.firstIndex(where: { $0.id == conversationID }),
-                           let mi = self.data.conversations[ci].messages.firstIndex(where: { $0.id == placeholder.id }) {
-                            self.data.conversations[ci].messages[mi].failureDetail = "La reprise n’a pas produit de réponse visible. Le texte précédent est conservé."
+                        self.mutateConversation(conversationID) { conversation in
+                            if let mi = conversation.messages.firstIndex(where: { $0.id == placeholder.id }) {
+                                conversation.messages[mi].failureDetail = "La reprise n’a pas produit de réponse visible. Le texte précédent est conservé."
+                            }
                         }
                         self.finish(token: token, conversationID: conversationID, messageID: placeholder.id, state: .interrupted)
                         return
@@ -2422,23 +2702,23 @@ final class AppStore: ObservableObject {
                     DiagnosticLog.record(error, context: searchFailed ? "échec de la recherche Web" : "échec de la génération")
                 }
                 var isRecoverable = false
-                if let ci = self.data.conversations.firstIndex(where: { $0.id == conversationID }),
-                   let mi = self.data.conversations[ci].messages.firstIndex(where: { $0.id == placeholder.id }) {
-                    isRecoverable = self.data.conversations[ci].messages[mi].remoteResponse != nil
+                self.mutateConversation(conversationID) { conversation in
+                    guard let mi = conversation.messages.firstIndex(where: { $0.id == placeholder.id }) else { return }
+                    isRecoverable = conversation.messages[mi].remoteResponse != nil
                     if searchFailed {
-                        self.data.conversations[ci].messages[mi].remoteSubmissionPending = nil
-                        self.data.conversations[ci].messages[mi].failureDetail = cancelled ? "Recherche Web arrêtée." : safeSearchDetail
+                        conversation.messages[mi].remoteSubmissionPending = nil
+                        conversation.messages[mi].failureDetail = cancelled ? "Recherche Web arrêtée." : safeSearchDetail
                     } else if isRecoverable {
-                        self.data.conversations[ci].messages[mi].failureDetail = "Le flux a été interrompu. Eudes va essayer de récupérer la réponse du serveur."
+                        conversation.messages[mi].failureDetail = "Le flux a été interrompu. Eudes va essayer de récupérer la réponse du serveur."
                     } else if self.remoteSubmissionDefinitelyRejected(error) {
-                        self.data.conversations[ci].messages[mi].remoteSubmissionPending = nil
-                        self.data.conversations[ci].messages[mi].failureDetail = generationFailureDetail(error)
+                        conversation.messages[mi].remoteSubmissionPending = nil
+                        conversation.messages[mi].failureDetail = generationFailureDetail(error)
                     } else if case EudesError.storage = error {
-                        self.data.conversations[ci].messages[mi].failureDetail = friendlyError(error)
-                    } else if profile.usesOpenAIBackground {
-                        self.data.conversations[ci].messages[mi].failureDetail = "Le serveur n’a pas confirmé l’identifiant de la réponse. Elle peut être encore en cours ; Eudes n’a pas renvoyé la question."
+                        conversation.messages[mi].failureDetail = friendlyError(error)
+                    } else if usesBackground {
+                        conversation.messages[mi].failureDetail = "Le serveur n’a pas confirmé l’identifiant de la réponse. Elle peut être encore en cours ; Eudes n’a pas renvoyé la question."
                     } else {
-                        self.data.conversations[ci].messages[mi].failureDetail = cancelled
+                        conversation.messages[mi].failureDetail = cancelled
                             ? "La génération a été annulée. La cause exacte n’a pas été communiquée à Eudes."
                             : generationFailureDetail(error)
                     }
@@ -2448,14 +2728,25 @@ final class AppStore: ObservableObject {
                 if isRecoverable {
                     if self.applicationIsActive() { self.recoverPendingResponses() }
                 } else if !cancelled, case EudesError.contextExceeded = error {
-                    if let ci = self.data.conversations.firstIndex(where: { $0.id == conversationID }),
-                       let mi = self.data.conversations[ci].messages.firstIndex(where: { $0.id == placeholder.id }) {
-                        let emptyReply = self.data.conversations[ci].messages[mi].text
+                    let ephemeral = self.isEphemeralConversation(conversationID)
+                    var emptyReply = false
+                    var standaloneRejection: ChatMessage?
+                    self.mutateConversation(conversationID) { conversation in
+                        guard let mi = conversation.messages.firstIndex(where: { $0.id == placeholder.id }) else { return }
+                        emptyReply = conversation.messages[mi].text
                             .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        if emptyReply, self.data.conversations[ci].messages.count == 2, mi == 1,
-                           self.data.conversations[ci].messages[0].role == .user,
-                           self.data.conversations[ci].messages[0].isVoiceRequest != true {
-                            let rejected = self.data.conversations[ci].messages[0]
+                        if emptyReply, conversation.messages.count == 2, mi == 1,
+                           conversation.messages[0].role == .user,
+                           conversation.messages[0].isVoiceRequest != true {
+                            standaloneRejection = conversation.messages[0]
+                        }
+                    }
+                    if let rejected = standaloneRejection {
+                        if ephemeral {
+                            // Rien à retirer de l’historique : l’échange éphémère reste
+                            // visible et seule l’explication du dépassement s’affiche.
+                            self.notice = Self.standaloneContextOverflowFallbackNotice(profile: profile, model: model)
+                        } else if let ci = self.data.conversations.firstIndex(where: { $0.id == conversationID }) {
                             self.data.conversations.remove(at: ci)
                             if self.data.selectedConversationID == conversationID {
                                 self.data.selectedConversationID = nil
@@ -2468,17 +2759,21 @@ final class AppStore: ObservableObject {
                                 profile: profile, model: model, message: rejected,
                                 instructions: prompt, requestedOutput: maxTokens
                             ) ?? Self.standaloneContextOverflowFallbackNotice(profile: profile, model: model)
-                        } else {
-                            self.data.conversations[ci].messages[mi].contextLimitReached = true
-                            self.data.conversations[ci].messages[mi].failureDetail = EudesError.contextExceeded.localizedDescription
-                            _ = self.persist()
-                            // Le mode automatique retente une fois ; un second échec rend la
-                            // main à la carte « Contexte plein » au lieu de boucler.
-                            if self.autoCompactContext, !profile.isApple,
-                               !self.autoCompactAttempted.contains(conversationID) {
-                                self.autoCompactAttempted.insert(conversationID)
-                                Task { _ = await self.compactContext(conversationID: conversationID, retry: true, silentOnRejection: true) }
+                        }
+                    } else {
+                        self.mutateConversation(conversationID) { conversation in
+                            if let mi = conversation.messages.firstIndex(where: { $0.id == placeholder.id }) {
+                                conversation.messages[mi].contextLimitReached = true
+                                conversation.messages[mi].failureDetail = EudesError.contextExceeded.localizedDescription
                             }
+                        }
+                        _ = self.persistConversation(conversationID)
+                        // Le mode automatique retente une fois ; un second échec rend la
+                        // main à la carte « Contexte plein » au lieu de boucler.
+                        if self.autoCompactContext, !profile.isApple,
+                           !self.autoCompactAttempted.contains(conversationID) {
+                            self.autoCompactAttempted.insert(conversationID)
+                            Task { _ = await self.compactContext(conversationID: conversationID, retry: true, silentOnRejection: true) }
                         }
                     }
                 } else if !cancelled {
@@ -2490,12 +2785,16 @@ final class AppStore: ObservableObject {
     }
 
     func saveContextSummary(_ summary: String, conversationID: UUID) {
-        guard !isGenerating, let i = data.conversations.firstIndex(where: { $0.id == conversationID }),
-              data.conversations[i].contextSummary != nil else { return }
+        guard !isGenerating else { return }
         let trimmed = summary.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { notice = "Le résumé ne peut pas être vide."; return }
-        data.conversations[i].contextSummary = trimmed
-        _ = persist()
+        var updated = false
+        mutateConversation(conversationID) { conversation in
+            guard conversation.contextSummary != nil else { return }
+            conversation.contextSummary = trimmed
+            updated = true
+        }
+        if updated { _ = persistConversation(conversationID) }
     }
 
     func compactContextAndRetry(conversationID: UUID) async {
@@ -2612,8 +2911,7 @@ final class AppStore: ObservableObject {
                 afterTokens = measuredAfter
             }
             guard current == original, selectedServer == profile,
-                  let i = currentIndex,
-                  !retry || plan.newest?.id == data.conversations[i].messages.last(where: { $0.state == .complete })?.id else {
+                  !retry || plan.newest?.id == current?.messages.last(where: { $0.state == .complete })?.id else {
                 notice = "La conversation a changé pendant le résumé. Aucun compactage n’a été appliqué."
                 return false
             }
@@ -2632,12 +2930,14 @@ final class AppStore: ObservableObject {
                 return false
             }
             let old = data
-            data.conversations[i].contextSummary = summary
-            data.conversations[i].contextSummaryThrough = plan.checkpoint.id
-            if retry, data.conversations[i].messages.last?.state == .failed {
-                data.conversations[i].messages.removeLast()
+            mutateConversation(conversationID) { conversation in
+                conversation.contextSummary = summary
+                conversation.contextSummaryThrough = plan.checkpoint.id
+                if retry, conversation.messages.last?.state == .failed {
+                    conversation.messages.removeLast()
+                }
             }
-            guard persist() else { data = old; return false }
+            guard persistConversation(conversationID) else { data = old; return false }
             contextStatusNotice = "Contexte compacté. La conversation complète reste visible."
             if retry { beginReply() }
             return true
@@ -2651,24 +2951,26 @@ final class AppStore: ObservableObject {
     }
 
     private func updateMessage(conversationID: UUID, messageID: UUID, text: String? = nil, reasoning: String? = nil, state: MessageState) {
-        guard let ci = data.conversations.firstIndex(where: { $0.id == conversationID }),
-              let mi = data.conversations[ci].messages.firstIndex(where: { $0.id == messageID }) else { return }
-        if let text { data.conversations[ci].messages[mi].text = text }
-        if let reasoning { data.conversations[ci].messages[mi].reasoning = reasoning }
-        data.conversations[ci].messages[mi].state = state
-        data.conversations[ci].updatedAt = Date()
+        mutateConversation(conversationID) { conversation in
+            guard let mi = conversation.messages.firstIndex(where: { $0.id == messageID }) else { return }
+            if let text { conversation.messages[mi].text = text }
+            if let reasoning { conversation.messages[mi].reasoning = reasoning }
+            conversation.messages[mi].state = state
+            conversation.updatedAt = Date()
+        }
     }
 
     private func finish(token: UUID, conversationID: UUID, messageID: UUID, state: MessageState) {
         guard generationID == token else { return }
-        if let ci = data.conversations.firstIndex(where: { $0.id == conversationID }),
-           let mi = data.conversations[ci].messages.firstIndex(where: { $0.id == messageID }),
-           var trace = data.conversations[ci].messages[mi].webResearchTrace,
-           trace.state == .preparing {
-            trace.interruptUnfinished()
-            if state == .failed { trace.state = .failed }
-            data.conversations[ci].messages[mi].webResearchTrace = trace
-            webResearchTrace = trace
+        mutateConversation(conversationID) { conversation in
+            if let mi = conversation.messages.firstIndex(where: { $0.id == messageID }),
+               var trace = conversation.messages[mi].webResearchTrace,
+               trace.state == .preparing {
+                trace.interruptUnfinished()
+                if state == .failed { trace.state = .failed }
+                conversation.messages[mi].webResearchTrace = trace
+                webResearchTrace = trace
+            }
         }
         updateMessage(conversationID: conversationID, messageID: messageID, state: state)
         generationID = nil
@@ -2678,7 +2980,7 @@ final class AppStore: ObservableObject {
         isGenerating = false
         isSearchingWeb = false
         // Complete the system task only after the final result has been persisted.
-        let saved = persist()
+        let saved = persistConversation(conversationID)
         responseContinuation.finish(token: token, success: state == .complete && saved)
         endGenerationBackgroundTask()
     }
@@ -2712,8 +3014,20 @@ final class AppStore: ObservableObject {
         isSearchingWeb = false
         var remoteToCancel: [UUID] = []
         webResearchTrace?.cancelUnfinished()
+        var modifiedPersisted = false
+        if var ephemeral = ephemeralConversation {
+            var changed = false
+            for mi in ephemeral.messages.indices where ephemeral.messages[mi].state == .streaming {
+                ephemeral.messages[mi].webResearchTrace?.cancelUnfinished()
+                ephemeral.messages[mi].state = .interrupted
+                ephemeral.messages[mi].failureDetail = reason.detail
+                changed = true
+            }
+            if changed { ephemeralConversation = ephemeral }
+        }
         for ci in data.conversations.indices {
             for mi in data.conversations[ci].messages.indices where data.conversations[ci].messages[mi].state == .streaming {
+                modifiedPersisted = true
                 data.conversations[ci].messages[mi].webResearchTrace?.cancelUnfinished()
                 data.conversations[ci].messages[mi].state = .interrupted
                 if data.conversations[ci].messages[mi].remoteResponse != nil {
@@ -2731,7 +3045,7 @@ final class AppStore: ObservableObject {
                 }
             }
         }
-        _ = persist()
+        if modifiedPersisted || !isEphemeralMode { _ = persist() }
         if let token { responseContinuation.finish(token: token, success: false) }
         endGenerationBackgroundTask()
         for id in remoteToCancel { cancelPendingResponse(messageID: id) }

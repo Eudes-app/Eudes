@@ -185,7 +185,10 @@ struct VoiceAssistantView: View {
 
     private func answerInVoiceConversation(_ question: String) async throws -> String {
         let reply = try await store.answerShortcut(question, continuing: voiceConversationID)
-        voiceConversationID = store.current?.id
+        // `answerShortcut` enregistre la réponse dans l’historique. En mode éphémère,
+        // `current` désigne la conversation éphémère (ou rien) : c’est la sélection
+        // persistée qui donne l’identifiant à reprendre au tour suivant.
+        voiceConversationID = store.data.selectedConversationID
         return reply
     }
 
