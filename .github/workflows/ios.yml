@@ -143,10 +143,12 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - name: Check out PR head
+      # Le script de publication vient de la base, jamais de la PR : la PR
+      # fournit les captures, pas le code exécuté avec un jeton d'écriture.
+      - name: Check out base commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: true
 
       - name: Download PR screenshots
