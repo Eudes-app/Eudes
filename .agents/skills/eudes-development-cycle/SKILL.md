@@ -23,7 +23,7 @@ An explicit user request to operate GitHub is a separate authorized task, handle
 
 The only Actions operation an assistant may perform is dispatching the dedicated merge workflow `.github/workflows/merge-pr.yml` for one pull request at a time, with no prior human confirmation required, provided the pull request is open, non-draft, mergeable and its required checks are green on the head commit (see [AGENTS.md](../../../AGENTS.md)). The workflow posts only a neutral audit comment on the pull request. Do not dispatch or retry any other workflow.
 
-Review approval and final validation require an approving review on the relevant PR at the exact commit, whoever submitted it (human or automated reviewer), verified from GitHub evidence. A successful check is not approval. The final approval authorizes Actions to compile and then merge; it is not a second automatic approval supplied by this skill. The iPhone path and final delivery can share the same validation; do not invent a second approval requirement.
+Review approval is satisfied by any verified review on the relevant PR and commit, whoever submitted it (human or automated reviewer); final validation requires an approving review on the PR at the exact commit, also verified from GitHub evidence. A successful check is not approval. The final approval authorizes Actions to compile and then merge; it is not a second automatic approval supplied by this skill. The iPhone path and final delivery can share the same validation; do not invent a second approval requirement.
 
 ## Read and interpret progress
 
