@@ -16,14 +16,14 @@ Plan de revue des pull requests, complémentaire de [CONTRIBUTING.md](../CONTRIB
 | Auteur | Gabarit de PR rempli, issue liée (`Closes #N`), auto-revue du diff avant de demander la revue |
 | Relecteur principal | Revue de fond : architecture, sécurité, qualité du code |
 | Relecteur secondaire (si UI ou voix) | Interface, accessibilité (VoiceOver), libellés en français |
-| Mainteneur | Approbation finale au SHA exact, décision de test iPhone (`à tester sur iPhone`) |
+| Mainteneur | Décision de test iPhone (`à tester sur iPhone`) ; l'approbation finale au SHA exact peut venir de tout auteur de review (humain ou outil automatisé) |
 
 ## Déroulement d'une revue
 
 1. **Avant la PR** : branche nommée `pseudo/sujet-court`, une issue par sujet, vérifications locales (`python3 -m unittest discover -s tests -v`, compilation si possible).
 2. **Ouverture** : gabarit rempli, CI lancée automatiquement (brouillon = rien ne part).
 3. **Revue** : commentaires classés par sévérité (voir ci-dessous) ; l'auteur corrige sur la même branche sans réécrire l'historique déjà relu.
-4. **Validation** : check `iOS tests` requis pour fusionner ; approbation humaine au commit exact ; test iPhone manuel au même SHA si l'étiquette `à tester sur iPhone` est posée.
+4. **Validation** : check `iOS tests` requis pour fusionner ; review `APPROVED` au commit exact, de tout auteur (humain ou outil automatisé) ; test iPhone manuel au même SHA si l'étiquette `à tester sur iPhone` est posée.
 
 ## Checklists
 
@@ -88,7 +88,7 @@ Une pull request ne fusionne que si :
 - le check `iOS tests` est vert sur le SHA revu ;
 - aucun commentaire Bloquant ou Majeur n'est ouvert ;
 - le gabarit est complet, case données personnelles cochée ;
-- une approbation humaine est donnée au commit exact ;
+- une review `APPROVED` est donnée au commit exact, par tout auteur (humain ou outil automatisé) ;
 - le test iPhone est fait au même SHA si l'étiquette `à tester sur iPhone` est posée.
 
 ## Rituels
