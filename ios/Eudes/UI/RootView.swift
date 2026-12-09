@@ -17,6 +17,7 @@ struct RootView: View {
     @State private var showHistory = false
     @State private var headerHeight: CGFloat = 0
     @State private var pendingDeletion: Conversation?
+    @State private var pendingHistoryExit: PendingEphemeralExitAction?
     @State private var showSettings = false
     @State private var showAddServer = false
     @State private var showConnection = false
@@ -72,7 +73,9 @@ struct RootView: View {
         .sheet(isPresented: Binding(
             get: { showHistory && store.conversationMenuMode == .bottom },
             set: { if !$0 { showHistory = false } }
-        )) { HistoryView(onClose: closeHistory) }
+        ), onDismiss: resumePendingHistoryExit) {
+            HistoryView(onClose: closeHistory, onLeaveEphemeral: leaveEphemeralFromHistory)
+        }
         .fullScreenCover(isPresented: $showIntroduction) {
             MenuIntroductionView {
                 store.completeMenuIntroduction(selection: $0)
@@ -216,6 +219,24 @@ struct RootView: View {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { showHistory = false }
     }
 
+    /// L’historique en mode feuille doit finir de se fermer avant la demande de sortie
+    /// du mode éphémère : avant iOS 17.4, une alerte présentée pendant ce dismissal
+    /// n’apparaît pas et l’action serait perdue. En mode panneau latéral, aucun sheet
+    /// n’est en jeu et la demande part immédiatement.
+    private func leaveEphemeralFromHistory(_ action: PendingEphemeralExitAction) {
+        if store.conversationMenuMode == .bottom {
+            pendingHistoryExit = action
+        } else {
+            store.requestLeaveEphemeral(action)
+        }
+    }
+
+    private func resumePendingHistoryExit() {
+        guard let action = pendingHistoryExit else { return }
+        pendingHistoryExit = nil
+        store.requestLeaveEphemeral(action)
+    }
+
     private var sideHistory: some View {
         GeometryReader { geometry in
             ZStack(alignment: sideEdge == .leading ? .leading : .trailing) {
@@ -228,7 +249,7 @@ struct RootView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Fermer les conversations")
                 .accessibilityIdentifier("conversation.dismissHistoryBackground")
-                HistoryView(onClose: closeHistory, transparentTop: true)
+                HistoryView(onClose: closeHistory, onLeaveEphemeral: leaveEphemeralFromHistory, transparentTop: true)
                     // Extend only the panel surface to the screen edge; keep the search
                     // field above the home indicator's safe area.
                     .padding(.bottom, geometry.safeAreaInsets.bottom)

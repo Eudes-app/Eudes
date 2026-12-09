@@ -82,6 +82,9 @@ struct HistoryView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var onClose: (() -> Void)? = nil
+    /// Demande de sortie du mode éphémère, remise à l’appelant quand la fermeture de
+    /// l’historique doit précéder l’alerte (feuille en cours de dismissal).
+    var onLeaveEphemeral: ((PendingEphemeralExitAction) -> Void)? = nil
     var transparentTop: Bool = false
     @State private var search = ""
     @FocusState private var searchFocused: Bool
@@ -220,11 +223,9 @@ struct HistoryView: View {
                 .toolbar(.hidden, for: .navigationBar)
                 .safeAreaInset(edge: .top, spacing: 0) {
                     HistoryMenuHeader(selecting: selecting, newConversation: {
-                        close()
-                        store.requestLeaveEphemeral(.leaveToEmpty)
+                        leaveEphemeral(.leaveToEmpty)
                     }, startEphemeral: {
-                        close()
-                        store.requestLeaveEphemeral(.startNewEphemeral)
+                        leaveEphemeral(.startNewEphemeral)
                     }, cancelSelection: {
                         selecting = false; selectedIDs.removeAll()
                     }, autoSortDot: autoSortCoordinator?.showRedDot ?? false, autoSort: {
@@ -320,8 +321,7 @@ struct HistoryView: View {
                 if selectedIDs.contains(conversation.id) { selectedIDs.remove(conversation.id) }
                 else { selectedIDs.insert(conversation.id) }
             } else {
-                close()
-                store.requestLeaveEphemeral(.openConversation(conversation))
+                leaveEphemeral(.openConversation(conversation))
             }
         case .select(let conversation):
             guard !selecting else { return }
@@ -353,6 +353,14 @@ struct HistoryView: View {
         movingSelection = HistoryMoveSelection(ids: existing)
     }
     private func close() { if let onClose { onClose() } else { dismiss() } }
+
+    /// Quitte l’historique puis demande la sortie du mode éphémère. L’appelant peut
+    /// différer la demande jusqu’à la fin de la fermeture de la feuille : avant
+    /// iOS 17.4, une alerte présentée pendant ce dismissal n’apparaît pas.
+    private func leaveEphemeral(_ action: PendingEphemeralExitAction) {
+        close()
+        if let onLeaveEphemeral { onLeaveEphemeral(action) } else { store.requestLeaveEphemeral(action) }
+    }
 }
 
 private struct HistoryMenuHeader: View {
