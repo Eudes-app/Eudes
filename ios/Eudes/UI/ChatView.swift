@@ -11,6 +11,8 @@ struct ChatView: View {
     var topControlsHeight: CGFloat = 0
     var covered = false
     var openHistory: () -> Void = {}
+    var openModels: () -> Void = {}
+    @State private var showCreatePersona = false
     @State private var pendingEntryFocus = true
     @State private var showKeyboardIntroduction = false
     @State private var draft = ""
@@ -188,6 +190,9 @@ struct ChatView: View {
             else { applyEntryFocus() }
             refreshClipboardPresence()
         }
+        .sheet(isPresented: $showCreatePersona) {
+            PersonaEditorView(persona: PersonasSettingsView.makeNewDraft(), isNew: true, activateOnSave: true)
+        }
         .sheet(isPresented: $showKeyboardIntroduction, onDismiss: {
             // Restore the deliberate first focus without triggering the demo again.
             Task { @MainActor in
@@ -269,6 +274,10 @@ struct ChatView: View {
                                       documents: store.draftDocuments,
                                       modelLabel: store.currentModelDisplayName,
                                       serverLabel: emptyStateServerLabel,
+                                      activePersona: store.activePersona,
+                                      isModelOverridden: store.personaModelOverridden,
+                                      onCreatePersona: { showCreatePersona = true },
+                                      onOpenModels: openModels,
                                       onSuggestion: { suggestion in
                                           draft = suggestion
                                           composerFocused = true
@@ -328,7 +337,11 @@ struct ChatView: View {
                 : "Pose ta question sur ces documents…"
         }
         switch store.draftImages.count {
-        case 0: return "Écris ton message…"
+        case 0:
+            if let persona = store.activePersona {
+                return "Écrire à \(persona.name)…"
+            }
+            return "Écris ton message…"
         case 1: return "Pose ta question sur cette photo…"
         default: return "Pose ta question sur ces photos…"
         }
@@ -389,18 +402,39 @@ struct ChatView: View {
                         }.buttonStyle(.plain)
                     }
                     ForEach(conversation.messages) { message in
-                        MessageView(message: message, model: conversation.model,
-                                    showsReasoning: store.showsReasoning(for: message, in: conversation),
-                                    isSearchingWeb: store.isSearchingWeb && message.state == .streaming,
-                                    onRetryPendingResponse: {
-                                        store.retryPendingResponse(messageID: message.id)
-                                    },
-                                    onCancelPendingResponse: {
-                                        store.cancelPendingResponse(messageID: message.id)
-                                    },
-                                    onAbandonPendingResponse: {
-                                        store.abandonPendingResponse(messageID: message.id)
-                                    })
+                        VStack(alignment: .leading, spacing: 8) {
+                            if message.role == .assistant, message.state == .streaming,
+                               let persona = store.persona(for: conversation) {
+                                let state = streamingAvatarState(for: message)
+                                HStack(spacing: 8) {
+                                    PersonaAvatarView(avatar: persona.avatar, size: 34, state: state)
+                                    Text(persona.name)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(Palette.ink)
+                                    Text(streamingStateLabel(for: state))
+                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(Palette.muted)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
+                                        .background(Palette.surface, in: Capsule())
+                                        .overlay(Capsule().stroke(Palette.border, lineWidth: 0.5))
+                                }
+                                .accessibilityElement(children: .combine)
+                                .accessibilityIdentifier("conversation.personaActivity")
+                            }
+                            MessageView(message: message, model: conversation.model,
+                                        showsReasoning: store.showsReasoning(for: message, in: conversation),
+                                        isSearchingWeb: store.isSearchingWeb && message.state == .streaming,
+                                        onRetryPendingResponse: {
+                                            store.retryPendingResponse(messageID: message.id)
+                                        },
+                                        onCancelPendingResponse: {
+                                            store.cancelPendingResponse(messageID: message.id)
+                                        },
+                                        onAbandonPendingResponse: {
+                                            store.abandonPendingResponse(messageID: message.id)
+                                        })
+                        }
                     }
                     if conversation.messages.last?.contextLimitReached == true,
                        !store.isGenerating, !store.isPreparingSend {
@@ -886,10 +920,25 @@ struct ChatView: View {
             hasImages: assessment.images > 0)
     }
 
+    private func streamingAvatarState(for message: ChatMessage) -> PersonaAvatarState {
+        if store.isSearchingWeb { return .searching }
+        return message.text.isEmpty ? .thinking : .responding
+    }
+
+    private func streamingStateLabel(for state: PersonaAvatarState) -> String {
+        switch state {
+        case .searching: return "Recherche Web…"
+        case .thinking: return "Réfléchit…"
+        case .responding: return "Écrit…"
+        case .idle: return ""
+        }
+    }
+
     private var contextKey: String {
         let messages = (store.current?.modelMessages ?? []).filter { $0.state == .complete }
         let parts = messages.map { "\($0.role.rawValue):\($0.images?.count ?? 0):\($0.documents?.count ?? 0):\($0.text)" }
-        return ([store.connectionIdentity, store.currentModel, store.selectedServer?.effectiveInstruction ?? "", draft,
+        let instruction = store.selectedServer.map { store.resolvedInstruction(for: store.current, profile: $0) } ?? ""
+        return ([store.connectionIdentity, store.currentModel, instruction, store.activePersona?.id.uuidString ?? "", draft,
                  String(store.isGenerating), String(store.draftImages.count), String(store.draftDocuments.count),
                  String(store.documentExtractBytes), String(store.webSearchEnabled), String(store.localContextTokens)] + parts).joined(separator: "\u{0}")
     }
@@ -1245,6 +1294,10 @@ private struct EmptyConversationView: View {
     let documents: [DocumentAttachment]
     let modelLabel: String
     let serverLabel: String
+    let activePersona: Persona?
+    let isModelOverridden: Bool
+    let onCreatePersona: () -> Void
+    let onOpenModels: () -> Void
     let onSuggestion: (String) -> Void
     let refreshConnection: @MainActor () async -> Void
 
@@ -1263,12 +1316,49 @@ private struct EmptyConversationView: View {
         GeometryReader { geometry in
             ScrollView {
                 VStack(spacing: 20) {
-                    ZStack {
-                        BrandMark(size: 100)
+                    if let persona = activePersona {
+                        VStack(spacing: 10) {
+                            PersonaAvatarView(avatar: persona.avatar, size: 84, state: .idle)
+                            VStack(spacing: 3) {
+                                Text(persona.name)
+                                    .font(.title3.bold())
+                                if !persona.subtitle.isEmpty {
+                                    Text(persona.subtitle)
+                                        .font(.subheadline)
+                                        .foregroundStyle(Palette.muted)
+                                        .multilineTextAlignment(.center)
+                                }
+                            }
+                            if !modelLabel.isEmpty {
+                                HStack(spacing: 5) {
+                                    Text(isModelOverridden ? "Modèle ponctuel :" : "Modèle par défaut :")
+                                        .foregroundStyle(Palette.muted)
+                                    Text(modelLabel)
+                                        .fontWeight(.semibold)
+                                        .foregroundStyle(Palette.ink)
+                                }
+                                .font(.caption)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(Palette.surface, in: Capsule())
+                                .overlay(
+                                    Capsule().stroke(
+                                        Palette.border,
+                                        style: isModelOverridden ? StrokeStyle(lineWidth: 1, dash: [4, 3]) : StrokeStyle(lineWidth: 0.5)
+                                    )
+                                )
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("conversation.emptyPersonaHero")
+                    } else {
+                        ZStack {
+                            BrandMark(size: 100)
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Eudes, conversation vide")
+                        .accessibilityIdentifier("conversation.emptyLogo")
                     }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Eudes, conversation vide")
-                    .accessibilityIdentifier("conversation.emptyLogo")
                     if documents.isEmpty {
                         if needsServer {
                             Text("Ajoute un serveur pour commencer une conversation.")
@@ -1276,6 +1366,7 @@ private struct EmptyConversationView: View {
                                 .foregroundStyle(Palette.muted)
                                 .multilineTextAlignment(.center)
                         }
+                        PersonaPickerStrip(onCreatePersona: onCreatePersona, onOpenModels: onOpenModels)
                     } else {
                         documentReady
                     }

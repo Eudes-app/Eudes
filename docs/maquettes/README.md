@@ -44,3 +44,7 @@ promet un écran qui n'existe pas coûte plus cher qu'elle ne rapporte.
   texte : choix dans Fichiers, puces retirables, lecture locale, feuille « texte
   extrait » et états d'erreur (PDF scanné, limite de trois documents, format refusé).
   Scénarios réels et bascule clair / sombre (issue #78).
+- `personas.html` — personas avec petits avatars vectoriels vivants et customisables
+  (silhouette, regard, accessoire, teinte), animations selon l'état du chat (repos,
+  réflexion, réponse, recherche Web), routage vers le modèle LLM par défaut et surcharge
+  ponctuelle via la pilule en haut du chat (issue #136).
