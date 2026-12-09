@@ -732,10 +732,15 @@ struct ChatView: View {
                     Button {
                         let current = draft
                         guard !current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                        // Le résultat doit revenir au composeur qui a lancé la demande :
+                        // quitter le mode éphémère réinitialise le composeur, et le texte
+                        // effacé ne doit pas y réapparaître quand la tâche se termine.
+                        let originEntry = store.composerEntryID
                         isImprovingPrompt = true
                         Task {
                             let improved = await store.improvePrompt(current)
                             isImprovingPrompt = false
+                            guard store.composerEntryID == originEntry else { return }
                             if let improved {
                                 improvementOriginal = current
                                 improvementResult = improved
