@@ -48,19 +48,14 @@ struct SSEDecoder {
     }
 }
 
-/// A single tool/function call requested by the model in a streaming delta.
-/// Supports the OpenAI Chat Completions format (tool_calls with function.name/arguments).
-struct CompletionToolCall: Decodable, Equatable, Sendable {
+/// A single tool/function call requested by the model, extracted tolerantly from an SSE chunk.
+/// `index` preserves the position for streaming continuations that omit `id`.
+struct CompletionToolCall: Equatable, Sendable {
+    var index: Int?
     var id: String?
     var type: String?
-    var function: Function?
-    struct Function: Decodable, Equatable, Sendable {
-        var name: String?
-        var arguments: String?
-    }
-    enum CodingKeys: String, CodingKey {
-        case id, type, function
-    }
+    var name: String?
+    var arguments: String?
 }
 
 struct CompletionChunk: Decodable {
@@ -69,9 +64,8 @@ struct CompletionChunk: Decodable {
             var content: String?
             var reasoning: String?
             var reasoningContent: String?
-            var toolCalls: [CompletionToolCall]?
             enum CodingKeys: String, CodingKey {
-                case content, reasoning, toolCalls = "tool_calls"
+                case content, reasoning
                 case reasoningContent = "reasoning_content"
             }
         }
@@ -94,15 +88,34 @@ struct CompletionChunk: Decodable {
     }
 
     /// Extrait les appels d'outils (tool_calls) du premier choix d'un chunk SSE.
-    /// Retourne un tableau vide si le chunk n'en contient pas, nil si le payload est invalide.
-    /// Nouveau dans le fix #105 : permet aux modèles locaux (Qwen via llama.cpp) de signaler
-    /// leurs appels web_search / web_fetch dans le stream, précédemment ignorés au décodage.
+    /// Décodage tolérant via JSONSerialization : un tool_call mal formé ne fait pas échouer
+    /// le stream texte (fix #105 — les modèles locaux Qwen via llama.cpp signalent leurs appels ici).
+    /// Retourne un tableau vide si aucun appel, nil si le payload est illisible.
     static func parseToolCalls(_ payload: String) -> [CompletionToolCall]? {
         if payload.trimmingCharacters(in: .whitespacesAndNewlines) == "[DONE]" { return [] }
         guard let data = payload.data(using: .utf8),
-              let chunk = try? JSONDecoder().decode(Self.self, from: data),
-              chunk.error == nil else { return nil }
-        return chunk.choices?.first?.delta?.toolCalls ?? []
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              (object["error"] as? [String: Any]) == nil,
+              let choices = object["choices"] as? [[String: Any]],
+              let first = choices.first,
+              let delta = first["delta"] as? [String: Any],
+              let rawCalls = delta["tool_calls"] as? [[String: Any]] else {
+            if payload.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return [] }
+            // Payload JSON valide sans tool_calls → tableau vide ; payload illisible → nil
+            guard let data = payload.data(using: .utf8),
+                  (try? JSONSerialization.jsonObject(with: data)) != nil else { return nil }
+            return []
+        }
+        return rawCalls.compactMap { call in
+            let function = call["function"] as? [String: Any]
+            return CompletionToolCall(
+                index: (call["index"] as? NSNumber)?.intValue,
+                id: call["id"] as? String,
+                type: call["type"] as? String,
+                name: function?["name"] as? String,
+                arguments: function?["arguments"] as? String
+            )
+        }
     }
 }
 
