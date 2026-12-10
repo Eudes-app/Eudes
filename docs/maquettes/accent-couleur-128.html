@@ -130,7 +130,7 @@
       <div class="scroll">
         <div class="sec">
           <div class="sec-head">THÈME</div>
-          <div class="set-row"><span class="t">Couleur</span><span style="color:var(--muted);font-size:14px">Automatique</span><svg width="14" height="14" style="color:var(--muted)"><use href="#i-chev"/></svg></div>
+          <div class="set-row"><span class="t">Thème</span><span style="color:var(--muted);font-size:14px">Automatique</span><svg width="14" height="14" style="color:var(--muted)"><use href="#i-chev"/></svg></div>
         </div>
         <div class="sec">
           <div class="sec-head">COULEUR D'ACCENTUATION</div>
@@ -144,7 +144,7 @@
       </div>
     </div></div>
     <div class="notes"><ol>
-      <li><b>Préréglages</b> : 13 préréglages (par défaut système + bleu, indigo, violet, rose, rouge, orange, vert, turquoise, sarcelle, marron, gris) ; la pastille active est cerclée de l'accent.</li>
+      <li><b>Préréglages</b> : 12 préréglages (par défaut système + bleu, indigo, violet, rose, rouge, orange, vert, turquoise, sarcelle, marron, gris) ; la pastille active est cerclée de l'accent.</li>
       <li><b>Personnalisé</b> : champ hex (#RRGGBB) ; le contraste contre le fond est affiché (ratio WCAG) et un avertissement apparaît sous 4,5:1 avec le texte, 3:1 sinon.</li>
       <li><b>Persistance</b> : même mécanisme que <code>appAppearance</code> (UserDefaults, migration explicite, défaut = accent actuel). Application immédiate via <code>Palette.accent</code> + <code>onAccent</code> (texte lisible : noir ou blanc selon la luminance de l'accent).</li>
     </ol></div>
@@ -190,7 +190,7 @@
 
 </div>
 
-<div class="foot">Maquette fusionnée (PR #129 + #130) pour l'issue #128 — 13 préréglages + contraste WCAG + notes d'implémentation. À valider avant tout code. Aucune donnée personnelle dans cette page.</div>
+<div class="foot">Maquette fusionnée (PR #129 + #130) pour l'issue #128 — 12 préréglages + contraste WCAG + notes d'implémentation. À valider avant tout code. Aucune donnée personnelle dans cette page.</div>
 
 <script>
   var root = document.documentElement;
@@ -198,7 +198,7 @@
   var PRESETS = [
     {label:'Par défaut (système)', def:true},
     {hex:'#007AFF', label:'Bleu'}, {hex:'#5856D6', label:'Indigo'},
-    {hex:'#AF52DE', label:'Violet'}, {hex:'#FF2D55', label:'Rose'},
+    {hex:'#AF52DE', label:'Violet'},
     {hex:'#FF3B30', label:'Rouge'}, {hex:'#FF9500', label:'Orange'},
     {hex:'#34C759', label:'Vert'}, {hex:'#30B0C7', label:'Turquoise'},
     {hex:'#59ACCB', label:'Sarcelle'}, {hex:'#A2845E', label:'Marron'},
