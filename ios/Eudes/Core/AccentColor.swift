@@ -65,11 +65,9 @@ enum AccentColor: Equatable, Sendable {
     }
 
     static func onAccent(for color: Color) -> Color {
-        // Convertir en sRGB pour éviter le crash getRed sur les couleurs wide-gamut (P3).
-        let srgb = UIColor(color).cgColor.converted(to: CGColorSpaceCreateDeviceRGB(), intent: .defaultIntent, options: nil) ?? UIColor(color).cgColor
-        let ui = UIColor(cgColor: srgb)
-        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        guard ui.getRed(&r, green: &g, blue: &b, alpha: &a) else { return .white }
+        // Lire les composantes RGB directement (safe pour wide-gamut et niveaux de gris).
+        guard let components = UIColor(color).cgColor.components, components.count >= 3 else { return .white }
+        let r = components[0], g = components[1], b = components[2]
         func lin(_ c: CGFloat) -> CGFloat {
             c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
         }
@@ -106,10 +104,8 @@ extension Color {
     }
 
     var hexValue: UInt32 {
-        let srgb = UIColor(self).cgColor.converted(to: CGColorSpaceCreateDeviceRGB(), intent: .defaultIntent, options: nil) ?? UIColor(self).cgColor
-        let ui = UIColor(cgColor: srgb)
-        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        guard ui.getRed(&r, green: &g, blue: &b, alpha: &a) else { return 0 }
+        guard let components = UIColor(self).cgColor.components, components.count >= 3 else { return 0 }
+        let r = components[0], g = components[1], b = components[2]
         return (UInt32(r * 255 + 0.5) << 16) | (UInt32(g * 255 + 0.5) << 8) | UInt32(b * 255 + 0.5)
     }
 }
