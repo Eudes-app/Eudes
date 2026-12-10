@@ -1398,7 +1398,6 @@ private struct AppearanceSettingsView: View {
 
     
     private var contrastLabel: String {
-        let ratio = AccentColor.contrastRatio(accent: store.accent, background: Palette.background)
         let formatted = String(format: "%.1f", ratio)
         let status = ratio < 3 ? " — insuffisant" : (ratio < 4.5 ? " — limite pour le texte" : " — ok")
         return "Contraste accent/fond : \(formatted):1\(status)"
