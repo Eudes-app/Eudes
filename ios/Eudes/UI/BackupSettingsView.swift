@@ -324,11 +324,15 @@ struct BackupSettingsView: View {
 
     private func applyImport() {
         guard let preview = importPreview else { return }
-        store.data = preview
-        store.persist()
+        guard store.replaceAllData(preview) else {
+            importError = "L'enregistrement local a échoué. Réessaie avant de fermer l'app."
+            showImportConfirm = false
+            return
+        }
         importPassword = ""
         importURL = nil
         importPreview = nil
+        showImportConfirm = false
         alertMessage = "Historique restauré avec succès."
         showAlert = true
     }

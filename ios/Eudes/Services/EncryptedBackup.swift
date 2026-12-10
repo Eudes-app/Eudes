@@ -144,7 +144,7 @@ private extension Data {
     static func randomBytes(count: Int) throws -> Data {
         var data = Data(count: count)
         let status = data.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, count, $0.baseAddress!) }
-        guard status == errSecSuccess else { throw BackupError.encryptionFailed }
+        guard status == errSecSuccess else { throw EncryptedBackup.BackupError.encryptionFailed }
         return data
     }
 }
