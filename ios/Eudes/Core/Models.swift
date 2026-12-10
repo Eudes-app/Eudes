@@ -478,6 +478,7 @@ struct Conversation: Identifiable, Codable, Equatable {
     // Optional so older saved conversations remain readable without a migration.
     var folderID: UUID? = nil
     var webSearchEnabled: Bool? = nil
+    var recordedWebSearchAttempts: Int? = nil
 
     /// Local-only transparency recap (issue #111): engines used by the assistant
     /// messages of this conversation, with response counts. Nothing leaves the device.
@@ -500,14 +501,13 @@ struct Conversation: Identifiable, Codable, Equatable {
         messages.filter { $0.role == .assistant && ($0.webSearchSourceCount ?? 0) > 0 }.count
     }
 
-    /// Network requests observed locally (issue #111): recorded tool calls,
-    /// plus one per legacy Web context that has no trace. Never sent anywhere.
-    var webRequestCount: Int {
-        messages.reduce(into: 0) { total, message in
-            guard message.role == .assistant else { return }
-            if let trace = message.webResearchTrace { total += trace.calls.count }
-            else if message.webContext != nil { total += 1 }
-        }
+    /// Counts transport attempts across turns, even when a reply is regenerated.
+    /// Older conversations have no recorded attempts.
+    var webSearchAttemptCount: Int { recordedWebSearchAttempts ?? 0 }
+
+    mutating func recordWebSearchAttempts(_ count: Int = 1) {
+        guard count > 0 else { return }
+        recordedWebSearchAttempts = webSearchAttemptCount + count
     }
 
     var modelMessages: [ChatMessage] {

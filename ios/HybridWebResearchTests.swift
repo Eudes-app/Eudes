@@ -639,7 +639,7 @@ private actor HybridSearchFixture: WebSearching {
         self.contexts = contexts; self.suspended = suspended; self.failure = failure
     }
     func release() { pending?.resume(); pending = nil }
-    func search(query: String) async throws -> WebSearchContext {
+    func search(query: String, onAttempt: @escaping WebSearchAttemptObserver) async throws -> WebSearchContext {
         queries.append(query)
         if let failure { throw failure }
         if suspended { await withCheckedContinuation { pending = $0 } }
