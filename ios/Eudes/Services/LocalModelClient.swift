@@ -341,13 +341,19 @@ struct LocalModelClient: EudesAPIClient {
         // Metal work in background is restricted by iOS. Reload on CPU when
         // the assistant is running without an active foreground scene.
         let useGPU = await MainActor.run { UIApplication.shared.applicationState == .active }
-        try await LocalResponseRecovery.run(prompt: prompt,
-            protectWebEvidence: systemPrompt.contains(HybridWebResearch.evidenceInstructions),
-            onText: onText, onReasoning: onReasoning, onUsage: onUsage) { prompt, receiveText, receiveUsage in
-            try await runtime.generate(modelID: model, prompt: prompt, maxTokens: maxTokens ?? 512, useGPU: useGPU,
-                                       contextTokens: LocalModelCatalog.resolvedContextSize(profile.localContextTokens, modelID: model),
-                                       reasoningTokens: LocalModelCatalog.reasoningSize(profile.localReasoningTokens),
-                                       onUsage: receiveUsage, onText: receiveText)
+        do {
+            try await LocalResponseRecovery.run(prompt: prompt,
+                protectWebEvidence: systemPrompt.contains(HybridWebResearch.evidenceInstructions),
+                onText: onText, onReasoning: onReasoning, onUsage: onUsage) { prompt, receiveText, receiveUsage in
+                try await runtime.generate(modelID: model, prompt: prompt, maxTokens: maxTokens ?? 512, useGPU: useGPU,
+                                           contextTokens: LocalModelCatalog.resolvedContextSize(profile.localContextTokens, modelID: model),
+                                           reasoningTokens: LocalModelCatalog.reasoningSize(profile.localReasoningTokens),
+                                           onUsage: receiveUsage, onText: receiveText)
+            }
+        } catch LocalLlamaEngine.EngineError.contextLimit {
+            // Le chat doit nommer la limite et proposer une suite, jamais la traiter
+            // comme une panne générique silencieuse.
+            throw EudesError.contextExceeded
         }
     }
 }
