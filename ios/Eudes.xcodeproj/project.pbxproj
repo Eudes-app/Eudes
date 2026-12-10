@@ -89,6 +89,7 @@
 		EA7E00000000000000000025 /* Eudes/UI/AutoSortSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7E00000000000000000015 /* Eudes/UI/AutoSortSettingsSection.swift */; };
 		EA7E00000000000000000026 /* Eudes/UI/AutoSortEntryButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7E00000000000000000016 /* Eudes/UI/AutoSortEntryButton.swift */; };
 		AA11BB22CC33DD44EE55FF6601 /* EudesTests/PromptInjectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA11BB22CC33DD44EE55FF6602 /* EudesTests/PromptInjectionTests.swift */; };
+		BB22CC33DD44EE55FF6601AA /* Eudes/Services/ActionConfirmationGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB22CC33DD44EE55FF6602BB /* Eudes/Services/ActionConfirmationGate.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -208,6 +209,7 @@
 		EA7E00000000000000000015 /* Eudes/UI/AutoSortSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/UI/AutoSortSettingsSection.swift; sourceTree = SOURCE_ROOT; };
 		EA7E00000000000000000016 /* Eudes/UI/AutoSortEntryButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/UI/AutoSortEntryButton.swift; sourceTree = SOURCE_ROOT; };
 		AA11BB22CC33DD44EE55FF6602 /* EudesTests/PromptInjectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PromptInjectionTests.swift; sourceTree = "<group>"; };
+		BB22CC33DD44EE55FF6602BB /* Eudes/Services/ActionConfirmationGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActionConfirmationGate.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -292,6 +294,7 @@
 				CA1100000000000000000041 /* Eudes/Services/PocketCoreML/SentencePieceTokenizer.swift */,
 				EE0000000000000000000004 /* Eudes/Services/PocketTTS.swift */,
 				ACBD00000000000000000002 /* Eudes/Services/SiriAssistant.swift */,
+				BB22CC33DD44EE55FF6602BB /* Eudes/Services/ActionConfirmationGate.swift */,
 				BEEF00000000000000000002 /* Eudes/Services/VoiceAssistant.swift */,
 				FACE05000000000000000011 /* Eudes/Services/VoiceActions.swift */,
 				DA6900000000000000000007 /* Eudes/Services/VoiceActivityController.swift */,
@@ -575,6 +578,7 @@
 				CA1100000000000000000042 /* Eudes/Services/PocketCoreML/SentencePieceTokenizer.swift in Sources */,
 				EE0000000000000000000001 /* Eudes/Services/PocketTTS.swift in Sources */,
 				ACBD00000000000000000001 /* Eudes/Services/SiriAssistant.swift in Sources */,
+				BB22CC33DD44EE55FF6601AA /* Eudes/Services/ActionConfirmationGate.swift in Sources */,
 				BEEF00000000000000000001 /* Eudes/Services/VoiceAssistant.swift in Sources */,
 				FACE05000000000000000012 /* Eudes/Services/VoiceActions.swift in Sources */,
 				BEEF00000000000000000003 /* Eudes/UI/VoiceAssistantView.swift in Sources */,
