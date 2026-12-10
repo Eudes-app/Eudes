@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 @testable import Eudes
 
 final class AccentColorTests: XCTestCase {
@@ -68,13 +69,21 @@ final class AccentColorTests: XCTestCase {
     // MARK: - onAccent (luminance WCAG)
 
     func testOnAccentDarkColorGetsWhiteText() {
-        // Bleu foncé -> texte blanc
+        // Bleu -> meilleur contraste avec du blanc
         XCTAssertEqual(AccentColor.onAccent(for: Color(hex: 0x007AFF)), .white)
     }
 
     func testOnAccentLightColorGetsBlackText() {
-        // Jaune clair -> texte noir
+        // Jaune -> meilleur contraste avec du noir
         XCTAssertEqual(AccentColor.onAccent(for: Color(hex: 0xFF9500)), .black)
+    }
+
+    func testOnAccentWhiteGetsBlackText() {
+        XCTAssertEqual(AccentColor.onAccent(for: .white), .black)
+    }
+
+    func testOnAccentBlackGetsWhiteText() {
+        XCTAssertEqual(AccentColor.onAccent(for: .black), .white)
     }
 
     // MARK: - Contraste WCAG

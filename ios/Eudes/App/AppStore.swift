@@ -1410,7 +1410,9 @@ final class AppStore: ObservableObject {
         switch appearance {
         case .light: return .light
         case .dark: return .dark
-        case .automatic: return .light
+        case .automatic:
+            // Lire le vrai thème système
+            return UITraitCollection.current.userInterfaceStyle == .dark ? .dark : .light
         }
     }
 

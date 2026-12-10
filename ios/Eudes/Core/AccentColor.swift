@@ -65,21 +65,27 @@ enum AccentColor: Equatable, Sendable {
     }
 
     static func onAccent(for color: Color) -> Color {
-        let ui = UIColor(color)
+        // Convertir en sRGB pour éviter le crash getRed sur les couleurs wide-gamut (P3).
+        let srgb = UIColor(color).cgColor.converted(to: CGColorSpaceCreateDeviceRGB(), intent: .defaultIntent, options: nil) ?? UIColor(color).cgColor
+        let ui = UIColor(cgColor: srgb)
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        ui.getRed(&r, green: &g, blue: &b, alpha: &a)
+        guard ui.getRed(&r, green: &g, blue: &b, alpha: &a) else { return .white }
         func lin(_ c: CGFloat) -> CGFloat {
             c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
         }
         let luminance = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
-        return luminance > 0.35 ? .black : .white
+        // Choisir le texte (noir ou blanc) qui a le meilleur contraste avec l'accent.
+        let contrastBlack = (luminance + 0.05) / 0.05
+        let contrastWhite = 1.05 / (luminance + 0.05)
+        return contrastBlack >= contrastWhite ? .black : .white
     }
 
     static func contrastRatio(accent: Color, background: Color) -> Double {
         func lum(_ c: Color) -> Double {
-            let ui = UIColor(c)
+            let srgb = UIColor(c).cgColor.converted(to: CGColorSpaceCreateDeviceRGB(), intent: .defaultIntent, options: nil) ?? UIColor(c).cgColor
+            let ui = UIColor(cgColor: srgb)
             var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-            ui.getRed(&r, green: &g, blue: &b, alpha: &a)
+            guard ui.getRed(&r, green: &g, blue: &b, alpha: &a) else { return 0 }
             func lin(_ v: CGFloat) -> Double {
                 let d = Double(v)
                 return d <= 0.03928 ? d / 12.92 : pow((d + 0.055) / 1.055, 2.4)
@@ -100,9 +106,10 @@ extension Color {
     }
 
     var hexValue: UInt32 {
-        let ui = UIColor(self)
+        let srgb = UIColor(self).cgColor.converted(to: CGColorSpaceCreateDeviceRGB(), intent: .defaultIntent, options: nil) ?? UIColor(self).cgColor
+        let ui = UIColor(cgColor: srgb)
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        ui.getRed(&r, green: &g, blue: &b, alpha: &a)
+        guard ui.getRed(&r, green: &g, blue: &b, alpha: &a) else { return 0 }
         return (UInt32(r * 255 + 0.5) << 16) | (UInt32(g * 255 + 0.5) << 8) | UInt32(b * 255 + 0.5)
     }
 }
