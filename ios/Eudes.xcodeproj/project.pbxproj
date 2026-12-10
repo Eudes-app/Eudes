@@ -270,6 +270,8 @@
 				161AFF1DF032D60C91E1BB66 /* Eudes/Core/LocalEndpoint.swift */,
 				EDDD9CDE56FE8454A3A2E69A /* Eudes/Core/Models.swift */,
 				D1A6C0DE0000000000000001 /* Eudes/Core/DiagnosticLog.swift */,
+				A1C0DE000000000000000002 /* Eudes/Core/AccentColor.swift */,
+
 				A87946A941EC8D425CCBF532 /* Eudes/Core/SSEDecoder.swift */,
 				F03811F8309865A800FF8BDE /* WebSearchPolicy.swift */,
 			);
