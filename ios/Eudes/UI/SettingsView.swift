@@ -1415,7 +1415,7 @@ private struct AppearanceSettingsView: View {
             } header: { Text("Apparence") }
             footer: { Text("Automatique suit l’apparence d’iOS. Le changement s’applique immédiatement.") }
 
-Section("Couleur d'accentuation") {
+            Section("Couleur d'accentuation") {
                 Button {
                     store.setAccentColor(.system)
                 } label: {
