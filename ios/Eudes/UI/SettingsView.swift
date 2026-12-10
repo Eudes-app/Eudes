@@ -1396,7 +1396,14 @@ private struct AppearanceSettingsView: View {
     @State private var changingIcon = false
     @State private var iconError: String?
 
-    var body: some View {
+    
+    private var contrastLabel: String {
+        let ratio = AccentColor.contrastRatio(accent: store.accent, background: Palette.background)
+        let formatted = String(format: "%.1f", ratio)
+        let status = ratio < 3 ? " — insuffisant" : (ratio < 4.5 ? " — limite pour le texte" : " — ok")
+        return "Contraste accent/fond : \(formatted):1\(status)"
+    }
+var body: some View {
         SettingsForm {
             Section {
                 Picker("Couleur", selection: Binding(
@@ -1460,8 +1467,7 @@ private struct AppearanceSettingsView: View {
                     set: { store.setAccentColor(.custom($0.hexValue)) }
                 ), supportsOpacity: false)
                 .accessibilityIdentifier("accent.custom")
-                let ratio = AccentColor.contrastRatio(accent: store.accent, background: Palette.background)
-                Text("Contraste accent/fond : \(String(format: "%.1f", ratio)):1" + (ratio < 3 ? " — insuffisant" : (ratio < 4.5 ? " — limite pour le texte" : " — ok")))
+                Text(contrastLabel)
                     .font(.caption)
                     .foregroundStyle(Palette.muted)
             }
