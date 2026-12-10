@@ -65,8 +65,7 @@
   .custom-row{display:flex; align-items:center; gap:10px; flex-wrap:wrap;}
   .custom-row input[type="color"]{width:44px; height:36px; padding:2px; border-radius:10px; border:1px solid var(--border); background:var(--field); cursor:pointer;}
   .hex-inline{font:inherit; font-size:13px; width:80px; padding:8px 10px; border-radius:9px; border:1px solid var(--border); background:var(--field); color:var(--ink); text-transform:uppercase;}
-  .name-inline{font:inherit; font-size:13px; flex:1; min-width:100px; padding:8px 10px; border-radius:9px; border:1px solid var(--border); background:var(--field); color:var(--ink);}
-  .hex-inline:focus-visible, .name-inline:focus-visible{outline:2px solid var(--accent); outline-offset:2px;}
+  .hex-inline:focus-visible{outline:2px solid var(--accent); outline-offset:2px;}
   .contrast{font-size:12.5px; color:var(--muted);}
   .contrast b{color:var(--ink);}
   .notes{background:var(--card); border:1px solid var(--card-border); border-radius:16px; padding:16px 18px; margin-top:16px; font-size:13.5px; line-height:1.55;}
@@ -148,7 +147,7 @@
             <div class="custom-row">
               <input id="colorWell" type="color" value="#171717" aria-label="Sélecteur de couleur">
               <input id="hex" type="text" value="#171717" spellcheck="false" aria-label="Code hex de l'accent" maxlength="7" class="hex-inline">
-              <input id="customName" type="text" placeholder="Nom (ex. Corail)" maxlength="30" class="name-inline" aria-label="Nom personnalisé de la couleur">
+              
             </div>
             <span class="contrast" id="contrast"></span>
           </div>
@@ -158,7 +157,7 @@
     </div></div>
     <div class="notes"><ol>
       <li><b>Préréglages</b> : 12 préréglages (par défaut système + bleu, indigo, violet, rose, rouge, orange, vert, turquoise, sarcelle, marron, gris) ; la pastille active est cerclée de l'accent.</li>
-      <li><b>Personnalisé</b> : sélecteur de couleur visuel (color picker) + code hex + <b>nom personnalisé</b> pour étiqueter la couleur ; le contraste contre le fond est affiché (ratio WCAG) avec avertissement sous 4,5:1 (texte) / 3:1 (graphique).</li>
+      <li><b>Personnalisé</b> : sélecteur de couleur visuel (color picker) synchronisé avec le code hex ; le contraste contre le fond est affiché (ratio WCAG) avec avertissement sous 4,5:1 (texte) / 3:1 (graphique).</li>
       <li><b>Persistance</b> : même mécanisme que <code>appAppearance</code> (UserDefaults, migration explicite, défaut = accent actuel). Application immédiate via <code>Palette.accent</code> + <code>onAccent</code> (texte lisible : noir ou blanc selon la luminance de l'accent).</li>
     </ol></div>
   </figure>
