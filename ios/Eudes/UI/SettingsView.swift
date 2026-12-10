@@ -1407,8 +1407,15 @@ private struct AppearanceSettingsView: View {
                     }
                 }
                 .accessibilityIdentifier("appearance.mode")
+                Toggle("Liquid Glass", isOn: Binding(
+                    get: { store.liquidGlassEnabled }, set: { store.setLiquidGlassEnabled($0) }
+                )).accessibilityIdentifier("appearance.liquidGlass")
+                Text("Champs et boutons translucides sur iOS 26 ou ultérieur. Désactive cette option pour retrouver le style classique. Réduire la transparence conserve un fond opaque.")
+                    .font(.caption).foregroundStyle(Palette.muted)
+            } header: { Text("Apparence") }
+            footer: { Text("Automatique suit l’apparence d’iOS. Le changement s’applique immédiatement.") }
 
-            Section("Couleur d'accentuation") {
+Section("Couleur d'accentuation") {
                 Button {
                     store.setAccentColor(.system)
                 } label: {
@@ -1459,13 +1466,6 @@ private struct AppearanceSettingsView: View {
                     .foregroundStyle(Palette.muted)
             }
             .listRowBackground(Palette.surface)
-                Toggle("Liquid Glass", isOn: Binding(
-                    get: { store.liquidGlassEnabled }, set: { store.setLiquidGlassEnabled($0) }
-                )).accessibilityIdentifier("appearance.liquidGlass")
-                Text("Champs et boutons translucides sur iOS 26 ou ultérieur. Désactive cette option pour retrouver le style classique. Réduire la transparence conserve un fond opaque.")
-                    .font(.caption).foregroundStyle(Palette.muted)
-            } header: { Text("Apparence") }
-            footer: { Text("Automatique suit l’apparence d’iOS. Le changement s’applique immédiatement.") }
             .listRowBackground(Palette.surface)
             .listRowSeparatorTint(Palette.border)
             Section("Icône de l’app") {
