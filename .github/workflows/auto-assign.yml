@@ -17,12 +17,13 @@ jobs:
     name: Assigner le créateur
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # Ignore les créations par des comptes de type bot, et les PR venant d’un
-    # fork : leur GITHUB_TOKEN est en lecture seule, et les forks sont interdits
-    # à la fusion de toute façon (voir merge-pr.yml).
+    # Ignore les créations par des comptes de type bot, les PR brouillon, et
+    # les PR venant d’un fork : leur GITHUB_TOKEN est en lecture seule, et les
+    # forks sont interdits à la fusion de toute façon (voir merge-pr.yml).
     if: >-
       (github.event_name == 'issues' && github.event.issue.user.type != 'Bot') ||
       (github.event_name == 'pull_request' &&
+       !github.event.pull_request.draft &&
        github.event.pull_request.user.type != 'Bot' &&
        github.event.pull_request.head.repo.full_name == github.repository)
     env:
