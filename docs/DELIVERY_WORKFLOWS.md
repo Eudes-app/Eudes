@@ -33,8 +33,8 @@ Une installation ne prouve ni lancement ni gestes ni microphone/Siri/VoiceOver. 
 
 L’état du test sur appareil se porte sur la PR avec deux étiquettes :
 
-- `à tester sur iPhone` — un test physique est attendu avant fusion (équivalent de l’ancien `iphone-requis` ; la protection de branche peut exiger une review approuvée sur le commit exact) ;
-- `validé iPhone` — posé par la personne ayant testé sur appareil, idéalement accompagné d’une review `APPROVED` sur le commit testé.
+- `à tester sur iPhone` — un test physique est attendu avant fusion (équivalent de l’ancien `iphone-requis`) ;
+- `validé iPhone` — posé par la personne ayant testé sur appareil (aucune review `APPROVED` n'est exigée).
 
 En cas de défaut constaté, retirer `validé iPhone` et rouvrir la review ; une review GitHub « Request changes » bloque également la fusion.
 
