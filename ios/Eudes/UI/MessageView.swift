@@ -718,8 +718,25 @@ struct SafeMessageText: View {
                     .foregroundStyle(htmlInk(html.background))
                     .background(htmlColor(html.background), in: RoundedRectangle(cornerRadius: html.radius))
             } else if let markdown = HTMLFallback.convertTablesToMarkdown(source) {
+                // Rendu inline du Markdown converti (sans repasser par .html pour éviter toute récursion)
                 ForEach(Array(MessageMarkdownBlock.parse(notes.clean(markdown)).enumerated()), id: \.offset) { _, block in
-                    renderedBlock(block)
+                    switch block {
+                    case .text(let txt):
+                        ForEach(Array(MarkdownHeadingBlock.parse(txt).enumerated()), id: \.offset) { _, h in
+                            RichInline.rendered(h.text, notes: notes).font(h.font).lineSpacing(4)
+                                .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    case .table(let header, let rows):
+                        ScrollView(.horizontal) {
+                            Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
+                                tableRow(header, bold: true)
+                                ForEach(Array(rows.enumerated()), id: \.offset) { _, cells in tableRow(cells, bold: false) }
+                            }
+                        }
+                    default:
+                        RichInline.rendered(block.rawText, notes: notes).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
             } else {
                 RawCodeBlock(source: source)
