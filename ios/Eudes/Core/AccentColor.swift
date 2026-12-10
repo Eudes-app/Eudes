@@ -21,6 +21,20 @@ struct AccentColorPreset: Identifiable, Equatable, Sendable {
     ]
 }
 
+private func rgbComponents(of color: Color) -> (r: CGFloat, g: CGFloat, b: CGFloat)? {
+    guard let components = UIColor(color).cgColor.components, components.count >= 3 else { return nil }
+    return (components[0], components[1], components[2])
+}
+
+private func linearize(_ c: CGFloat) -> CGFloat {
+    c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+}
+
+private func relativeLuminance(_ color: Color) -> Double {
+    guard let (r, g, b) = rgbComponents(of: color) else { return 0 }
+    return 0.2126 * Double(linearize(r)) + 0.7152 * Double(linearize(g)) + 0.0722 * Double(linearize(b))
+}
+
 enum AccentColor: Equatable, Sendable {
     case system
     case preset(String)
@@ -53,8 +67,7 @@ enum AccentColor: Equatable, Sendable {
         case .system:
             return theme == .dark ? .white : Color(hex: 0x171717)
         case .preset(let id):
-            return AccentColorPreset.all.first(where: { $0.id == id })?.color
-                ?? (theme == .dark ? .white : .black)
+            return AccentColorPreset.all.first(where: { $0.id == id })?.color ?? (theme == .dark ? .white : .black)
         case .custom(let hex):
             return Color(hex: hex)
         }
@@ -65,30 +78,15 @@ enum AccentColor: Equatable, Sendable {
     }
 
     static func onAccent(for color: Color) -> Color {
-        // Lire les composantes RGB directement (safe pour wide-gamut et niveaux de gris).
-        guard let components = UIColor(color).cgColor.components, components.count >= 3 else { return .white }
-        let r = components[0], g = components[1], b = components[2]
-        func lin(_ c: CGFloat) -> CGFloat {
-            c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
-        }
-        let luminance = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
-        // Choisir le texte (noir ou blanc) qui a le meilleur contraste avec l'accent.
-        let contrastBlack = (luminance + 0.05) / 0.05
-        let contrastWhite = 1.05 / (luminance + 0.05)
+        let lum = relativeLuminance(color)
+        let contrastBlack = (lum + 0.05) / 0.05
+        let contrastWhite = 1.05 / (lum + 0.05)
         return contrastBlack >= contrastWhite ? .black : .white
     }
 
     static func contrastRatio(accent: Color, background: Color) -> Double {
-        func lum(_ c: Color) -> Double {
-            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-            guard ui.getRed(&r, green: &g, blue: &b, alpha: &a) else { return 0 }
-            func lin(_ v: CGFloat) -> Double {
-                let d = Double(v)
-                return d <= 0.03928 ? d / 12.92 : pow((d + 0.055) / 1.055, 2.4)
-            }
-            return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
-        }
-        let la = lum(accent), lb = lum(background)
+        let la = relativeLuminance(accent)
+        let lb = relativeLuminance(background)
         let hi = max(la, lb), lo = min(la, lb)
         return (hi + 0.05) / (lo + 0.05)
     }
@@ -102,8 +100,7 @@ extension Color {
     }
 
     var hexValue: UInt32 {
-        guard let components = UIColor(self).cgColor.components, components.count >= 3 else { return 0 }
-        let r = components[0], g = components[1], b = components[2]
+        guard let (r, g, b) = rgbComponents(of: self) else { return 0 }
         return (UInt32(r * 255 + 0.5) << 16) | (UInt32(g * 255 + 0.5) << 8) | UInt32(b * 255 + 0.5)
     }
 }
