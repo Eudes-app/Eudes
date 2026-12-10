@@ -1,8 +1,1315 @@
-successfully downloaded text file (SHA: 964d54545c44af94a8cac1afa9d99be4a3886568)
-{"resource": {"mimeType": "text/plain; charset=utf-8", "text": "import SwiftUI\n\nstruct MessageView: View {\n    let message: ChatMessage\n    let model: String\n    var showsReasoning = true\n    var isSearchingWeb = false\n    var onRetryPendingResponse: (() -> Void)? = nil\n    var onCancelPendingResponse: (() -> Void)? = nil\n    var onAbandonPendingResponse: (() -> Void)? = nil\n    @State private var copied = false\n    @State private var showFailureDetail = false\n    @State private var previewDocument: DocumentAttachment?\n\n    var body: some View {\n        if message.role == .user {\n            HStack {\n                Spacer(minLength: 34)\n                VStack(alignment: .leading, spacing: 10) {\n                    ForEach(message.images ?? []) { attachment in\n                        if let image = UIImage(data: attachment.data) {\n                            Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: 280, maxHeight: 260)\n                                .accessibilityLabel(\"Image jointe au message\")\n                        }\n                    }\n                    ForEach(message.documents ?? []) { document in\n                        DocumentMessageRow(document: document) { previewDocument = document }\n                    }\n                    if !message.text.isEmpty { Text(message.text).font(.body).lineSpacing(4).textSelection(.enabled) }\n                }\n                    .padding(.horizontal, 18).padding(.vertical, 14)\n                    .background(Palette.userBubble, in: RoundedRectangle(cornerRadius: Palette.cornerRadius))\n            }\n            .sheet(item: $previewDocument) { document in\n                DocumentTextSheet(document: document)\n            }\n        } else {\n            VStack(alignment: .leading, spacing: 11) {\n                HStack(spacing: 8) {\n                    BrandMark(size: 25)\n                    Text(\"EUDES\").font(.system(size: 10, weight: .bold)).tracking(1.5)\n                    Spacer()\n                    if message.state != .streaming && !message.text.isEmpty {\n                        Button {\n                            // Local-only clipboard avoids Universal Clipboard; short expiry.\n                            UIPasteboard.general.setItems([[\"public.utf8-plain-text\": message.text]],\n                                options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])\n                            copied = true\n                        } label: { Image(systemName: copied ? \"checkmark\" : \"doc.on.doc\").frame(width: 44, height: 44) }\n                        .foregroundStyle(Palette.muted).accessibilityLabel(copied ? \"Copié\" : \"Copier la réponse\")\n                    }\n                }.foregroundStyle(Palette.muted)\n                if showsReasoning, let reasoning = message.reasoning, !reasoning.isEmpty {\n                    ReasoningPanel(reasoning: reasoning)\n                    if !message.text.isEmpty { Divider().overlay(Palette.border) }\n                }\n                if message.text.isEmpty && message.state == .streaming {\n                    HStack(spacing: 10) {\n                        ProgressView()\n                        if isSearchingWeb {\n                            Text(WebResearchActivityPresentation.progressLabel(trace: message.webResearchTrace))\n                        }\n                        else { Text(\"Le modèle réfléchit…\") }\n                    }\n                        .font(.subheadline).foregroundStyle(Palette.muted)\n                        .padding(.vertical, 9)\n                } else if !message.text.isEmpty {\n                    SafeMessageText(text: message.presentationText)\n                }\n                if message.webResearchTrace != nil || message.webContext != nil {\n                    WebResearchActivityView(trace: message.webResearchTrace,\n                                            legacySources: message.webContext != nil)\n                }\n                if let context = message.webContext, !context.sources.isEmpty {\n                    WebSourcesView(context: context)\n                }\n                if (message.state == .interrupted || message.state == .failed),\n                   message.remoteSubmissionPending == true, message.remoteResponse == nil {\n                    Label(\"Statut de la réponse inconnu\", systemImage: \"exclamationmark.circle\")\n                        .font(.caption).foregroundStyle(Palette.muted)\n                    if let detail = message.failureDetail {\n                        Text(detail)\n                            .font(.footnote).foregroundStyle(Palette.muted)\n                            .textSelection(.enabled)\n                            .frame(maxWidth: .infinity, alignment: .leading)\n                    }\n                    if let onAbandonPendingResponse {\n                        AbandonPendingResponseButton(action: onAbandonPendingResponse)\n                    }\n                } else if message.state == .interrupted && message.remoteResponse != nil {\n                    if message.remoteResponse?.cancelRequested == true {\n                        Label(\"Arrêt non confirmé\", systemImage: \"exclamationmark.circle\")\n                            .font(.caption).foregroundStyle(Palette.muted)\n                    } else {\n                        Label(\"Réponse en attente de récupération\", systemImage: \"clock.arrow.circlepath\")\n                            .font(.caption).foregroundStyle(Palette.muted)\n                    }\n                    if let detail = message.failureDetail {\n                        Text(detail)\n                            .font(.footnote).foregroundStyle(Palette.muted)\n                            .textSelection(.enabled)\n                            .frame(maxWidth: .infinity, alignment: .leading)\n                    }\n                    if message.remoteResponse?.cancelRequested != true, let onRetryPendingResponse {\n                        Button(action: onRetryPendingResponse) {\n                            Label(\"Réessayer la récupération\", systemImage: \"arrow.clockwise\")\n                                .frame(minHeight: 44)\n                                .contentShape(Rectangle())\n                        }\n                        .buttonStyle(.plain)\n                        .font(.footnote)\n                        .accessibilityIdentifier(\"message.retryPendingResponse\")\n                    }\n                    if let onCancelPendingResponse {\n                        Button(action: onCancelPendingResponse) {\n                            if message.remoteResponse?.cancelRequested == true {\n                                Label(\"Réessayer l’arrêt\", systemImage: \"arrow.clockwise\")\n                                    .frame(minHeight: 44)\n                                    .contentShape(Rectangle())\n                            } else {\n                                Label(\"Arrêter la réponse\", systemImage: \"stop.circle\")\n                                    .frame(minHeight: 44)\n                                    .contentShape(Rectangle())\n                            }\n                        }\n                        .buttonStyle(.plain)\n                        .font(.footnote)\n                        .accessibilityIdentifier(\"message.cancelPendingResponse\")\n                    }\n                    if message.remoteResponse?.cancelRequested == true, let onAbandonPendingResponse {\n                        AbandonPendingResponseButton(action: onAbandonPendingResponse)\n                    }\n                } else if message.state == .interrupted || message.state == .failed {\n                    let contextLimitLabel = message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty\n                        ? \"Contexte plein — envoi impossible\"\n                        : \"Contexte plein — réponse interrompue\"\n                    Label(message.contextLimitReached == true\n                            ? contextLimitLabel\n                            : (message.state == .interrupted ? \"Réponse interrompue\" : \"Réponse incomplète — réessaie ci-dessous\"),\n                          systemImage: message.contextLimitReached == true ? \"exclamationmark.triangle\" : \"pause.circle\")\n                        .font(.caption).foregroundStyle(message.contextLimitReached == true ? Palette.warningText : Palette.muted)\n                    DisclosureGroup(message.state == .interrupted ? \"Détails de l’interruption\" : \"Détails de l’erreur\", isExpanded: $showFailureDetail) {\n                        Text(message.failureDetail ?? \"Aucun détail n’a été enregistré pour cette réponse.\")\n                            .font(.footnote).foregroundStyle(Palette.muted)\n                            .textSelection(.enabled)\n                            .frame(maxWidth: .infinity, alignment: .leading)\n                    }\n                    .font(.footnote)\n                    .accessibilityIdentifier(\"message.errorDetails\")\n                }\n            }\n            .padding(14)\n            .background(Palette.assistantBubble, in: RoundedRectangle(cornerRadius: Palette.cornerRadius))\n            .overlay(RoundedRectangle(cornerRadius: Palette.cornerRadius).stroke(Palette.border, lineWidth: Palette.separatorWidth))\n        }\n    }\n}\n\n/// Presentation is based on app-observed calls, independently of source excerpts.\nenum WebResearchActivityPresentation {\n    static func progressLabel(trace: WebResearchTrace?) -> LocalizedStringResource {\n        guard let call = trace?.calls.last(where: { $0.state == .running }) else {\n            return \"Préparation de la recherche…\"\n        }\n        switch call.tool {\n        case .webSearch: return \"Recherche Web…\"\n        case .webFetch:\n            if let host = call.url?.host { return \"Lecture de \\(host)…\" }\n            return \"Lecture d’une page…\"\n        case .unknown: return \"Exécution d’un outil…\"\n        }\n    }\n\n    static func title(trace: WebResearchTrace?) -> LocalizedStringResource {\n        guard let trace else { return \"Détail des outils indisponible\" }\n        let executed = trace.calls.filter { $0.startedAt != nil }\n        switch trace.state {\n        case .failed:\n            return executed.isEmpty ? \"Préparation échouée\" : \"Recherche échouée\"\n        case .cancelled:\n            return executed.isEmpty ? \"Préparation annulée\" : \"Recherche annulée\"\n        case .interrupted: return \"Suivi interrompu\"\n        case .preparing, .completed: break\n        }\n        if executed.isEmpty {\n            if trace.state == .preparing { return \"Préparation de la recherche\" }\n            if !trace.calls.isEmpty { return \"Appels non exécutés\" }\n            return trace.toolsOffered ? \"Aucun outil appelé\" : \"Aucune recherche exécutée\"\n        }\n        let model = executed.contains { $0.origin == .model }\n        let eudes = executed.contains { $0.origin == .eudes }\n        if model && eudes { return \"Activité Web\" }\n        return model ? \"Recherche par le modèle\" : \"Recherche automatique d'Eudes\"\n    }\n\n    static func fallbackExplanation(_ reason: WebResearchTrace.FallbackReason) -> LocalizedStringResource {\n        switch reason {\n        case .appleLocal: return \"Le modèle Apple utilise la recherche automatique d'Eudes.\"\n        case .modelUnsupported: return \"Le modèle est déclaré sans prise en charge des outils.\"\n        case .apiRejected: return \"L’API a refusé les outils proposés. Eudes a pris en charge la recherche.\"\n        case .localInvalidToolCall: return \"Le modèle local n’a pas produit un appel valide. Eudes a pris en charge la recherche.\"\n        case .cachedUnsupported: return \"Cette configuration a déjà refusé les outils pendant cette session.\"\n        case .noToolClient: return \"Les outils du modèle ne sont pas disponibles dans ce parcours.\"\n        case .explicitRequest: return \"Une recherche a été demandée explicitement. Le modèle n’a appelé aucun outil, alors Eudes a lancé la recherche.\"\n        }\n    }\n\n    static func stateLabel(_ state: WebToolActivity.State) -> LocalizedStringResource {\n        switch state {\n        case .requested: return \"Demandé\"\n        case .running: return \"En cours\"\n        case .succeeded: return \"Réussi\"\n        case .failed: return \"Échoué\"\n        case .rejected: return \"Non exécuté\"\n        case .cancelled: return \"Annulé\"\n        case .interrupted: return \"Résultat inconnu\"\n        }\n    }\n\n    static func stateSymbol(_ state: WebToolActivity.State) -> String {\n        switch state {\n        case .requested: return \"clock\"\n        case .running: return \"arrow.triangle.2.circlepath\"\n        case .succeeded: return \"checkmark.circle\"\n        case .failed: return \"exclamationmark.circle\"\n        case .rejected: return \"minus.circle\"\n        case .cancelled: return \"stop.circle\"\n        case .interrupted: return \"questionmark.circle\"\n        }\n    }\n}\n\n/// Shared by chat messages and the voice assistant; the sheet never speaks its contents.\nstruct WebResearchActivityView: View {\n    let trace: WebResearchTrace?\n    var legacySources = false\n    @State private var showingDetails = false\n\n    var body: some View {\n        if trace != nil || legacySources {\n            Button { showingDetails = true } label: {\n                HStack(spacing: 10) {\n                    Image(systemName: \"globe\")\n                        .font(.body)\n                        .accessibilityHidden(true)\n                    VStack(alignment: .leading, spacing: 4) {\n                        Text(WebResearchActivityPresentation.title(trace: trace))\n                            .font(.footnote.weight(.medium))\n                        if let trace {\n                            WebResearchActivityCounts(calls: trace.calls)\n                                .font(.caption)\n                                .foregroundStyle(Palette.muted)\n                        }\n                    }\n                    .fixedSize(horizontal: false, vertical: true)\n                    .frame(maxWidth: .infinity, alignment: .leading)\n                    Image(systemName: \"chevron.forward\")\n                        .font(.caption)\n                        .accessibilityHidden(true)\n                }\n                .frame(minHeight: 44)\n                .contentShape(Rectangle())\n            }\n            .buttonStyle(.plain)\n            .foregroundStyle(Palette.ink)\n            .accessibilityIdentifier(\"web.activity.open\")\n            .accessibilityHint(\"Affiche les appels d’outils enregistrés pour cette réponse.\")\n            .sheet(isPresented: $showingDetails) {\n                WebResearchActivitySheet(trace: trace)\n            }\n        }\n    }\n}\n\nprivate struct WebResearchActivityCounts: View {\n    let calls: [WebToolActivity]\n\n    var body: some View {\n        let executed = calls.filter { $0.startedAt != nil }.count\n        let succeeded = calls.filter { $0.state == .succeeded }.count\n        if executed == 0 {\n            if calls.isEmpty { Text(\"Aucun appel exécuté\") }\n            else if calls.count == 1 { Text(\"1 appel demandé · aucun exécuté\") }\n            else { Text(\"\\(calls.count) appels demandés · aucun exécuté\") }\n        } else if executed == 1 {\n            if succeeded == 1 { Text(\"1 appel exécuté · réussi\") }\n            else { Text(\"1 appel exécuté · aucun réussi\") }\n        } else {\n            if succeeded == 1 { Text(\"\\(executed) appels exécutés · 1 réussi\") }\n            else { Text(\"\\(executed) appels exécutés · \\(succeeded) réussis\") }\n        }\n    }\n}\n\nprivate struct WebResearchActivitySheet: View {\n    let trace: WebResearchTrace?\n    @Environment(\\.dismiss) private var dismiss\n\n    var body: some View {\n        NavigationStack {\n            ScrollView {\n                VStack(alignment: .leading, spacing: 24) {\n                    WebResearchActivityHeader(trace: trace)\n                    if let trace {\n                        WebResearchActivityConfiguration(toolsOffered: trace.toolsOffered,\n                                                         fallbackReason: trace.fallbackReason)\n                        if let maximumToolCalls = trace.maximumToolCalls {\n                            WebResearchBudgetSummary(maximumToolCalls: maximumToolCalls,\n                                requestedCalls: trace.calls.filter { $0.origin == .model }.count,\n                                budgetExhausted: trace.budgetExhausted == true,\n                                contextLimitReached: trace.contextLimitReached == true,\n                                toolLoopInterrupted: trace.toolLoopInterrupted == true)\n                        }\n                        WebResearchActivityCalls(calls: trace.calls, state: trace.state)\n                        Text(\"Cette activité correspond aux demandes d’outils reçues et à leur exécution par Eudes pour cette réponse. Le texte des pages peut être extrait et limité.\")\n                            .font(.footnote)\n                            .foregroundStyle(Palette.muted)\n                            .fixedSize(horizontal: false, vertical: true)\n                    } else {\n                        Text(\"Cette réponse ne contient pas de journal d’outils. Ses sources ne permettent pas de savoir si la recherche a été décidée par le modèle ou lancée automatiquement par Eudes.\")\n                            .foregroundStyle(Palette.muted)\n                            .fixedSize(horizontal: false, vertical: true)\n                    }\n                }\n                .padding(20)\n                .frame(maxWidth: 600)\n                .frame(maxWidth: .infinity)\n            }\n            .background(Palette.background)\n            .foregroundStyle(Palette.ink)\n            .navigationTitle(\"Activité Web\")\n            .navigationBarTitleDisplayMode(.inline)\n            .toolbarBackground(Palette.background, for: .navigationBar)\n            .toolbar {\n                ToolbarItem(placement: .confirmationAction) {\n                    Button(\"Terminé\") { dismiss() }\n                        .accessibilityIdentifier(\"web.activity.close\")\n                }\n            }\n        }\n        .tint(Palette.accent)\n        .accessibilityIdentifier(\"web.activity.details\")\n    }\n}\n\nprivate struct WebResearchActivityHeader: View {\n    let trace: WebResearchTrace?\n\n    var body: some View {\n        VStack(alignment: .leading, spacing: 8) {\n            Text(WebResearchActivityPresentation.title(trace: trace))\n                .font(.title.bold())\n                .accessibilityAddTraits(.isHeader)\n            if let trace {\n                WebResearchActivityCounts(calls: trace.calls)\n                    .foregroundStyle(Palette.muted)\n                if trace.state == .preparing {\n                    Text(WebResearchActivityPresentation.progressLabel(trace: trace))\n                        .font(.footnote)\n                        .foregroundStyle(Palette.muted)\n                } else if trace.state == .interrupted {\n                    Text(\"Le suivi a été interrompu. Le résultat des appels non terminés n’a pas été confirmé.\")\n                        .font(.footnote)\n                        .foregroundStyle(Palette.muted)\n                }\n            }\n        }\n        .fixedSize(horizontal: false, vertical: true)\n    }\n}\n\nprivate struct WebResearchActivityConfiguration: View {\n    let toolsOffered: Bool\n    let fallbackReason: WebResearchTrace.FallbackReason?\n\n    var body: some View {\n        VStack(alignment: .leading, spacing: 12) {\n            HStack(alignment: .firstTextBaseline, spacing: 16) {\n                Text(\"Outils proposés au modèle\")\n                    .frame(maxWidth: .infinity, alignment: .leading)\n                if toolsOffered { Text(\"Oui\") }\n                else { Text(\"Non\") }\n            }\n            if let fallbackReason {\n                Text(WebResearchActivityPresentation.fallbackExplanation(fallbackReason))\n                    .font(.footnote)\n                    .foregroundStyle(Palette.muted)\n            }\n        }\n        .fixedSize(horizontal: false, vertical: true)\n        .padding(16)\n        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16))\n        .accessibilityIdentifier(\"web.activity.configuration\")\n    }\n}\n\nprivate struct WebResearchBudgetSummary: View {\n    let maximumToolCalls: Int\n    let requestedCalls: Int\n    let budgetExhausted: Bool\n    let contextLimitReached: Bool\n    let toolLoopInterrupted: Bool\n\n    var body: some View {\n        VStack(alignment: .leading, spacing: 8) {\n            Text(\"Budget de cette réponse\")\n                .font(.caption.weight(.semibold))\n                .foregroundStyle(Palette.muted)\n            Text(\"\\(requestedCalls) appels demandés sur un maximum de \\(maximumToolCalls)\")\n                .font(.subheadline)\n                .monospacedDigit()\n            if budgetExhausted {\n                Label(\"Limite d’appels atteinte\", systemImage: \"pause.circle\")\n                    .font(.footnote)\n                Text(\"La recherche s’est arrêtée au plafond configuré.\")\n                    .font(.footnote).foregroundStyle(Palette.muted)\n            }\n            if contextLimitReached {\n                Text(\"Recherche arrêtée pour préserver le contexte du modèle.\")\n                    .font(.footnote).foregroundStyle(Palette.muted)\n            }\n            if toolLoopInterrupted {\n                Text(\"La préparation des recherches s’est interrompue ; les sources déjà collectées ont servi à la réponse.\")\n                    .font(.footnote).foregroundStyle(Palette.muted)\n            }\n        }\n        .fixedSize(horizontal: false, vertical: true)\n        .frame(maxWidth: .infinity, alignment: .leading)\n        .padding(16)\n        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16))\n        .accessibilityIdentifier(\"web.activity.budget\")\n    }\n}\n\nprivate struct WebResearchActivityCalls: View {\n    let calls: [WebToolActivity]\n    let state: WebResearchTrace.State\n\n    var body: some View {\n        VStack(alignment: .leading, spacing: 12) {\n            Text(\"Appels\")\n                .font(.caption.weight(.semibold))\n                .foregroundStyle(Palette.muted)\n                .accessibilityAddTraits(.isHeader)\n            if calls.isEmpty {\n                if state == .preparing { Text(\"Aucun appel enregistré pour le moment.\") }\n                else { Text(\"Aucune demande d’outil enregistrée pour cette réponse.\") }\n            }\n            ForEach(calls) { call in\n                WebResearchActivityCallRow(call: call)\n            }\n        }\n    }\n}\n\nprivate struct WebResearchActivityCallRow: View {\n    let call: WebToolActivity\n\n    private var title: LocalizedStringResource {\n        switch call.tool {\n        case .webSearch: return \"Recherche Web\"\n        case .webFetch: return \"Lecture de page\"\n        case .unknown: return \"Outil inconnu\"\n        }\n    }\n\n    var body: some View {\n        VStack(alignment: .leading, spacing: 10) {\n            Text(call.tool.rawValue)\n                .font(.caption.monospaced())\n                .foregroundStyle(Palette.muted)\n            Text(title).font(.headline)\n            Label {\n                Text(WebResearchActivityPresentation.stateLabel(call.state))\n            } icon: {\n                Image(systemName: WebResearchActivityPresentation.stateSymbol(call.state))\n            }\n            .font(.subheadline)\n            if call.origin == .model {\n                Text(\"Demandé par le modèle\")\n                    .font(.caption).foregroundStyle(Palette.muted)\n            } else if call.startedAt != nil {\n                Text(\"Lancé automatiquement par Eudes\")\n                    .font(.caption).foregroundStyle(Palette.muted)\n            } else {\n                Text(\"Demandé automatiquement par Eudes\")\n                    .font(.caption).foregroundStyle(Palette.muted)\n            }\n            if let query = call.query, !query.isEmpty {\n                Text(query).font(.subheadline).textSelection(.enabled)\n            }\n            if let url = call.url {\n                Text(url.absoluteString)\n                    .font(.subheadline).textSelection(.enabled)\n            }\n            if let detail = call.detail, !detail.isEmpty {\n                Text(detail)\n                    .font(.footnote).foregroundStyle(Palette.muted)\n            }\n            if let startedAt = call.startedAt, let finishedAt = call.finishedAt,\n               call.state != .interrupted {\n                Text(\"\\(max(0, finishedAt.timeIntervalSince(startedAt)), format: .number.precision(.fractionLength(1))) s\")\n                    .font(.caption).foregroundStyle(Palette.muted)\n            }\n        }\n        .fixedSize(horizontal: false, vertical: true)\n        .frame(maxWidth: .infinity, alignment: .leading)\n        .padding(16)\n        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16))\n        .accessibilityIdentifier(\"web.activity.call.\\(call.id.uuidString)\")\n    }\n}\n\nprivate struct WebSourcesView: View {\n    let context: WebSearchContext\n    @State private var isExpanded = false\n\n    var body: some View {\n        VStack(alignment: .leading, spacing: 7) {\n            Divider().overlay(Palette.border)\n            DisclosureGroup(isExpanded: $isExpanded) {\n                VStack(alignment: .leading, spacing: 7) {\n                    ForEach(context.sources) { source in\n                        WebSourceLink(source: source)\n                    }\n                    Text(\"Recherche du \\(context.fetchedAt, format: .dateTime.day().month().year().hour().minute())\")\n                        .font(.caption2).foregroundStyle(Palette.muted)\n                        .fixedSize(horizontal: false, vertical: true)\n                }\n                .padding(.top, 6)\n            } label: {\n                Label(\"Sources · \\(context.sources.count)\", systemImage: \"link\")\n                    .font(.footnote)\n                    .foregroundStyle(Palette.muted)\n                    .frame(minHeight: 44, alignment: .leading)\n            }\n            .tint(Palette.muted)\n            .accessibilityIdentifier(\"message.webSources.disclosure\")\n        }\n        .accessibilityIdentifier(\"message.webSources\")\n        .environment(\\.openURL, OpenURLAction { url in\n            url.scheme?.lowercased() == \"https\" && MessageMarkdownBlock.isAllowedLink(url) ? .systemAction : .discarded\n        })\n    }\n}\n\nprivate struct WebSourceLink: View {\n    let source: WebSource\n\n    var body: some View {\n        Link(destination: source.url) {\n            HStack(alignment: .top, spacing: 8) {\n                VStack(alignment: .leading, spacing: 3) {\n                    Text(source.title).font(.footnote)\n                        .multilineTextAlignment(.leading)\n                        .fixedSize(horizontal: false, vertical: true)\n                    Text(source.url.host ?? source.url.absoluteString)\n                        .font(.caption2).foregroundStyle(Palette.muted)\n                        .fixedSize(horizontal: false, vertical: true)\n                    if source.kind == .searchSnippet {\n                        Text(\"Extrait du moteur de recherche\")\n                            .font(.caption2).foregroundStyle(Palette.muted)\n                    }\n                }\n                Spacer(minLength: 0)\n                Image(systemName: \"arrow.up.right\").font(.caption2)\n                    .accessibilityHidden(true)\n            }\n            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)\n            .contentShape(Rectangle())\n        }\n        .foregroundStyle(Palette.ink)\n        .accessibilityElement(children: .combine)\n        .accessibilityHint(\"Ouvre la source dans le navigateur\")\n    }\n}\n\nprivate struct AbandonPendingResponseButton: View {\n    let action: () -> Void\n    @State private var showConfirmation = false\n\n    var body: some View {\n        Button(\"Abandonner le suivi\", role: .destructive) { showConfirmation = true }\n            .frame(minHeight: 44)\n            .font(.footnote)\n            .accessibilityIdentifier(\"message.abandonPendingResponse\")\n            .confirmationDialog(\"Abandonner le suivi ?\", isPresented: $showConfirmation,\n                                titleVisibility: .visible) {\n                Button(\"Abandonner le suivi\", role: .destructive, action: action)\n                Button(\"Annuler\", role: .cancel) {}\n            } message: {\n                Text(\"Le serveur pourrait continuer la génération et la facturer. Eudes ne pourra plus la récupérer.\")\n            }\n    }\n}\n\n/// Reasoning remains separate from the final response and is collapsed by default.\nstruct ReasoningPanel: View {\n    let reasoning: String\n    @State private var isExpanded = false\n\n    var body: some View {\n        VStack(alignment: .leading, spacing: 12) {\n            Button {\n                isExpanded.toggle()\n            } label: {\n                HStack(spacing: 10) {\n                    Image(systemName: isExpanded ? \"chevron.down\" : \"chevron.right\")\n                        .font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)\n                    Text(\"Raisonnement\").font(.subheadline.weight(.medium)).foregroundStyle(Palette.ink)\n                    Spacer(minLength: 0)\n                }\n                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)\n                .contentShape(Rectangle())\n            }\n            .buttonStyle(.plain)\n            .accessibilityValue(isExpanded ? \"Déplié\" : \"Replié\")\n            .accessibilityIdentifier(\"message.reasoning\")\n            if isExpanded {\n                Text(reasoning)\n                    .font(.callout).italic().foregroundStyle(Palette.muted)\n                    .textSelection(.enabled)\n                    .fixedSize(horizontal: false, vertical: true)\n                    .frame(maxWidth: .infinity, alignment: .leading)\n                    .padding(.bottom, 4)\n            }\n        }\n        .padding(.horizontal, 14).padding(.vertical, 2)\n        .background(Palette.userBubble, in: RoundedRectangle(cornerRadius: Palette.cornerRadius))\n    }\n}\n\n/// Text only: no WebView, remote image renderer, link previews or network\n/// Markdown loader. Only explicit taps on HTTP(S)/mailto links can open a destination.\nstruct SafeMessageText: View {\n    let text: String\n    private var sections: [MessageCopyBlock] { MessageCopyBlock.parse(text) }\n    private var notes: FootnoteDocument { FootnoteDocument(sections: sections) }\n    @Environment(\\.colorScheme) private var colorScheme\n\n    var body: some View {\n        VStack(alignment: .leading, spacing: 11) {\n            ForEach(Array(sections.enumerated()), id: \\.offset) { index, section in\n                if section.language == nil {\n                    ForEach(Array(MessageMarkdownBlock.parse(notes.clean(section.content)).enumerated()), id: \\.offset) { _, block in\n                        renderedBlock(block)\n                    }\n                } else {\n                    VStack(alignment: .leading, spacing: 0) {\n                        HStack {\n                            Text(section.language?.isEmpty == false ? section.language! : \"texte\")\n                                .font(.caption2.monospaced()).foregroundStyle(Palette.muted)\n                            Spacer()\n                            BlockCopyButton(content: section.content, kind: \"bloc\")\n                        }.padding(.horizontal, 14)\n                        Divider().overlay(Palette.border)\n                        if section.language?.lowercased() == \"mermaid\", let graph = NativeMermaid.parse(section.content) {\n                            NativeMermaidView(graph: graph).padding(8)\n                        } else {\n                            ScrollView(.horizontal) {\n                                Text(section.content).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)\n                                    .padding(14)\n                            }\n                        }\n                    }\n                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: Palette.cornerRadius))\n                    .overlay(RoundedRectangle(cornerRadius: Palette.cornerRadius).stroke(Palette.border, lineWidth: 0.5))\n                }\n            }\n            if !notes.notes.isEmpty {\n                Divider()\n                ForEach(Array(notes.notes.enumerated()), id: \\.offset) { index, note in\n                    HStack(alignment: .top) {\n                        Text(\"[\\(index + 1)]\").font(.caption)\n                        RichInline.rendered(note.text, notes: notes).font(.footnote).textSelection(.enabled)\n                    }.accessibilityLabel(\"Note \\(index + 1) : \" + note.text)\n                }\n            }\n        }\n        .font(.callout)\n        .environment(\\.openURL, OpenURLAction { url in\n            MessageMarkdownBlock.isAllowedLink(url) ? .systemAction : .discarded\n        })\n    }\n\n    @ViewBuilder private func renderedBlock(_ block: MessageMarkdownBlock) -> some View {\n        switch block {\n        case .text(let source):\n            ForEach(Array(MarkdownHeadingBlock.parse(source).enumerated()), id: \\.offset) { _, heading in\n                RichInline.rendered(heading.text, notes: notes).font(heading.font).lineSpacing(4)\n                    .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)\n                    .accessibilityAddTraits(heading.level == nil ? [] : .isHeader)\n            }\n        case .task(let checked, let source):\n            HStack(alignment: .top, spacing: 10) {\n                Image(systemName: checked ? \"checkmark.square\" : \"square\").accessibilityHidden(true)\n                RichInline.rendered(source, notes: notes).textSelection(.enabled)\n            }.frame(maxWidth: .infinity, alignment: .leading)\n                .accessibilityElement(children: .combine)\n                .accessibilityValue(checked ? \"Tâche cochée\" : \"Tâche non cochée\")\n        case .quote(let source):\n            HStack(alignment: .top, spacing: 12) {\n                Rectangle().fill(Palette.muted).frame(width: 3)\n                RichInline.rendered(source, notes: notes).textSelection(.enabled)\n                    .frame(maxWidth: .infinity, alignment: .leading)\n            }.fixedSize(horizontal: false, vertical: true)\n                .padding(.vertical, 4).accessibilityLabel(\"Citation : \" + source)\n        case .math(let source):\n            ScrollView(.horizontal) {\n                if let atoms = NativeMath.parse(source) {\n                    NativeMath.rendered(atoms).textSelection(.enabled).padding(.vertical, 10)\n                } else { Text(\"$$\\n\" + source + \"\\n$$\").font(.body.monospaced()).textSelection(.enabled) }\n            }\n        case .html(let source):\n            if let html = NativeHTML.parse(source) {\n                Text(MessageMarkdownBlock.inline(html.markdown)).textSelection(.enabled)\n                    .frame(maxWidth: .infinity, alignment: .leading).padding(html.padding)\n                    .foregroundStyle(htmlInk(html.background))\n                    .background(htmlColor(html.background), in: RoundedRectangle(cornerRadius: html.radius))\n            } else if let markdown = HTMLFallback.convertTablesToMarkdown(source) {
+import SwiftUI
+
+struct MessageView: View {
+    let message: ChatMessage
+    let model: String
+    var showsReasoning = true
+    var isSearchingWeb = false
+    var onRetryPendingResponse: (() -> Void)? = nil
+    var onCancelPendingResponse: (() -> Void)? = nil
+    var onAbandonPendingResponse: (() -> Void)? = nil
+    @State private var copied = false
+    @State private var showFailureDetail = false
+    @State private var previewDocument: DocumentAttachment?
+
+    var body: some View {
+        if message.role == .user {
+            HStack {
+                Spacer(minLength: 34)
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(message.images ?? []) { attachment in
+                        if let image = UIImage(data: attachment.data) {
+                            Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: 280, maxHeight: 260)
+                                .accessibilityLabel("Image jointe au message")
+                        }
+                    }
+                    ForEach(message.documents ?? []) { document in
+                        DocumentMessageRow(document: document) { previewDocument = document }
+                    }
+                    if !message.text.isEmpty { Text(message.text).font(.body).lineSpacing(4).textSelection(.enabled) }
+                }
+                    .padding(.horizontal, 18).padding(.vertical, 14)
+                    .background(Palette.userBubble, in: RoundedRectangle(cornerRadius: Palette.cornerRadius))
+            }
+            .sheet(item: $previewDocument) { document in
+                DocumentTextSheet(document: document)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 11) {
+                HStack(spacing: 8) {
+                    BrandMark(size: 25)
+                    Text("EUDES").font(.system(size: 10, weight: .bold)).tracking(1.5)
+                    Spacer()
+                    if message.state != .streaming && !message.text.isEmpty {
+                        Button {
+                            // Local-only clipboard avoids Universal Clipboard; short expiry.
+                            UIPasteboard.general.setItems([["public.utf8-plain-text": message.text]],
+                                options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])
+                            copied = true
+                        } label: { Image(systemName: copied ? "checkmark" : "doc.on.doc").frame(width: 44, height: 44) }
+                        .foregroundStyle(Palette.muted).accessibilityLabel(copied ? "Copié" : "Copier la réponse")
+                    }
+                }.foregroundStyle(Palette.muted)
+                if showsReasoning, let reasoning = message.reasoning, !reasoning.isEmpty {
+                    ReasoningPanel(reasoning: reasoning)
+                    if !message.text.isEmpty { Divider().overlay(Palette.border) }
+                }
+                if message.text.isEmpty && message.state == .streaming {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                        if isSearchingWeb {
+                            Text(WebResearchActivityPresentation.progressLabel(trace: message.webResearchTrace))
+                        }
+                        else { Text("Le modèle réfléchit…") }
+                    }
+                        .font(.subheadline).foregroundStyle(Palette.muted)
+                        .padding(.vertical, 9)
+                } else if !message.text.isEmpty {
+                    SafeMessageText(text: message.presentationText)
+                }
+                if message.webResearchTrace != nil || message.webContext != nil {
+                    WebResearchActivityView(trace: message.webResearchTrace,
+                                            legacySources: message.webContext != nil)
+                }
+                if let context = message.webContext, !context.sources.isEmpty {
+                    WebSourcesView(context: context)
+                }
+                if (message.state == .interrupted || message.state == .failed),
+                   message.remoteSubmissionPending == true, message.remoteResponse == nil {
+                    Label("Statut de la réponse inconnu", systemImage: "exclamationmark.circle")
+                        .font(.caption).foregroundStyle(Palette.muted)
+                    if let detail = message.failureDetail {
+                        Text(detail)
+                            .font(.footnote).foregroundStyle(Palette.muted)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    if let onAbandonPendingResponse {
+                        AbandonPendingResponseButton(action: onAbandonPendingResponse)
+                    }
+                } else if message.state == .interrupted && message.remoteResponse != nil {
+                    if message.remoteResponse?.cancelRequested == true {
+                        Label("Arrêt non confirmé", systemImage: "exclamationmark.circle")
+                            .font(.caption).foregroundStyle(Palette.muted)
+                    } else {
+                        Label("Réponse en attente de récupération", systemImage: "clock.arrow.circlepath")
+                            .font(.caption).foregroundStyle(Palette.muted)
+                    }
+                    if let detail = message.failureDetail {
+                        Text(detail)
+                            .font(.footnote).foregroundStyle(Palette.muted)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    if message.remoteResponse?.cancelRequested != true, let onRetryPendingResponse {
+                        Button(action: onRetryPendingResponse) {
+                            Label("Réessayer la récupération", systemImage: "arrow.clockwise")
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .font(.footnote)
+                        .accessibilityIdentifier("message.retryPendingResponse")
+                    }
+                    if let onCancelPendingResponse {
+                        Button(action: onCancelPendingResponse) {
+                            if message.remoteResponse?.cancelRequested == true {
+                                Label("Réessayer l’arrêt", systemImage: "arrow.clockwise")
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
+                            } else {
+                                Label("Arrêter la réponse", systemImage: "stop.circle")
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .font(.footnote)
+                        .accessibilityIdentifier("message.cancelPendingResponse")
+                    }
+                    if message.remoteResponse?.cancelRequested == true, let onAbandonPendingResponse {
+                        AbandonPendingResponseButton(action: onAbandonPendingResponse)
+                    }
+                } else if message.state == .interrupted || message.state == .failed {
+                    let contextLimitLabel = message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? "Contexte plein — envoi impossible"
+                        : "Contexte plein — réponse interrompue"
+                    Label(message.contextLimitReached == true
+                            ? contextLimitLabel
+                            : (message.state == .interrupted ? "Réponse interrompue" : "Réponse incomplète — réessaie ci-dessous"),
+                          systemImage: message.contextLimitReached == true ? "exclamationmark.triangle" : "pause.circle")
+                        .font(.caption).foregroundStyle(message.contextLimitReached == true ? Palette.warningText : Palette.muted)
+                    DisclosureGroup(message.state == .interrupted ? "Détails de l’interruption" : "Détails de l’erreur", isExpanded: $showFailureDetail) {
+                        Text(message.failureDetail ?? "Aucun détail n’a été enregistré pour cette réponse.")
+                            .font(.footnote).foregroundStyle(Palette.muted)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .font(.footnote)
+                    .accessibilityIdentifier("message.errorDetails")
+                }
+            }
+            .padding(14)
+            .background(Palette.assistantBubble, in: RoundedRectangle(cornerRadius: Palette.cornerRadius))
+            .overlay(RoundedRectangle(cornerRadius: Palette.cornerRadius).stroke(Palette.border, lineWidth: Palette.separatorWidth))
+        }
+    }
+}
+
+/// Presentation is based on app-observed calls, independently of source excerpts.
+enum WebResearchActivityPresentation {
+    static func progressLabel(trace: WebResearchTrace?) -> LocalizedStringResource {
+        guard let call = trace?.calls.last(where: { $0.state == .running }) else {
+            return "Préparation de la recherche…"
+        }
+        switch call.tool {
+        case .webSearch: return "Recherche Web…"
+        case .webFetch:
+            if let host = call.url?.host { return "Lecture de \(host)…" }
+            return "Lecture d’une page…"
+        case .unknown: return "Exécution d’un outil…"
+        }
+    }
+
+    static func title(trace: WebResearchTrace?) -> LocalizedStringResource {
+        guard let trace else { return "Détail des outils indisponible" }
+        let executed = trace.calls.filter { $0.startedAt != nil }
+        switch trace.state {
+        case .failed:
+            return executed.isEmpty ? "Préparation échouée" : "Recherche échouée"
+        case .cancelled:
+            return executed.isEmpty ? "Préparation annulée" : "Recherche annulée"
+        case .interrupted: return "Suivi interrompu"
+        case .preparing, .completed: break
+        }
+        if executed.isEmpty {
+            if trace.state == .preparing { return "Préparation de la recherche" }
+            if !trace.calls.isEmpty { return "Appels non exécutés" }
+            return trace.toolsOffered ? "Aucun outil appelé" : "Aucune recherche exécutée"
+        }
+        let model = executed.contains { $0.origin == .model }
+        let eudes = executed.contains { $0.origin == .eudes }
+        if model && eudes { return "Activité Web" }
+        return model ? "Recherche par le modèle" : "Recherche automatique d'Eudes"
+    }
+
+    static func fallbackExplanation(_ reason: WebResearchTrace.FallbackReason) -> LocalizedStringResource {
+        switch reason {
+        case .appleLocal: return "Le modèle Apple utilise la recherche automatique d'Eudes."
+        case .modelUnsupported: return "Le modèle est déclaré sans prise en charge des outils."
+        case .apiRejected: return "L’API a refusé les outils proposés. Eudes a pris en charge la recherche."
+        case .localInvalidToolCall: return "Le modèle local n’a pas produit un appel valide. Eudes a pris en charge la recherche."
+        case .cachedUnsupported: return "Cette configuration a déjà refusé les outils pendant cette session."
+        case .noToolClient: return "Les outils du modèle ne sont pas disponibles dans ce parcours."
+        case .explicitRequest: return "Une recherche a été demandée explicitement. Le modèle n’a appelé aucun outil, alors Eudes a lancé la recherche."
+        }
+    }
+
+    static func stateLabel(_ state: WebToolActivity.State) -> LocalizedStringResource {
+        switch state {
+        case .requested: return "Demandé"
+        case .running: return "En cours"
+        case .succeeded: return "Réussi"
+        case .failed: return "Échoué"
+        case .rejected: return "Non exécuté"
+        case .cancelled: return "Annulé"
+        case .interrupted: return "Résultat inconnu"
+        }
+    }
+
+    static func stateSymbol(_ state: WebToolActivity.State) -> String {
+        switch state {
+        case .requested: return "clock"
+        case .running: return "arrow.triangle.2.circlepath"
+        case .succeeded: return "checkmark.circle"
+        case .failed: return "exclamationmark.circle"
+        case .rejected: return "minus.circle"
+        case .cancelled: return "stop.circle"
+        case .interrupted: return "questionmark.circle"
+        }
+    }
+}
+
+/// Shared by chat messages and the voice assistant; the sheet never speaks its contents.
+struct WebResearchActivityView: View {
+    let trace: WebResearchTrace?
+    var legacySources = false
+    @State private var showingDetails = false
+
+    var body: some View {
+        if trace != nil || legacySources {
+            Button { showingDetails = true } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "globe")
+                        .font(.body)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(WebResearchActivityPresentation.title(trace: trace))
+                            .font(.footnote.weight(.medium))
+                        if let trace {
+                            WebResearchActivityCounts(calls: trace.calls)
+                                .font(.caption)
+                                .foregroundStyle(Palette.muted)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.forward")
+                        .font(.caption)
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Palette.ink)
+            .accessibilityIdentifier("web.activity.open")
+            .accessibilityHint("Affiche les appels d’outils enregistrés pour cette réponse.")
+            .sheet(isPresented: $showingDetails) {
+                WebResearchActivitySheet(trace: trace)
+            }
+        }
+    }
+}
+
+private struct WebResearchActivityCounts: View {
+    let calls: [WebToolActivity]
+
+    var body: some View {
+        let executed = calls.filter { $0.startedAt != nil }.count
+        let succeeded = calls.filter { $0.state == .succeeded }.count
+        if executed == 0 {
+            if calls.isEmpty { Text("Aucun appel exécuté") }
+            else if calls.count == 1 { Text("1 appel demandé · aucun exécuté") }
+            else { Text("\(calls.count) appels demandés · aucun exécuté") }
+        } else if executed == 1 {
+            if succeeded == 1 { Text("1 appel exécuté · réussi") }
+            else { Text("1 appel exécuté · aucun réussi") }
+        } else {
+            if succeeded == 1 { Text("\(executed) appels exécutés · 1 réussi") }
+            else { Text("\(executed) appels exécutés · \(succeeded) réussis") }
+        }
+    }
+}
+
+private struct WebResearchActivitySheet: View {
+    let trace: WebResearchTrace?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    WebResearchActivityHeader(trace: trace)
+                    if let trace {
+                        WebResearchActivityConfiguration(toolsOffered: trace.toolsOffered,
+                                                         fallbackReason: trace.fallbackReason)
+                        if let maximumToolCalls = trace.maximumToolCalls {
+                            WebResearchBudgetSummary(maximumToolCalls: maximumToolCalls,
+                                requestedCalls: trace.calls.filter { $0.origin == .model }.count,
+                                budgetExhausted: trace.budgetExhausted == true,
+                                contextLimitReached: trace.contextLimitReached == true,
+                                toolLoopInterrupted: trace.toolLoopInterrupted == true)
+                        }
+                        WebResearchActivityCalls(calls: trace.calls, state: trace.state)
+                        Text("Cette activité correspond aux demandes d’outils reçues et à leur exécution par Eudes pour cette réponse. Le texte des pages peut être extrait et limité.")
+                            .font(.footnote)
+                            .foregroundStyle(Palette.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text("Cette réponse ne contient pas de journal d’outils. Ses sources ne permettent pas de savoir si la recherche a été décidée par le modèle ou lancée automatiquement par Eudes.")
+                            .foregroundStyle(Palette.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(20)
+                .frame(maxWidth: 600)
+                .frame(maxWidth: .infinity)
+            }
+            .background(Palette.background)
+            .foregroundStyle(Palette.ink)
+            .navigationTitle("Activité Web")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Palette.background, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Terminé") { dismiss() }
+                        .accessibilityIdentifier("web.activity.close")
+                }
+            }
+        }
+        .tint(Palette.accent)
+        .accessibilityIdentifier("web.activity.details")
+    }
+}
+
+private struct WebResearchActivityHeader: View {
+    let trace: WebResearchTrace?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(WebResearchActivityPresentation.title(trace: trace))
+                .font(.title.bold())
+                .accessibilityAddTraits(.isHeader)
+            if let trace {
+                WebResearchActivityCounts(calls: trace.calls)
+                    .foregroundStyle(Palette.muted)
+                if trace.state == .preparing {
+                    Text(WebResearchActivityPresentation.progressLabel(trace: trace))
+                        .font(.footnote)
+                        .foregroundStyle(Palette.muted)
+                } else if trace.state == .interrupted {
+                    Text("Le suivi a été interrompu. Le résultat des appels non terminés n’a pas été confirmé.")
+                        .font(.footnote)
+                        .foregroundStyle(Palette.muted)
+                }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct WebResearchActivityConfiguration: View {
+    let toolsOffered: Bool
+    let fallbackReason: WebResearchTrace.FallbackReason?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 16) {
+                Text("Outils proposés au modèle")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if toolsOffered { Text("Oui") }
+                else { Text("Non") }
+            }
+            if let fallbackReason {
+                Text(WebResearchActivityPresentation.fallbackExplanation(fallbackReason))
+                    .font(.footnote)
+                    .foregroundStyle(Palette.muted)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(16)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16))
+        .accessibilityIdentifier("web.activity.configuration")
+    }
+}
+
+private struct WebResearchBudgetSummary: View {
+    let maximumToolCalls: Int
+    let requestedCalls: Int
+    let budgetExhausted: Bool
+    let contextLimitReached: Bool
+    let toolLoopInterrupted: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Budget de cette réponse")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Palette.muted)
+            Text("\(requestedCalls) appels demandés sur un maximum de \(maximumToolCalls)")
+                .font(.subheadline)
+                .monospacedDigit()
+            if budgetExhausted {
+                Label("Limite d’appels atteinte", systemImage: "pause.circle")
+                    .font(.footnote)
+                Text("La recherche s’est arrêtée au plafond configuré.")
+                    .font(.footnote).foregroundStyle(Palette.muted)
+            }
+            if contextLimitReached {
+                Text("Recherche arrêtée pour préserver le contexte du modèle.")
+                    .font(.footnote).foregroundStyle(Palette.muted)
+            }
+            if toolLoopInterrupted {
+                Text("La préparation des recherches s’est interrompue ; les sources déjà collectées ont servi à la réponse.")
+                    .font(.footnote).foregroundStyle(Palette.muted)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16))
+        .accessibilityIdentifier("web.activity.budget")
+    }
+}
+
+private struct WebResearchActivityCalls: View {
+    let calls: [WebToolActivity]
+    let state: WebResearchTrace.State
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Appels")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Palette.muted)
+                .accessibilityAddTraits(.isHeader)
+            if calls.isEmpty {
+                if state == .preparing { Text("Aucun appel enregistré pour le moment.") }
+                else { Text("Aucune demande d’outil enregistrée pour cette réponse.") }
+            }
+            ForEach(calls) { call in
+                WebResearchActivityCallRow(call: call)
+            }
+        }
+    }
+}
+
+private struct WebResearchActivityCallRow: View {
+    let call: WebToolActivity
+
+    private var title: LocalizedStringResource {
+        switch call.tool {
+        case .webSearch: return "Recherche Web"
+        case .webFetch: return "Lecture de page"
+        case .unknown: return "Outil inconnu"
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(call.tool.rawValue)
+                .font(.caption.monospaced())
+                .foregroundStyle(Palette.muted)
+            Text(title).font(.headline)
+            Label {
+                Text(WebResearchActivityPresentation.stateLabel(call.state))
+            } icon: {
+                Image(systemName: WebResearchActivityPresentation.stateSymbol(call.state))
+            }
+            .font(.subheadline)
+            if call.origin == .model {
+                Text("Demandé par le modèle")
+                    .font(.caption).foregroundStyle(Palette.muted)
+            } else if call.startedAt != nil {
+                Text("Lancé automatiquement par Eudes")
+                    .font(.caption).foregroundStyle(Palette.muted)
+            } else {
+                Text("Demandé automatiquement par Eudes")
+                    .font(.caption).foregroundStyle(Palette.muted)
+            }
+            if let query = call.query, !query.isEmpty {
+                Text(query).font(.subheadline).textSelection(.enabled)
+            }
+            if let url = call.url {
+                Text(url.absoluteString)
+                    .font(.subheadline).textSelection(.enabled)
+            }
+            if let detail = call.detail, !detail.isEmpty {
+                Text(detail)
+                    .font(.footnote).foregroundStyle(Palette.muted)
+            }
+            if let startedAt = call.startedAt, let finishedAt = call.finishedAt,
+               call.state != .interrupted {
+                Text("\(max(0, finishedAt.timeIntervalSince(startedAt)), format: .number.precision(.fractionLength(1))) s")
+                    .font(.caption).foregroundStyle(Palette.muted)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16))
+        .accessibilityIdentifier("web.activity.call.\(call.id.uuidString)")
+    }
+}
+
+private struct WebSourcesView: View {
+    let context: WebSearchContext
+    @State private var isExpanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Divider().overlay(Palette.border)
+            DisclosureGroup(isExpanded: $isExpanded) {
+                VStack(alignment: .leading, spacing: 7) {
+                    ForEach(context.sources) { source in
+                        WebSourceLink(source: source)
+                    }
+                    Text("Recherche du \(context.fetchedAt, format: .dateTime.day().month().year().hour().minute())")
+                        .font(.caption2).foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.top, 6)
+            } label: {
+                Label("Sources · \(context.sources.count)", systemImage: "link")
+                    .font(.footnote)
+                    .foregroundStyle(Palette.muted)
+                    .frame(minHeight: 44, alignment: .leading)
+            }
+            .tint(Palette.muted)
+            .accessibilityIdentifier("message.webSources.disclosure")
+        }
+        .accessibilityIdentifier("message.webSources")
+        .environment(\.openURL, OpenURLAction { url in
+            url.scheme?.lowercased() == "https" && MessageMarkdownBlock.isAllowedLink(url) ? .systemAction : .discarded
+        })
+    }
+}
+
+private struct WebSourceLink: View {
+    let source: WebSource
+
+    var body: some View {
+        Link(destination: source.url) {
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(source.title).font(.footnote)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(source.url.host ?? source.url.absoluteString)
+                        .font(.caption2).foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if source.kind == .searchSnippet {
+                        Text("Extrait du moteur de recherche")
+                            .font(.caption2).foregroundStyle(Palette.muted)
+                    }
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.up.right").font(.caption2)
+                    .accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .foregroundStyle(Palette.ink)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Ouvre la source dans le navigateur")
+    }
+}
+
+private struct AbandonPendingResponseButton: View {
+    let action: () -> Void
+    @State private var showConfirmation = false
+
+    var body: some View {
+        Button("Abandonner le suivi", role: .destructive) { showConfirmation = true }
+            .frame(minHeight: 44)
+            .font(.footnote)
+            .accessibilityIdentifier("message.abandonPendingResponse")
+            .confirmationDialog("Abandonner le suivi ?", isPresented: $showConfirmation,
+                                titleVisibility: .visible) {
+                Button("Abandonner le suivi", role: .destructive, action: action)
+                Button("Annuler", role: .cancel) {}
+            } message: {
+                Text("Le serveur pourrait continuer la génération et la facturer. Eudes ne pourra plus la récupérer.")
+            }
+    }
+}
+
+/// Reasoning remains separate from the final response and is collapsed by default.
+struct ReasoningPanel: View {
+    let reasoning: String
+    @State private var isExpanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                isExpanded.toggle()
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                        .font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                    Text("Raisonnement").font(.subheadline.weight(.medium)).foregroundStyle(Palette.ink)
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(isExpanded ? "Déplié" : "Replié")
+            .accessibilityIdentifier("message.reasoning")
+            if isExpanded {
+                Text(reasoning)
+                    .font(.callout).italic().foregroundStyle(Palette.muted)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, 4)
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 2)
+        .background(Palette.userBubble, in: RoundedRectangle(cornerRadius: Palette.cornerRadius))
+    }
+}
+
+/// Text only: no WebView, remote image renderer, link previews or network
+/// Markdown loader. Only explicit taps on HTTP(S)/mailto links can open a destination.
+struct SafeMessageText: View {
+    let text: String
+    private var sections: [MessageCopyBlock] { MessageCopyBlock.parse(text) }
+    private var notes: FootnoteDocument { FootnoteDocument(sections: sections) }
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
+                if section.language == nil {
+                    ForEach(Array(MessageMarkdownBlock.parse(notes.clean(section.content)).enumerated()), id: \.offset) { _, block in
+                        renderedBlock(block)
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack {
+                            Text(section.language?.isEmpty == false ? section.language! : "texte")
+                                .font(.caption2.monospaced()).foregroundStyle(Palette.muted)
+                            Spacer()
+                            BlockCopyButton(content: section.content, kind: "bloc")
+                        }.padding(.horizontal, 14)
+                        Divider().overlay(Palette.border)
+                        if section.language?.lowercased() == "mermaid", let graph = NativeMermaid.parse(section.content) {
+                            NativeMermaidView(graph: graph).padding(8)
+                        } else {
+                            ScrollView(.horizontal) {
+                                Text(section.content).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+                                    .padding(14)
+                            }
+                        }
+                    }
+                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: Palette.cornerRadius))
+                    .overlay(RoundedRectangle(cornerRadius: Palette.cornerRadius).stroke(Palette.border, lineWidth: 0.5))
+                }
+            }
+            if !notes.notes.isEmpty {
+                Divider()
+                ForEach(Array(notes.notes.enumerated()), id: \.offset) { index, note in
+                    HStack(alignment: .top) {
+                        Text("[\(index + 1)]").font(.caption)
+                        RichInline.rendered(note.text, notes: notes).font(.footnote).textSelection(.enabled)
+                    }.accessibilityLabel("Note \(index + 1) : " + note.text)
+                }
+            }
+        }
+        .font(.callout)
+        .environment(\.openURL, OpenURLAction { url in
+            MessageMarkdownBlock.isAllowedLink(url) ? .systemAction : .discarded
+        })
+    }
+
+    @ViewBuilder private func renderedBlock(_ block: MessageMarkdownBlock) -> some View {
+        switch block {
+        case .text(let source):
+            ForEach(Array(MarkdownHeadingBlock.parse(source).enumerated()), id: \.offset) { _, heading in
+                RichInline.rendered(heading.text, notes: notes).font(heading.font).lineSpacing(4)
+                    .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(heading.level == nil ? [] : .isHeader)
+            }
+        case .task(let checked, let source):
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: checked ? "checkmark.square" : "square").accessibilityHidden(true)
+                RichInline.rendered(source, notes: notes).textSelection(.enabled)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(checked ? "Tâche cochée" : "Tâche non cochée")
+        case .quote(let source):
+            HStack(alignment: .top, spacing: 12) {
+                Rectangle().fill(Palette.muted).frame(width: 3)
+                RichInline.rendered(source, notes: notes).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }.fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 4).accessibilityLabel("Citation : " + source)
+        case .math(let source):
+            ScrollView(.horizontal) {
+                if let atoms = NativeMath.parse(source) {
+                    NativeMath.rendered(atoms).textSelection(.enabled).padding(.vertical, 10)
+                } else { Text("$$\n" + source + "\n$$").font(.body.monospaced()).textSelection(.enabled) }
+            }
+        case .html(let source):
+            if let html = NativeHTML.parse(source) {
+                Text(MessageMarkdownBlock.inline(html.markdown)).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(html.padding)
+                    .foregroundStyle(htmlInk(html.background))
+                    .background(htmlColor(html.background), in: RoundedRectangle(cornerRadius: html.radius))
+            } else if let markdown = HTMLFallback.convertTablesToMarkdown(source) {
                 ForEach(Array(MessageMarkdownBlock.parse(notes.clean(markdown)).enumerated()), id: \.offset) { _, block in
                     renderedBlock(block)
                 }
             } else {
                 RawCodeBlock(source: source)
-            }\n        case .separator:\n            Divider().overlay(Palette.border).padding(.vertical, 6)\n        case .alert(let kind, let source):\n            VStack(alignment: .leading, spacing: 8) {\n                Label(kind.title, systemImage: kind.symbol).font(.headline)\n                if !source.isEmpty { RichInline.rendered(source, notes: notes).textSelection(.enabled) }\n            }.frame(maxWidth: .infinity, alignment: .leading).padding(12)\n                .background(Palette.surface, in: RoundedRectangle(cornerRadius: Palette.cornerRadius))\n                .overlay(RoundedRectangle(cornerRadius: Palette.cornerRadius).stroke(Palette.border))\n        case .table(let header, let rows):\n            ScrollView(.horizontal) {\n                Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {\n                    tableRow(header, bold: true)\n                    ForEach(Array(rows.enumerated()), id: \\.offset) { _, cells in tableRow(cells, bold: false) }\n                }\n            }.accessibilityLabel(\"Tableau, défilement horizontal\")\n        }\n    }\n\n    private func htmlInk(_ value: UInt32?) -> Color {\n        guard let value, colorScheme == .light else { return Palette.ink }\n        let brightness = 0.2126 * Double((value >> 16) & 255) + 0.7152 * Double((value >> 8) & 255) + 0.0722 * Double(value & 255)\n        return brightness < 140 ? .white : .black\n    }\n\n    private func htmlColor(_ value: UInt32?) -> Color {\n        guard let value else { return Palette.surface }\n        let color = Color(red: Double((value >> 16) & 255) / 255,\n                          green: Double((value >> 8) & 255) / 255, blue: Double(value & 255) / 255)\n        return colorScheme == .dark ? color.opacity(0.18) : color\n    }\n\n    private func tableRow(_ cells: [String], bold: Bool) -> some View {\n        GridRow {\n            ForEach(Array(cells.enumerated()), id: \\.offset) { _, cell in\n                RichInline.rendered(cell, notes: notes)\n                    .fontWeight(bold ? .semibold : .regular).textSelection(.enabled)\n                    .frame(minWidth: 100, maxWidth: 280, alignment: .leading).padding(10)\n                    .background(bold ? Palette.surface : Palette.assistantBubble)\n                    .overlay(Rectangle().stroke(Palette.border, lineWidth: 0.5))\n            }\n        }\n    }\n\n}\n\n/// Called only outside fenced code. Source text remains untouched for copying.\nstruct MarkdownHeadingBlock: Equatable {\n    var text: String\n    var level: Int?\n    var font: Font {\n        switch level {\n        case 1: return .title.bold()\n        case 2: return .title2.bold()\n        case 3: return .title3.bold()\n        case 4: return .headline\n        case 5: return .subheadline.bold()\n        case 6: return .footnote.bold()\n        default: return .callout\n        }\n    }\n    static func parse(_ text: String) -> [Self] {\n        var result: [Self] = []\n        var ordinary: [String] = []\n        func flush() {\n            if !ordinary.isEmpty { result.append(Self(text: ordinary.joined(separator: \"\\n\"), level: nil)); ordinary = [] }\n        }\n        for line in text.components(separatedBy: \"\\n\") {\n            let spaces = line.prefix { $0 == \" \" }.count\n            let candidate = line.dropFirst(spaces)\n            let count = candidate.prefix { $0 == \"#\" }.count\n            let remainder = candidate.dropFirst(count)\n            if spaces <= 3, (1...6).contains(count), remainder.isEmpty || remainder.first == \" \" || remainder.first == \"\\t\" {\n                flush()\n                result.append(Self(text: String(remainder.drop { $0 == \" \" || $0 == \"\\t\" }), level: count))\n            } else { ordinary.append(line) }\n        }\n        flush()\n        return result\n    }\n}\n\n/// Copy uses the source block, never rendered/normalized text. Fences are recognized\n/// only at the start of a line, so inline backticks and code hashes remain intact.\nstruct MessageCopyBlock: Equatable {\n    var content: String\n    var language: String?\n\n    static func parse(_ source: String) -> [Self] {\n        var result: [Self] = []\n        var buffer = \"\"\n        var fenceCount = 0\n        var language: String?\n        let lines = source.split(separator: \"\\n\", omittingEmptySubsequences: false)\n        for (index, part) in lines.enumerated() {\n            let line = String(part)\n            let suffix = index < lines.count - 1 ? \"\\n\" : \"\"\n            let spaces = line.prefix { $0 == \" \" }.count\n            let candidate = line.dropFirst(spaces)\n            let ticks = candidate.prefix { $0 == \"`\" }.count\n            let remainder = candidate.dropFirst(ticks)\n            if fenceCount == 0, spaces <= 3, ticks >= 3, !remainder.contains(\"`\") {\n                if !buffer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {\n                    result.append(Self(content: buffer, language: nil))\n                }\n                buffer = \"\"; fenceCount = ticks\n                language = String(remainder).trimmingCharacters(in: .whitespacesAndNewlines)\n            } else if fenceCount > 0, spaces <= 3, ticks >= fenceCount,\n                      remainder.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {\n                result.append(Self(content: buffer, language: language))\n                buffer = \"\"; fenceCount = 0; language = nil\n            } else { buffer += line + suffix }\n        }\n        if fenceCount > 0 || !buffer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {\n            result.append(Self(content: buffer, language: language))\n        }\n        return result\n    }\n}\n\nprivate struct BlockCopyButton: View {\n    let content: String\n    let kind: String\n    @State private var copied = false\n    var body: some View {\n        Button {\n            UIPasteboard.general.setItems([[\"public.utf8-plain-text\": content]],\n                options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])\n            copied = true\n        } label: {\n            Image(systemName: copied ? \"checkmark\" : \"doc.on.doc\")\n                .font(.caption).frame(width: 44, height: 44)\n        }\n        .buttonStyle(.plain).foregroundStyle(Palette.muted)\n        .accessibilityLabel(copied ? \"Bloc copié\" : \"Copier le bloc de \" + kind)\n        .disabled(content.isEmpty)\n        .onChange(of: content) { _, _ in copied = false }\n    }\n}\n\n/// Block grammar is applied only to the non-fenced sections. Copy retains original source.\nenum MessageMarkdownBlock: Equatable {\n    case text(String), task(Bool, String), quote(String), table([String], [[String]])\n    case separator, alert(MarkdownAlertKind, String), math(String), html(String)\n\n    static func isAllowedLink(_ url: URL) -> Bool {\n        [\"https\", \"http\", \"mailto\"].contains(url.scheme?.lowercased() ?? \"\")\n    }\n    static func inline(_ source: String) -> AttributedString {\n        guard var value = try? AttributedString(markdown: source,\n            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) else { return AttributedString(source) }\n        let blocked = value.runs.filter { $0.link.map { !isAllowedLink($0) } ?? false }.map(\\.range)\n        for range in blocked { value[range].link = nil }\n        return value\n    }\n    static func cells(_ line: String) -> [String] {\n        var result: [String] = [], cell = \"\", escaped = false, ticks = 0\n        let chars = Array(line.trimmingCharacters(in: .whitespaces))\n        var i = 0\n        while i < chars.count {\n            let c = chars[i]\n            if escaped { cell.append(c); escaped = false; i += 1; continue }\n            if c == \"\\\\\" { cell.append(c); escaped = true; i += 1; continue }\n            if c == \"`\" {\n                var n = 1\n                while i+n < chars.count && chars[i+n] == \"`\" { n += 1 }\n                if ticks == 0 { ticks = n } else if ticks == n { ticks = 0 }\n                cell += String(repeating: \"`\", count: n); i += n; continue\n            }\n            if c == \"|\" && ticks == 0 { result.append(cell.trimmingCharacters(in: .whitespaces)); cell = \"\" }\n            else { cell.append(c) }\n            i += 1\n        }\n        result.append(cell.trimmingCharacters(in: .whitespaces))\n        if chars.first == \"|\" { result.removeFirst() }\n        if chars.last == \"|\", result.last == \"\" { result.removeLast() }\n        return result\n    }\n    static func parse(_ source: String) -> [Self] {\n        let lines = source.components(separatedBy: \"\\n\")\n        var result: [Self] = [], paragraph: [String] = [], i = 0\n        func flush() {\n            if !paragraph.isEmpty {\n                let text = paragraph.joined(separator: \"\\n\")\n                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { result.append(.text(text)) }\n                paragraph = []\n            }\n        }\n        func eligible(_ line: String) -> String? {\n            let indent = line.prefix { $0 == \" \" }.count\n            guard indent <= 3, !line.hasPrefix(\"\\t\") else { return nil }\n            return String(line.dropFirst(indent))\n        }\n        while i < lines.count {\n            let line = lines[i]\n            let trimmedLine = line.trimmingCharacters(in: .whitespaces)\n            if trimmedLine.hasPrefix(\"$$\") {\n                if trimmedLine.count > 4 && trimmedLine.hasSuffix(\"$$\") {\n                    flush(); result.append(.math(String(trimmedLine.dropFirst(2).dropLast(2)))); i += 1; continue\n                } else if trimmedLine == \"$$\", let end = lines[(i+1)...].firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == \"$$\" }) {\n                    flush(); result.append(.math(lines[(i+1)..<end].joined(separator: \"\\n\"))); i = end+1; continue\n                }\n            }\n            if trimmedLine.hasPrefix(\"<div\"), let end = lines[i...].firstIndex(where: { $0.contains(\"</div>\") }) {\n                flush(); result.append(.html(lines[i...end].joined(separator: \"\\n\"))); i = end+1; continue\n            }\n            if trimmedLine.hasPrefix(\"<\") && trimmedLine.contains(\">\") {\n                flush(); result.append(.html(line)); i += 1; continue\n            }\n            if i + 1 < lines.count, eligible(line) != nil, line.contains(\"|\") {\n                let head = cells(line), separators = cells(lines[i+1])\n                if head.count == separators.count, !head.isEmpty,\n                   separators.allSatisfy({ $0.range(of: \"^:?-{3,}:?$\", options: .regularExpression) != nil }) {\n                    flush(); i += 2\n                    var rows: [[String]] = []\n                    while i < lines.count, lines[i].contains(\"|\"), !lines[i].isEmpty {\n                        let row = cells(lines[i])\n                        guard row.count == head.count else { break } // Preserve incomplete streaming rows as text.\n                        rows.append(row); i += 1\n                    }\n                    result.append(.table(head, rows)); continue\n                }\n            }\n            if let trimmed = eligible(line) {\n                let rule = trimmed.filter { $0 != \" \" && $0 != \"\\t\" }\n                if rule.count >= 3, let first = rule.first, \"-*_\".contains(first), rule.allSatisfy({ $0 == first }) {\n                    flush(); result.append(.separator); i += 1; continue\n                }\n                let prefixes = [\"- [ ] \", \"- [x] \", \"- [X] \", \"* [ ] \", \"* [x] \", \"* [X] \", \"+ [ ] \", \"+ [x] \", \"+ [X] \"]\n                if let prefix = prefixes.first(where: { trimmed.hasPrefix($0) }) {\n                    flush(); result.append(.task(!prefix.contains(\"[ ]\"), String(trimmed.dropFirst(prefix.count)))); i += 1; continue\n                }\n                if trimmed == \">\" || trimmed.hasPrefix(\"> \") {\n                    flush(); var quote: [String] = []\n                    while i < lines.count, let next = eligible(lines[i]), next == \">\" || next.hasPrefix(\"> \") {\n                        quote.append(next == \">\" ? \"\" : String(next.dropFirst(2))); i += 1\n                    }\n                    if let first = quote.first, let kind = MarkdownAlertKind.allCases.first(where: { first == \"[!\" + $0.rawValue + \"]\" }) {\n                        result.append(.alert(kind, quote.dropFirst().joined(separator: \"\\n\")))\n                    } else { result.append(.quote(quote.joined(separator: \"\\n\"))) }\n                    continue\n                }\n            }\n            paragraph.append(line); i += 1\n        }\n        flush(); return result\n    }\n}\n\nenum MarkdownAlertKind: String, CaseIterable {\n    case note = \"NOTE\", tip = \"TIP\", important = \"IMPORTANT\", warning = \"WARNING\", caution = \"CAUTION\"\n    var title: String {\n        switch self {\n        case .note: \"Note\"\n        case .tip: \"Conseil\"\n        case .important: \"Important\"\n        case .warning: \"Avertissement\"\n        case .caution: \"Attention\"\n        }\n    }\n    var symbol: String {\n        switch self {\n        case .note: \"info.circle\"\n        case .tip: \"lightbulb\"\n        case .important: \"exclamationmark.bubble\"\n        case .warning, .caution: \"exclamationmark.triangle\"\n        }\n    }\n}\n\n// Native-only rich content: no WebView, JavaScript, file loader or native bridge.\nstruct FootnoteDocument {\n    struct Note: Equatable { var id: String; var text: String }\n    var notes: [Note] = []\n    init(sections: [MessageCopyBlock]) {\n        for section in sections where section.language == nil {\n            for line in section.content.components(separatedBy: \"\\n\") {\n                if let note = Self.definition(line), !notes.contains(where: { $0.id == note.id }) { notes.append(note) }\n            }\n        }\n    }\n    static func definition(_ line: String) -> Note? {\n        guard let match = line.range(of: #\"^\\[\\^[A-Za-z0-9_-]{1,40}\\]:[ \\t]*\"#, options: .regularExpression),\n              let end = line.firstIndex(of: \"]\") else { return nil }\n        return Note(id: String(line[line.index(line.startIndex, offsetBy: 2)..<end]), text: String(line[match.upperBound...]))\n    }\n    func clean(_ source: String) -> String {\n        source.components(separatedBy: \"\\n\").filter { Self.definition($0) == nil }.joined(separator: \"\\n\")\n    }\n    func number(_ id: String) -> Int? { notes.firstIndex(where: { $0.id == id }).map { $0 + 1 } }\n}\n\nstruct NativeMath {\n    struct Atom: Equatable { var value: String; var script: Int = 0 }\n    static func parse(_ source: String) -> [Atom]? {\n        guard source.count <= 4096 else { return nil }\n        let chars = Array(source); var index = 0; var result: [Atom] = []\n        let symbols = [\"int\":\"∫\", \"sum\":\"∑\", \"prod\":\"∏\", \"infty\":\"∞\", \"alpha\":\"α\", \"beta\":\"β\", \"gamma\":\"γ\", \"delta\":\"δ\", \"theta\":\"θ\", \"lambda\":\"λ\", \"mu\":\"μ\", \"pi\":\"π\", \"sigma\":\"σ\", \"omega\":\"ω\", \"Delta\":\"Δ\", \"times\":\"×\", \"cdot\":\"·\", \"pm\":\"±\", \"leq\":\"≤\", \"geq\":\"≥\", \"neq\":\"≠\", \"approx\":\"≈\", \"rightarrow\":\"→\"]\n        func readAtom() -> String? {\n            guard index < chars.count else { return nil }\n            if chars[index] == \"\\\\\" {\n                index += 1; guard index < chars.count else { return nil }\n                if [\",\", \";\", \" \", \"!\"].contains(chars[index]) { index += 1; return \" \" }\n                let start = index\n                while index < chars.count && chars[index].isLetter { index += 1 }\n                return symbols[String(chars[start..<index])]\n            }\n            let value = chars[index]; index += 1\n            guard value != \"{\" && value != \"}\" && value != \"^\" && value != \"_\" else { return nil }\n            return String(value)\n        }\n        while index < chars.count {\n            if chars[index] == \"^\" || chars[index] == \"_\" {\n                guard !result.isEmpty else { return nil }\n                let script = chars[index] == \"^\" ? 1 : -1; index += 1\n                var content = \"\"\n                if index < chars.count && chars[index] == \"{\" {\n                    index += 1\n                    while index < chars.count && chars[index] != \"}\" {\n                        guard let atom = readAtom() else { return nil }; content += atom\n                    }\n                    guard index < chars.count, !content.isEmpty else { return nil }; index += 1\n                } else { guard let atom = readAtom() else { return nil }; content = atom }\n                result.append(Atom(value: content, script: script))\n            } else {\n                guard let atom = readAtom() else { return nil }; result.append(Atom(value: atom))\n            }\n        }\n        return result\n    }\n    static func rendered(_ atoms: [Atom]) -> Text {\n        atoms.reduce(Text(\"\")) { text, atom in\n            text + Text(atom.value).font(.system(size: atom.script == 0 ? 19 : 13, design: .serif))\n                .baselineOffset(atom.script == 1 ? 7 : (atom.script == -1 ? -4 : 0))\n        }\n    }\n}\n\nstruct RichInline {\n    enum Part: Equatable { case text(String), math(String), note(String) }\n    static func parts(_ source: String) -> [Part] {\n        let chars = Array(source); var i = 0; var buffer = \"\"; var result: [Part] = []\n        func flush() { if !buffer.isEmpty { result.append(.text(buffer)); buffer = \"\" } }\n        while i < chars.count {\n            if chars[i] == \"\\\\\", i + 1 < chars.count { buffer += String(chars[i...i+1]); i += 2; continue }\n            if chars[i] == \"`\" {\n                var count = 1\n                while i+count < chars.count && chars[i+count] == \"`\" { count += 1 }\n                let marker = String(repeating: \"`\", count: count)\n                let rest = String(chars.dropFirst(i+count))\n                if let end = rest.range(of: marker) {\n                    let length = rest.distance(from: rest.startIndex, to: end.upperBound)\n                    buffer += String(chars[i..<i+count+length]); i += count+length; continue\n                }\n            }\n            if chars[i] == \"$\", i+1 < chars.count, chars[i+1] != \"$\", !chars[i+1].isWhitespace {\n                var j = i+1\n                while j < chars.count && chars[j] != \"\\n\" && chars[j] != \"`\" {\n                    if chars[j] == \"\\\\\" { j += 2; continue }\n                    if chars[j] == \"$\" { break }; j += 1\n                }\n                if j < chars.count && chars[j] == \"$\", j > i+1, !chars[j-1].isWhitespace {\n                    flush(); result.append(.math(String(chars[i+1..<j]))); i = j+1; continue\n                }\n            }\n            if chars[i] == \"[\", i+2 < chars.count, chars[i+1] == \"^\",\n               let end = chars[(i+2)...].firstIndex(of: \"]\") {\n                let id = String(chars[i+2..<end])\n                if !id.isEmpty && id.count <= 40 && id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == \"_\" || $0 == \"-\" }) {\n                    flush(); result.append(.note(id)); i = end+1; continue\n                }\n            }\n            buffer.append(chars[i]); i += 1\n        }\n        flush(); return result\n    }\n    static func rendered(_ source: String, notes: FootnoteDocument) -> Text {\n        parts(source).reduce(Text(\"\")) { text, part in\n            switch part {\n            case .text(let value): return text + Text(MessageMarkdownBlock.inline(value))\n            case .math(let value):\n                return text + (NativeMath.parse(value).map(NativeMath.rendered) ?? Text(\"$\" + value + \"$\"))\n            case .note(let id):\n                if let number = notes.number(id) { return text + Text(\"[\\(number)]\").font(.caption2).baselineOffset(7) }\n                return text + Text(\"[^\" + id + \"]\")\n            }\n        }\n    }\n}\n\nstruct NativeHTML: Equatable {\n    var markdown: String\n    var background: UInt32?\n    var padding: Double = 0\n    var radius: Double = 0\n    static func parse(_ source: String) -> Self? {\n        guard source.utf8.count <= 20_000, !source.contains(\"<!\"), !source.contains(\"<?\") else { return nil }\n        let delegate = LimitedHTMLParser()\n        guard let data = (\"<root>\" + source + \"</root>\").data(using: .utf8) else { return nil }\n        let parser = XMLParser(data: data)\n        parser.shouldResolveExternalEntities = false; parser.delegate = delegate\n        guard parser.parse(), !delegate.rejected, delegate.sawElement else { return nil }\n        return delegate.result\n    }\n}\n\nprivate final class LimitedHTMLParser: NSObject, XMLParserDelegate {\n    var result = NativeHTML(markdown: \"\")\n    var rejected = false, sawElement = false\n    var depth = 0\n    let allowed = Set([\"root\", \"div\", \"span\", \"p\", \"strong\", \"b\", \"em\", \"i\", \"code\", \"br\"])\n    func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?, attributes: [String: String]) {\n        depth += 1\n        guard depth <= 12, allowed.contains(name), attributes.keys.allSatisfy({ $0 == \"style\" && name == \"div\" && depth == 2 }) else {\n            rejected = true; parser.abortParsing(); return\n        }\n        if name != \"root\" { sawElement = true }\n        if let style = attributes[\"style\"] {\n            for declaration in style.split(separator: \";\") {\n                let pair = declaration.split(separator: \":\", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }\n                guard pair.count == 2 else { rejected = true; parser.abortParsing(); return }\n                switch pair[0] {\n                case \"background\", \"background-color\":\n                    guard pair[1].range(of: \"^#[0-9a-fA-F]{6}$\", options: .regularExpression) != nil,\n                          let color = UInt32(pair[1].dropFirst(), radix: 16) else { rejected = true; parser.abortParsing(); return }\n                    result.background = color\n                case \"padding\", \"border-radius\":\n                    guard pair[1].hasSuffix(\"px\"), let value = Double(pair[1].dropLast(2)), value.isFinite,\n                          (0...24).contains(value) else { rejected = true; parser.abortParsing(); return }\n                    if pair[0] == \"padding\" { result.padding = value } else { result.radius = value }\n                default: rejected = true; parser.abortParsing(); return\n                }\n            }\n        }\n        if name == \"strong\" || name == \"b\" { result.markdown += \"**\" }\n        if name == \"em\" || name == \"i\" { result.markdown += \"*\" }\n        if name == \"code\" { result.markdown += \"`\" }\n        if name == \"br\" { result.markdown += \"\\n\" }\n    }\n    func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {\n        if name == \"strong\" || name == \"b\" { result.markdown += \"**\" }\n        if name == \"em\" || name == \"i\" { result.markdown += \"*\" }\n        if name == \"code\" { result.markdown += \"`\" }\n        if name == \"p\" { result.markdown += \"\\n\" }\n        depth -= 1\n    }\n    func parser(_ parser: XMLParser, foundCharacters string: String) {\n        // HTML text cannot introduce new Markdown links, image resources or emphasis.\n        for char in string {\n            if \"\\\\`*_[]<>\".contains(char) { result.markdown.append(\"\\\\\") }\n            result.markdown.append(char)\n        }\n    }\n    func parser(_ parser: XMLParser, resolveExternalEntityName name: String, systemID: String?) -> Data? {\n        rejected = true; parser.abortParsing(); return nil\n    }\n}\n\nstruct NativeMermaid: Equatable {\n    struct Node: Equatable { var id: String; var label: String; var decision = false }\n    struct Edge: Equatable { var from: String; var to: String; var label: String }\n    var nodes: [Node]; var edges: [Edge]; var horizontal: Bool\n    static func parse(_ source: String) -> Self? {\n        guard source.count <= 20_000, !source.contains(\"%%{\"), !source.contains(\"<\"), !source.contains(\"http\") else { return nil }\n        var lines = source.components(separatedBy: .newlines).flatMap { $0.components(separatedBy: \";\") }\n            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && !$0.hasPrefix(\"%%\") }\n        guard let first = lines.first, [\"graph TD\", \"graph TB\", \"graph LR\", \"flowchart TD\", \"flowchart TB\", \"flowchart LR\"].contains(first) else { return nil }\n        lines.removeFirst()\n        var nodes: [Node] = [], edges: [Edge] = []\n        func node(_ input: String) -> String? {\n            let value = input.trimmingCharacters(in: .whitespaces)\n            guard let idRange = value.range(of: \"^[A-Za-z][A-Za-z0-9_]{0,39}\", options: .regularExpression) else { return nil }\n            let id = String(value[idRange]); let rest = String(value[idRange.upperBound...]).trimmingCharacters(in: .whitespaces)\n            var label = id, decision = false\n            if !rest.isEmpty {\n                guard let start = rest.first, let end = rest.last,\n                      (start == \"[\" && end == \"]\") || (start == \"{\" && end == \"}\") || (start == \"(\" && end == \")\") else { return nil }\n                label = String(rest.dropFirst().dropLast()); decision = start == \"{\"\n                guard !label.contains(\">\"), !label.contains(\"[\"), !label.contains(\"{\"), label.count <= 160 else { return nil }\n                if label.hasPrefix(\"\\\"\") && label.hasSuffix(\"\\\"\") { label = String(label.dropFirst().dropLast()) }\n            }\n            if let index = nodes.firstIndex(where: { $0.id == id }) {\n                if !rest.isEmpty { nodes[index] = Node(id: id, label: label, decision: decision) }\n            } else { nodes.append(Node(id: id, label: label, decision: decision)) }\n            return id\n        }\n        for line in lines {\n            let parts = line.components(separatedBy: \"-->\")\n            if parts.count == 1 { guard node(line) != nil else { return nil }; continue }\n            guard parts.count == 2, let from = node(parts[0]) else { return nil }\n            var target = parts[1].trimmingCharacters(in: .whitespaces); var label = \"\"\n            if target.hasPrefix(\"|\") {\n                guard let end = target.dropFirst().firstIndex(of: \"|\") else { return nil }\n                label = String(target[target.index(after: target.startIndex)..<end])\n                guard label.count <= 80 else { return nil }\n                target = String(target[target.index(after: end)...])\n            }\n            guard let to = node(target) else { return nil }\n            edges.append(Edge(from: from, to: to, label: label))\n            guard nodes.count <= 24, edges.count <= 40 else { return nil }\n        }\n        guard !nodes.isEmpty, nodes.count <= 24 else { return nil }\n        let graph = Self(nodes: nodes, edges: edges, horizontal: first.hasSuffix(\"LR\"))\n        guard graph.levels != nil else { return nil } // Cycles use readable source rather than a misleading graph.\n        return graph\n    }\n    var levels: [[Node]]? {\n        var remaining = nodes; var done = Set<String>(); var levels: [[Node]] = []\n        while !remaining.isEmpty {\n            let level = remaining.filter { node in edges.filter { $0.to == node.id }.allSatisfy { done.contains($0.from) } }\n            guard !level.isEmpty else { return nil }\n            levels.append(level); done.formUnion(level.map(\\.id)); remaining.removeAll { done.contains($0.id) }\n        }\n        return levels\n    }\n}\n\nstruct NativeMermaidView: View {\n    let graph: NativeMermaid\n    @ScaledMetric private var unit: CGFloat = 1\n    private var levels: [[NativeMermaid.Node]] { graph.levels ?? [] }\n    private var width: CGFloat { CGFloat(graph.horizontal ? levels.count : (levels.map(\\.count).max() ?? 1)) * 200 * unit }\n    private var height: CGFloat { CGFloat(graph.horizontal ? (levels.map(\\.count).max() ?? 1) : levels.count) * 150 * unit }\n    private func point(_ id: String) -> CGPoint {\n        for (row, nodes) in levels.enumerated() {\n            if let column = nodes.firstIndex(where: { $0.id == id }) {\n                let breadth = CGFloat(column) - CGFloat(nodes.count - 1) / 2\n                return graph.horizontal\n                    ? CGPoint(x: (CGFloat(row) * 200 + 100) * unit, y: height / 2 + breadth * 150 * unit)\n                    : CGPoint(x: width / 2 + breadth * 200 * unit, y: (CGFloat(row) * 150 + 75) * unit)\n            }\n        }\n        return .zero\n    }\n    var body: some View {\n        ScrollView([.horizontal, .vertical]) { diagram }\n            .frame(height: min(height, 520 * unit))\n            .accessibilityElement(children: .combine)\n            .accessibilityValue(graph.edges.map { edge in\n                let from = graph.nodes.first { $0.id == edge.from }?.label ?? edge.from\n                let to = graph.nodes.first { $0.id == edge.to }?.label ?? edge.to\n                return from + \" → \" + to + (edge.label.isEmpty ? \"\" : \" : \" + edge.label)\n            }.joined(separator: \"; \"))\n    }\n    var diagram: some View {\n            ZStack(alignment: .topLeading) {\n                Canvas { context, _ in\n                    for edge in graph.edges {\n                        var start = point(edge.from), end = point(edge.to)\n                        if graph.horizontal { start.x += 75 * unit; end.x -= 75 * unit }\n                        else { start.y += 28 * unit; end.y -= 28 * unit }\n                        var path = Path(); path.move(to: start); path.addLine(to: end)\n                        context.stroke(path, with: .color(Palette.muted), lineWidth: 1.5)\n                        let angle = atan2(end.y-start.y, end.x-start.x)\n                        var arrow = Path(); arrow.move(to: end)\n                        arrow.addLine(to: CGPoint(x: end.x-9*cos(angle-0.5), y: end.y-9*sin(angle-0.5)))\n                        arrow.move(to: end); arrow.addLine(to: CGPoint(x: end.x-9*cos(angle+0.5), y: end.y-9*sin(angle+0.5)))\n                        context.stroke(arrow, with: .color(Palette.muted), lineWidth: 1.5)\n                        if !edge.label.isEmpty {\n                            context.draw(Text(edge.label).font(.caption).foregroundStyle(Palette.ink),\n                                         at: CGPoint(x: (start.x+end.x)/2 + 12, y: (start.y+end.y)/2))\n                        }\n                    }\n                }.frame(width: width, height: height).accessibilityHidden(true)\n                ForEach(graph.nodes, id: \\.id) { node in\n                    Text(node.label).font(.callout).multilineTextAlignment(.center)\n                        .frame(width: 138 * unit, height: 48 * unit).padding(6)\n                        .background(Palette.surface, in: MermaidNodeShape(decision: node.decision))\n                        .overlay(MermaidNodeShape(decision: node.decision).stroke(Palette.border))\n                        .position(point(node.id))\n                        .accessibilityLabel((node.decision ? \"Décision : \" : \"\") + node.label)\n                }\n            }.frame(width: width, height: height)\n    }\n}\n\nprivate struct MermaidNodeShape: Shape {\n    let decision: Bool\n    func path(in rect: CGRect) -> Path {\n        if !decision { return RoundedRectangle(cornerRadius: 10).path(in: rect) }\n        return Path { path in\n            path.move(to: CGPoint(x: rect.midX, y: rect.minY))\n            path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))\n            path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))\n            path.addLine(to: CGPoint(x: rect.minX, y: rect.midY))\n            path.closeSubpath()\n        }\n    }\n}\n", "uri": "repo://Eudes-app/Eudes/sha/5fff317e289849163542680a75917e5fbef5f86d/contents/ios/Eudes/UI/MessageView.swift"}, "type": "resource"}
+            }
+        case .separator:
+            Divider().overlay(Palette.border).padding(.vertical, 6)
+        case .alert(let kind, let source):
+            VStack(alignment: .leading, spacing: 8) {
+                Label(kind.title, systemImage: kind.symbol).font(.headline)
+                if !source.isEmpty { RichInline.rendered(source, notes: notes).textSelection(.enabled) }
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                .background(Palette.surface, in: RoundedRectangle(cornerRadius: Palette.cornerRadius))
+                .overlay(RoundedRectangle(cornerRadius: Palette.cornerRadius).stroke(Palette.border))
+        case .table(let header, let rows):
+            ScrollView(.horizontal) {
+                Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
+                    tableRow(header, bold: true)
+                    ForEach(Array(rows.enumerated()), id: \.offset) { _, cells in tableRow(cells, bold: false) }
+                }
+            }.accessibilityLabel("Tableau, défilement horizontal")
+        }
+    }
+
+    private func htmlInk(_ value: UInt32?) -> Color {
+        guard let value, colorScheme == .light else { return Palette.ink }
+        let brightness = 0.2126 * Double((value >> 16) & 255) + 0.7152 * Double((value >> 8) & 255) + 0.0722 * Double(value & 255)
+        return brightness < 140 ? .white : .black
+    }
+
+    private func htmlColor(_ value: UInt32?) -> Color {
+        guard let value else { return Palette.surface }
+        let color = Color(red: Double((value >> 16) & 255) / 255,
+                          green: Double((value >> 8) & 255) / 255, blue: Double(value & 255) / 255)
+        return colorScheme == .dark ? color.opacity(0.18) : color
+    }
+
+    private func tableRow(_ cells: [String], bold: Bool) -> some View {
+        GridRow {
+            ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
+                RichInline.rendered(cell, notes: notes)
+                    .fontWeight(bold ? .semibold : .regular).textSelection(.enabled)
+                    .frame(minWidth: 100, maxWidth: 280, alignment: .leading).padding(10)
+                    .background(bold ? Palette.surface : Palette.assistantBubble)
+                    .overlay(Rectangle().stroke(Palette.border, lineWidth: 0.5))
+            }
+        }
+    }
+
+}
+
+/// Called only outside fenced code. Source text remains untouched for copying.
+struct MarkdownHeadingBlock: Equatable {
+    var text: String
+    var level: Int?
+    var font: Font {
+        switch level {
+        case 1: return .title.bold()
+        case 2: return .title2.bold()
+        case 3: return .title3.bold()
+        case 4: return .headline
+        case 5: return .subheadline.bold()
+        case 6: return .footnote.bold()
+        default: return .callout
+        }
+    }
+    static func parse(_ text: String) -> [Self] {
+        var result: [Self] = []
+        var ordinary: [String] = []
+        func flush() {
+            if !ordinary.isEmpty { result.append(Self(text: ordinary.joined(separator: "\n"), level: nil)); ordinary = [] }
+        }
+        for line in text.components(separatedBy: "\n") {
+            let spaces = line.prefix { $0 == " " }.count
+            let candidate = line.dropFirst(spaces)
+            let count = candidate.prefix { $0 == "#" }.count
+            let remainder = candidate.dropFirst(count)
+            if spaces <= 3, (1...6).contains(count), remainder.isEmpty || remainder.first == " " || remainder.first == "\t" {
+                flush()
+                result.append(Self(text: String(remainder.drop { $0 == " " || $0 == "\t" }), level: count))
+            } else { ordinary.append(line) }
+        }
+        flush()
+        return result
+    }
+}
+
+/// Copy uses the source block, never rendered/normalized text. Fences are recognized
+/// only at the start of a line, so inline backticks and code hashes remain intact.
+struct MessageCopyBlock: Equatable {
+    var content: String
+    var language: String?
+
+    static func parse(_ source: String) -> [Self] {
+        var result: [Self] = []
+        var buffer = ""
+        var fenceCount = 0
+        var language: String?
+        let lines = source.split(separator: "\n", omittingEmptySubsequences: false)
+        for (index, part) in lines.enumerated() {
+            let line = String(part)
+            let suffix = index < lines.count - 1 ? "\n" : ""
+            let spaces = line.prefix { $0 == " " }.count
+            let candidate = line.dropFirst(spaces)
+            let ticks = candidate.prefix { $0 == "`" }.count
+            let remainder = candidate.dropFirst(ticks)
+            if fenceCount == 0, spaces <= 3, ticks >= 3, !remainder.contains("`") {
+                if !buffer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    result.append(Self(content: buffer, language: nil))
+                }
+                buffer = ""; fenceCount = ticks
+                language = String(remainder).trimmingCharacters(in: .whitespacesAndNewlines)
+            } else if fenceCount > 0, spaces <= 3, ticks >= fenceCount,
+                      remainder.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                result.append(Self(content: buffer, language: language))
+                buffer = ""; fenceCount = 0; language = nil
+            } else { buffer += line + suffix }
+        }
+        if fenceCount > 0 || !buffer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            result.append(Self(content: buffer, language: language))
+        }
+        return result
+    }
+}
+
+private struct BlockCopyButton: View {
+    let content: String
+    let kind: String
+    @State private var copied = false
+    var body: some View {
+        Button {
+            UIPasteboard.general.setItems([["public.utf8-plain-text": content]],
+                options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])
+            copied = true
+        } label: {
+            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                .font(.caption).frame(width: 44, height: 44)
+        }
+        .buttonStyle(.plain).foregroundStyle(Palette.muted)
+        .accessibilityLabel(copied ? "Bloc copié" : "Copier le bloc de " + kind)
+        .disabled(content.isEmpty)
+        .onChange(of: content) { _, _ in copied = false }
+    }
+}
+
+/// Block grammar is applied only to the non-fenced sections. Copy retains original source.
+enum MessageMarkdownBlock: Equatable {
+    case text(String), task(Bool, String), quote(String), table([String], [[String]])
+    case separator, alert(MarkdownAlertKind, String), math(String), html(String)
+
+    static func isAllowedLink(_ url: URL) -> Bool {
+        ["https", "http", "mailto"].contains(url.scheme?.lowercased() ?? "")
+    }
+    static func inline(_ source: String) -> AttributedString {
+        guard var value = try? AttributedString(markdown: source,
+            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) else { return AttributedString(source) }
+        let blocked = value.runs.filter { $0.link.map { !isAllowedLink($0) } ?? false }.map(\.range)
+        for range in blocked { value[range].link = nil }
+        return value
+    }
+    static func cells(_ line: String) -> [String] {
+        var result: [String] = [], cell = "", escaped = false, ticks = 0
+        let chars = Array(line.trimmingCharacters(in: .whitespaces))
+        var i = 0
+        while i < chars.count {
+            let c = chars[i]
+            if escaped { cell.append(c); escaped = false; i += 1; continue }
+            if c == "\\" { cell.append(c); escaped = true; i += 1; continue }
+            if c == "`" {
+                var n = 1
+                while i+n < chars.count && chars[i+n] == "`" { n += 1 }
+                if ticks == 0 { ticks = n } else if ticks == n { ticks = 0 }
+                cell += String(repeating: "`", count: n); i += n; continue
+            }
+            if c == "|" && ticks == 0 { result.append(cell.trimmingCharacters(in: .whitespaces)); cell = "" }
+            else { cell.append(c) }
+            i += 1
+        }
+        result.append(cell.trimmingCharacters(in: .whitespaces))
+        if chars.first == "|" { result.removeFirst() }
+        if chars.last == "|", result.last == "" { result.removeLast() }
+        return result
+    }
+    static func parse(_ source: String) -> [Self] {
+        let lines = source.components(separatedBy: "\n")
+        var result: [Self] = [], paragraph: [String] = [], i = 0
+        func flush() {
+            if !paragraph.isEmpty {
+                let text = paragraph.joined(separator: "\n")
+                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { result.append(.text(text)) }
+                paragraph = []
+            }
+        }
+        func eligible(_ line: String) -> String? {
+            let indent = line.prefix { $0 == " " }.count
+            guard indent <= 3, !line.hasPrefix("\t") else { return nil }
+            return String(line.dropFirst(indent))
+        }
+        while i < lines.count {
+            let line = lines[i]
+            let trimmedLine = line.trimmingCharacters(in: .whitespaces)
+            if trimmedLine.hasPrefix("$$") {
+                if trimmedLine.count > 4 && trimmedLine.hasSuffix("$$") {
+                    flush(); result.append(.math(String(trimmedLine.dropFirst(2).dropLast(2)))); i += 1; continue
+                } else if trimmedLine == "$$", let end = lines[(i+1)...].firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "$$" }) {
+                    flush(); result.append(.math(lines[(i+1)..<end].joined(separator: "\n"))); i = end+1; continue
+                }
+            }
+            if trimmedLine.hasPrefix("<div"), let end = lines[i...].firstIndex(where: { $0.contains("</div>") }) {
+                flush(); result.append(.html(lines[i...end].joined(separator: "\n"))); i = end+1; continue
+            }
+            if trimmedLine.hasPrefix("<") && trimmedLine.contains(">") {
+                flush(); result.append(.html(line)); i += 1; continue
+            }
+            if i + 1 < lines.count, eligible(line) != nil, line.contains("|") {
+                let head = cells(line), separators = cells(lines[i+1])
+                if head.count == separators.count, !head.isEmpty,
+                   separators.allSatisfy({ $0.range(of: "^:?-{3,}:?$", options: .regularExpression) != nil }) {
+                    flush(); i += 2
+                    var rows: [[String]] = []
+                    while i < lines.count, lines[i].contains("|"), !lines[i].isEmpty {
+                        let row = cells(lines[i])
+                        guard row.count == head.count else { break } // Preserve incomplete streaming rows as text.
+                        rows.append(row); i += 1
+                    }
+                    result.append(.table(head, rows)); continue
+                }
+            }
+            if let trimmed = eligible(line) {
+                let rule = trimmed.filter { $0 != " " && $0 != "\t" }
+                if rule.count >= 3, let first = rule.first, "-*_".contains(first), rule.allSatisfy({ $0 == first }) {
+                    flush(); result.append(.separator); i += 1; continue
+                }
+                let prefixes = ["- [ ] ", "- [x] ", "- [X] ", "* [ ] ", "* [x] ", "* [X] ", "+ [ ] ", "+ [x] ", "+ [X] "]
+                if let prefix = prefixes.first(where: { trimmed.hasPrefix($0) }) {
+                    flush(); result.append(.task(!prefix.contains("[ ]"), String(trimmed.dropFirst(prefix.count)))); i += 1; continue
+                }
+                if trimmed == ">" || trimmed.hasPrefix("> ") {
+                    flush(); var quote: [String] = []
+                    while i < lines.count, let next = eligible(lines[i]), next == ">" || next.hasPrefix("> ") {
+                        quote.append(next == ">" ? "" : String(next.dropFirst(2))); i += 1
+                    }
+                    if let first = quote.first, let kind = MarkdownAlertKind.allCases.first(where: { first == "[!" + $0.rawValue + "]" }) {
+                        result.append(.alert(kind, quote.dropFirst().joined(separator: "\n")))
+                    } else { result.append(.quote(quote.joined(separator: "\n"))) }
+                    continue
+                }
+            }
+            paragraph.append(line); i += 1
+        }
+        flush(); return result
+    }
+}
+
+enum MarkdownAlertKind: String, CaseIterable {
+    case note = "NOTE", tip = "TIP", important = "IMPORTANT", warning = "WARNING", caution = "CAUTION"
+    var title: String {
+        switch self {
+        case .note: "Note"
+        case .tip: "Conseil"
+        case .important: "Important"
+        case .warning: "Avertissement"
+        case .caution: "Attention"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .note: "info.circle"
+        case .tip: "lightbulb"
+        case .important: "exclamationmark.bubble"
+        case .warning, .caution: "exclamationmark.triangle"
+        }
+    }
+}
+
+// Native-only rich content: no WebView, JavaScript, file loader or native bridge.
+struct FootnoteDocument {
+    struct Note: Equatable { var id: String; var text: String }
+    var notes: [Note] = []
+    init(sections: [MessageCopyBlock]) {
+        for section in sections where section.language == nil {
+            for line in section.content.components(separatedBy: "\n") {
+                if let note = Self.definition(line), !notes.contains(where: { $0.id == note.id }) { notes.append(note) }
+            }
+        }
+    }
+    static func definition(_ line: String) -> Note? {
+        guard let match = line.range(of: #"^\[\^[A-Za-z0-9_-]{1,40}\]:[ \t]*"#, options: .regularExpression),
+              let end = line.firstIndex(of: "]") else { return nil }
+        return Note(id: String(line[line.index(line.startIndex, offsetBy: 2)..<end]), text: String(line[match.upperBound...]))
+    }
+    func clean(_ source: String) -> String {
+        source.components(separatedBy: "\n").filter { Self.definition($0) == nil }.joined(separator: "\n")
+    }
+    func number(_ id: String) -> Int? { notes.firstIndex(where: { $0.id == id }).map { $0 + 1 } }
+}
+
+struct NativeMath {
+    struct Atom: Equatable { var value: String; var script: Int = 0 }
+    static func parse(_ source: String) -> [Atom]? {
+        guard source.count <= 4096 else { return nil }
+        let chars = Array(source); var index = 0; var result: [Atom] = []
+        let symbols = ["int":"∫", "sum":"∑", "prod":"∏", "infty":"∞", "alpha":"α", "beta":"β", "gamma":"γ", "delta":"δ", "theta":"θ", "lambda":"λ", "mu":"μ", "pi":"π", "sigma":"σ", "omega":"ω", "Delta":"Δ", "times":"×", "cdot":"·", "pm":"±", "leq":"≤", "geq":"≥", "neq":"≠", "approx":"≈", "rightarrow":"→"]
+        func readAtom() -> String? {
+            guard index < chars.count else { return nil }
+            if chars[index] == "\\" {
+                index += 1; guard index < chars.count else { return nil }
+                if [",", ";", " ", "!"].contains(chars[index]) { index += 1; return " " }
+                let start = index
+                while index < chars.count && chars[index].isLetter { index += 1 }
+                return symbols[String(chars[start..<index])]
+            }
+            let value = chars[index]; index += 1
+            guard value != "{" && value != "}" && value != "^" && value != "_" else { return nil }
+            return String(value)
+        }
+        while index < chars.count {
+            if chars[index] == "^" || chars[index] == "_" {
+                guard !result.isEmpty else { return nil }
+                let script = chars[index] == "^" ? 1 : -1; index += 1
+                var content = ""
+                if index < chars.count && chars[index] == "{" {
+                    index += 1
+                    while index < chars.count && chars[index] != "}" {
+                        guard let atom = readAtom() else { return nil }; content += atom
+                    }
+                    guard index < chars.count, !content.isEmpty else { return nil }; index += 1
+                } else { guard let atom = readAtom() else { return nil }; content = atom }
+                result.append(Atom(value: content, script: script))
+            } else {
+                guard let atom = readAtom() else { return nil }; result.append(Atom(value: atom))
+            }
+        }
+        return result
+    }
+    static func rendered(_ atoms: [Atom]) -> Text {
+        atoms.reduce(Text("")) { text, atom in
+            text + Text(atom.value).font(.system(size: atom.script == 0 ? 19 : 13, design: .serif))
+                .baselineOffset(atom.script == 1 ? 7 : (atom.script == -1 ? -4 : 0))
+        }
+    }
+}
+
+struct RichInline {
+    enum Part: Equatable { case text(String), math(String), note(String) }
+    static func parts(_ source: String) -> [Part] {
+        let chars = Array(source); var i = 0; var buffer = ""; var result: [Part] = []
+        func flush() { if !buffer.isEmpty { result.append(.text(buffer)); buffer = "" } }
+        while i < chars.count {
+            if chars[i] == "\\", i + 1 < chars.count { buffer += String(chars[i...i+1]); i += 2; continue }
+            if chars[i] == "`" {
+                var count = 1
+                while i+count < chars.count && chars[i+count] == "`" { count += 1 }
+                let marker = String(repeating: "`", count: count)
+                let rest = String(chars.dropFirst(i+count))
+                if let end = rest.range(of: marker) {
+                    let length = rest.distance(from: rest.startIndex, to: end.upperBound)
+                    buffer += String(chars[i..<i+count+length]); i += count+length; continue
+                }
+            }
+            if chars[i] == "$", i+1 < chars.count, chars[i+1] != "$", !chars[i+1].isWhitespace {
+                var j = i+1
+                while j < chars.count && chars[j] != "\n" && chars[j] != "`" {
+                    if chars[j] == "\\" { j += 2; continue }
+                    if chars[j] == "$" { break }; j += 1
+                }
+                if j < chars.count && chars[j] == "$", j > i+1, !chars[j-1].isWhitespace {
+                    flush(); result.append(.math(String(chars[i+1..<j]))); i = j+1; continue
+                }
+            }
+            if chars[i] == "[", i+2 < chars.count, chars[i+1] == "^",
+               let end = chars[(i+2)...].firstIndex(of: "]") {
+                let id = String(chars[i+2..<end])
+                if !id.isEmpty && id.count <= 40 && id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" }) {
+                    flush(); result.append(.note(id)); i = end+1; continue
+                }
+            }
+            buffer.append(chars[i]); i += 1
+        }
+        flush(); return result
+    }
+    static func rendered(_ source: String, notes: FootnoteDocument) -> Text {
+        parts(source).reduce(Text("")) { text, part in
+            switch part {
+            case .text(let value): return text + Text(MessageMarkdownBlock.inline(value))
+            case .math(let value):
+                return text + (NativeMath.parse(value).map(NativeMath.rendered) ?? Text("$" + value + "$"))
+            case .note(let id):
+                if let number = notes.number(id) { return text + Text("[\(number)]").font(.caption2).baselineOffset(7) }
+                return text + Text("[^" + id + "]")
+            }
+        }
+    }
+}
+
+struct NativeHTML: Equatable {
+    var markdown: String
+    var background: UInt32?
+    var padding: Double = 0
+    var radius: Double = 0
+    static func parse(_ source: String) -> Self? {
+        guard source.utf8.count <= 20_000, !source.contains("<!"), !source.contains("<?") else { return nil }
+        let delegate = LimitedHTMLParser()
+        guard let data = ("<root>" + source + "</root>").data(using: .utf8) else { return nil }
+        let parser = XMLParser(data: data)
+        parser.shouldResolveExternalEntities = false; parser.delegate = delegate
+        guard parser.parse(), !delegate.rejected, delegate.sawElement else { return nil }
+        return delegate.result
+    }
+}
+
+private final class LimitedHTMLParser: NSObject, XMLParserDelegate {
+    var result = NativeHTML(markdown: "")
+    var rejected = false, sawElement = false
+    var depth = 0
+    let allowed = Set(["root", "div", "span", "p", "strong", "b", "em", "i", "code", "br"])
+    func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?, attributes: [String: String]) {
+        depth += 1
+        guard depth <= 12, allowed.contains(name), attributes.keys.allSatisfy({ $0 == "style" && name == "div" && depth == 2 }) else {
+            rejected = true; parser.abortParsing(); return
+        }
+        if name != "root" { sawElement = true }
+        if let style = attributes["style"] {
+            for declaration in style.split(separator: ";") {
+                let pair = declaration.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                guard pair.count == 2 else { rejected = true; parser.abortParsing(); return }
+                switch pair[0] {
+                case "background", "background-color":
+                    guard pair[1].range(of: "^#[0-9a-fA-F]{6}$", options: .regularExpression) != nil,
+                          let color = UInt32(pair[1].dropFirst(), radix: 16) else { rejected = true; parser.abortParsing(); return }
+                    result.background = color
+                case "padding", "border-radius":
+                    guard pair[1].hasSuffix("px"), let value = Double(pair[1].dropLast(2)), value.isFinite,
+                          (0...24).contains(value) else { rejected = true; parser.abortParsing(); return }
+                    if pair[0] == "padding" { result.padding = value } else { result.radius = value }
+                default: rejected = true; parser.abortParsing(); return
+                }
+            }
+        }
+        if name == "strong" || name == "b" { result.markdown += "**" }
+        if name == "em" || name == "i" { result.markdown += "*" }
+        if name == "code" { result.markdown += "`" }
+        if name == "br" { result.markdown += "\n" }
+    }
+    func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
+        if name == "strong" || name == "b" { result.markdown += "**" }
+        if name == "em" || name == "i" { result.markdown += "*" }
+        if name == "code" { result.markdown += "`" }
+        if name == "p" { result.markdown += "\n" }
+        depth -= 1
+    }
+    func parser(_ parser: XMLParser, foundCharacters string: String) {
+        // HTML text cannot introduce new Markdown links, image resources or emphasis.
+        for char in string {
+            if "\\`*_[]<>".contains(char) { result.markdown.append("\\") }
+            result.markdown.append(char)
+        }
+    }
+    func parser(_ parser: XMLParser, resolveExternalEntityName name: String, systemID: String?) -> Data? {
+        rejected = true; parser.abortParsing(); return nil
+    }
+}
+
+struct NativeMermaid: Equatable {
+    struct Node: Equatable { var id: String; var label: String; var decision = false }
+    struct Edge: Equatable { var from: String; var to: String; var label: String }
+    var nodes: [Node]; var edges: [Edge]; var horizontal: Bool
+    static func parse(_ source: String) -> Self? {
+        guard source.count <= 20_000, !source.contains("%%{"), !source.contains("<"), !source.contains("http") else { return nil }
+        var lines = source.components(separatedBy: .newlines).flatMap { $0.components(separatedBy: ";") }
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && !$0.hasPrefix("%%") }
+        guard let first = lines.first, ["graph TD", "graph TB", "graph LR", "flowchart TD", "flowchart TB", "flowchart LR"].contains(first) else { return nil }
+        lines.removeFirst()
+        var nodes: [Node] = [], edges: [Edge] = []
+        func node(_ input: String) -> String? {
+            let value = input.trimmingCharacters(in: .whitespaces)
+            guard let idRange = value.range(of: "^[A-Za-z][A-Za-z0-9_]{0,39}", options: .regularExpression) else { return nil }
+            let id = String(value[idRange]); let rest = String(value[idRange.upperBound...]).trimmingCharacters(in: .whitespaces)
+            var label = id, decision = false
+            if !rest.isEmpty {
+                guard let start = rest.first, let end = rest.last,
+                      (start == "[" && end == "]") || (start == "{" && end == "}") || (start == "(" && end == ")") else { return nil }
+                label = String(rest.dropFirst().dropLast()); decision = start == "{"
+                guard !label.contains(">"), !label.contains("["), !label.contains("{"), label.count <= 160 else { return nil }
+                if label.hasPrefix("\"") && label.hasSuffix("\"") { label = String(label.dropFirst().dropLast()) }
+            }
+            if let index = nodes.firstIndex(where: { $0.id == id }) {
+                if !rest.isEmpty { nodes[index] = Node(id: id, label: label, decision: decision) }
+            } else { nodes.append(Node(id: id, label: label, decision: decision)) }
+            return id
+        }
+        for line in lines {
+            let parts = line.components(separatedBy: "-->")
+            if parts.count == 1 { guard node(line) != nil else { return nil }; continue }
+            guard parts.count == 2, let from = node(parts[0]) else { return nil }
+            var target = parts[1].trimmingCharacters(in: .whitespaces); var label = ""
+            if target.hasPrefix("|") {
+                guard let end = target.dropFirst().firstIndex(of: "|") else { return nil }
+                label = String(target[target.index(after: target.startIndex)..<end])
+                guard label.count <= 80 else { return nil }
+                target = String(target[target.index(after: end)...])
+            }
+            guard let to = node(target) else { return nil }
+            edges.append(Edge(from: from, to: to, label: label))
+            guard nodes.count <= 24, edges.count <= 40 else { return nil }
+        }
+        guard !nodes.isEmpty, nodes.count <= 24 else { return nil }
+        let graph = Self(nodes: nodes, edges: edges, horizontal: first.hasSuffix("LR"))
+        guard graph.levels != nil else { return nil } // Cycles use readable source rather than a misleading graph.
+        return graph
+    }
+    var levels: [[Node]]? {
+        var remaining = nodes; var done = Set<String>(); var levels: [[Node]] = []
+        while !remaining.isEmpty {
+            let level = remaining.filter { node in edges.filter { $0.to == node.id }.allSatisfy { done.contains($0.from) } }
+            guard !level.isEmpty else { return nil }
+            levels.append(level); done.formUnion(level.map(\.id)); remaining.removeAll { done.contains($0.id) }
+        }
+        return levels
+    }
+}
+
+struct NativeMermaidView: View {
+    let graph: NativeMermaid
+    @ScaledMetric private var unit: CGFloat = 1
+    private var levels: [[NativeMermaid.Node]] { graph.levels ?? [] }
+    private var width: CGFloat { CGFloat(graph.horizontal ? levels.count : (levels.map(\.count).max() ?? 1)) * 200 * unit }
+    private var height: CGFloat { CGFloat(graph.horizontal ? (levels.map(\.count).max() ?? 1) : levels.count) * 150 * unit }
+    private func point(_ id: String) -> CGPoint {
+        for (row, nodes) in levels.enumerated() {
+            if let column = nodes.firstIndex(where: { $0.id == id }) {
+                let breadth = CGFloat(column) - CGFloat(nodes.count - 1) / 2
+                return graph.horizontal
+                    ? CGPoint(x: (CGFloat(row) * 200 + 100) * unit, y: height / 2 + breadth * 150 * unit)
+                    : CGPoint(x: width / 2 + breadth * 200 * unit, y: (CGFloat(row) * 150 + 75) * unit)
+            }
+        }
+        return .zero
+    }
+    var body: some View {
+        ScrollView([.horizontal, .vertical]) { diagram }
+            .frame(height: min(height, 520 * unit))
+            .accessibilityElement(children: .combine)
+            .accessibilityValue(graph.edges.map { edge in
+                let from = graph.nodes.first { $0.id == edge.from }?.label ?? edge.from
+                let to = graph.nodes.first { $0.id == edge.to }?.label ?? edge.to
+                return from + " → " + to + (edge.label.isEmpty ? "" : " : " + edge.label)
+            }.joined(separator: "; "))
+    }
+    var diagram: some View {
+            ZStack(alignment: .topLeading) {
+                Canvas { context, _ in
+                    for edge in graph.edges {
+                        var start = point(edge.from), end = point(edge.to)
+                        if graph.horizontal { start.x += 75 * unit; end.x -= 75 * unit }
+                        else { start.y += 28 * unit; end.y -= 28 * unit }
+                        var path = Path(); path.move(to: start); path.addLine(to: end)
+                        context.stroke(path, with: .color(Palette.muted), lineWidth: 1.5)
+                        let angle = atan2(end.y-start.y, end.x-start.x)
+                        var arrow = Path(); arrow.move(to: end)
+                        arrow.addLine(to: CGPoint(x: end.x-9*cos(angle-0.5), y: end.y-9*sin(angle-0.5)))
+                        arrow.move(to: end); arrow.addLine(to: CGPoint(x: end.x-9*cos(angle+0.5), y: end.y-9*sin(angle+0.5)))
+                        context.stroke(arrow, with: .color(Palette.muted), lineWidth: 1.5)
+                        if !edge.label.isEmpty {
+                            context.draw(Text(edge.label).font(.caption).foregroundStyle(Palette.ink),
+                                         at: CGPoint(x: (start.x+end.x)/2 + 12, y: (start.y+end.y)/2))
+                        }
+                    }
+                }.frame(width: width, height: height).accessibilityHidden(true)
+                ForEach(graph.nodes, id: \.id) { node in
+                    Text(node.label).font(.callout).multilineTextAlignment(.center)
+                        .frame(width: 138 * unit, height: 48 * unit).padding(6)
+                        .background(Palette.surface, in: MermaidNodeShape(decision: node.decision))
+                        .overlay(MermaidNodeShape(decision: node.decision).stroke(Palette.border))
+                        .position(point(node.id))
+                        .accessibilityLabel((node.decision ? "Décision : " : "") + node.label)
+                }
+            }.frame(width: width, height: height)
+    }
+}
+
+private struct MermaidNodeShape: Shape {
+    let decision: Bool
+    func path(in rect: CGRect) -> Path {
+        if !decision { return RoundedRectangle(cornerRadius: 10).path(in: rect) }
+        return Path { path in
+            path.move(to: CGPoint(x: rect.midX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+            path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.minX, y: rect.midY))
+            path.closeSubpath()
+        }
+    }
+}
