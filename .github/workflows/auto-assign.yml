@@ -1,0 +1,39 @@
+name: Auto-assign au créateur
+
+# À l’ouverture, assigne l’issue ou la PR à sa personne créatrice pour que
+# rien ne flotte sans responsable (issue #138).
+on:
+  issues:
+    types: [opened]
+  pull_request:
+    types: [opened]
+
+permissions:
+  issues: write
+  pull-requests: write
+
+jobs:
+  self-assign:
+    name: Assigner le créateur
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Ignore les créations par des comptes de type bot, et les PR venant d’un
+    # fork : leur GITHUB_TOKEN est en lecture seule, et les forks sont interdits
+    # à la fusion de toute façon (voir merge-pr.yml).
+    if: >-
+      (github.event_name == 'issues' && github.event.issue.user.type != 'Bot') ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.user.type != 'Bot' &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      NUM: ${{ github.event.issue.number || github.event.pull_request.number }}
+      AUTHOR: ${{ github.event.issue.user.login || github.event.pull_request.user.login }}
+    steps:
+      - name: Assigner le créateur à l’issue ou à la PR
+        run: |
+          set -euo pipefail
+          echo "Assignation de #$NUM à @$AUTHOR"
+          # L’API « issues » couvre aussi les PR (même espace de numérotation).
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$NUM/assignees" \
+            -f "assignees[]=$AUTHOR"
