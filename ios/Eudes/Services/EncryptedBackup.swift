@@ -57,19 +57,20 @@ enum EncryptedBackup {
     static func deriveKey(password: String, salt: Data, iterations: Int = pbkdf2Iterations) throws -> SymmetricKey {
         guard let passwordData = password.data(using: .utf8) else { throw BackupError.emptyPassword }
         var derivedKeyData = Data(repeating: 0, count: 32) // AES-256 = 32 octets
+        let keyLength = derivedKeyData.count
         let result = derivedKeyData.withUnsafeMutableBytes { derivedKeyBytes in
             salt.withUnsafeBytes { saltBytes in
                 passwordData.withUnsafeBytes { passwordBytes in
                     CCKeyDerivationPBKDF(
                         CCPBKDFAlgorithm(kCCPBKDF2),
-                        passwordBytes.baseAddress.map { UnsafePointer($0) },
+                        passwordBytes.bindMemory(to: Int8.self).baseAddress,
                         passwordData.count,
-                        saltBytes.baseAddress,
+                        saltBytes.bindMemory(to: UInt8.self).baseAddress,
                         salt.count,
                         CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256),
                         UInt32(iterations),
-                        derivedKeyBytes.baseAddress,
-                        derivedKeyData.count
+                        derivedKeyBytes.bindMemory(to: UInt8.self).baseAddress,
+                        keyLength
                     )
                 }
             }
@@ -87,9 +88,9 @@ enum EncryptedBackup {
         guard entropy >= minimumEntropyBits else {
             throw BackupError.passwordTooWeak(minBits: minimumEntropyBits)
         }
-        let salt = Data.randomBytes(count: saltSize)
+        let salt = try Data.randomBytes(count: saltSize)
         let key = try deriveKey(password: password, salt: salt)
-        let nonce = try AES.GCM.Nonce(data: Data.randomBytes(count: nonceSize))
+        let nonce = try AES.GCM.Nonce(data: try Data.randomBytes(count: nonceSize))
         let sealed = try AES.GCM.seal(jsonData, using: key, nonce: nonce)
         var output = Data()
         output.append(magic)
@@ -104,6 +105,7 @@ enum EncryptedBackup {
 
     /// Déchiffre un fichier .eudesenc avec le mot de passe.
     static func decrypt(fileData: Data, password: String) throws -> Data {
+        guard fileData.count <= maxFileSize else { throw BackupError.fileTooLarge }
         let headerSize = magic.count + saltSize + nonceSize + 16
         guard fileData.count > headerSize else { throw BackupError.invalidFileFormat }
         guard fileData.prefix(magic.count) == magic else { throw BackupError.invalidFileFormat }
@@ -139,9 +141,10 @@ enum EncryptedBackup {
 
 private extension Data {
     /// Génère des octets aléatoires cryptographiquement sûrs via SecRandomCopyBytes.
-    static func randomBytes(count: Int) -> Data {
+    static func randomBytes(count: Int) throws -> Data {
         var data = Data(count: count)
-        _ = data.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, count, $0.baseAddress!) }
+        let status = data.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, count, $0.baseAddress!) }
+        guard status == errSecSuccess else { throw BackupError.encryptionFailed }
         return data
     }
 }

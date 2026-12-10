@@ -15,6 +15,7 @@ struct BackupSettingsView: View {
     @State private var exportError: String?
     @State private var importPassword = ""
     @State private var importURL: URL?
+    @State private var showImportPasswordSheet = false
     @State private var showImportConfirm = false
     @State private var importPreview: AppData?
     @State private var showAlert = false
@@ -103,8 +104,13 @@ struct BackupSettingsView: View {
         .sheet(isPresented: $showExportSheet) { exportSheet }
         .sheet(isPresented: $showConsentSheet) { consentSheet }
         .fileImporter(isPresented: $showImportPicker, allowedContentTypes: [.data]) { result in
-            if case .success(let url) = result { importURL = url }
+            if case .success(let url) = result {
+                importURL = url
+                showImportPasswordSheet = true
+            }
         }
+        .sheet(isPresented: $showImportPasswordSheet) { importPasswordSheet }
+        .sheet(isPresented: $showImportConfirm) { importConfirmSheet }
         .alert(alertMessage, isPresented: $showAlert) {
             Button("OK", role: .cancel) {}
         }
@@ -193,22 +199,27 @@ struct BackupSettingsView: View {
 
     private func performExport() async {
         guard exportPassword == confirmPassword, !exportPassword.isEmpty else {
-            exportError = "Les mots de passe ne correspondent pas."
+            await MainActor.run { exportError = "Les mots de passe ne correspondent pas." }
             return
         }
         let entropy = PasswordEntropy.bits(exportPassword)
         guard entropy >= EncryptedBackup.minimumEntropyBits else {
-            exportError = "Mot de passe trop faible (minimum \(Int(EncryptedBackup.minimumEntropyBits)) bits d'entropie)."
+            await MainActor.run {
+                exportError = "Mot de passe trop faible (minimum \(Int(EncryptedBackup.minimumEntropyBits)) bits d'entropie)."
+            }
             return
         }
         do {
+            // Sérialiser et chiffrer HORS du MainActor (PBKDF2 600k itérations = bloquant)
             let jsonData = try JSONEncoder().encode(store.data)
-            let encrypted = try EncryptedBackup.encrypt(jsonData: jsonData, password: exportPassword)
-            // Partage via UIActivityViewController
+            let encrypted = try await Task.detached(priority: .userInitiated) {
+                try EncryptedBackup.encrypt(jsonData: jsonData, password: exportPassword)
+            }.value
+            // Écrire le fichier et vérifier le succès AVANT de présenter le share sheet
+            let tempURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent(EncryptedBackup.suggestedFileName())
+            try encrypted.write(to: tempURL, options: [.atomic])
             await MainActor.run {
-                let tempURL = FileManager.default.temporaryDirectory
-                    .appendingPathComponent(EncryptedBackup.suggestedFileName())
-                try? encrypted.write(to: tempURL)
                 let activityVC = UIActivityViewController(activityItems: [tempURL], applicationActivities: nil)
                 if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
                    let rootVC = scene.windows.first?.rootViewController {
@@ -217,8 +228,109 @@ struct BackupSettingsView: View {
                 showExportSheet = false
             }
         } catch {
-            exportError = error.localizedDescription
+            await MainActor.run { exportError = error.localizedDescription }
         }
+    }
+    // MARK: - Feuille de saisie du mot de passe d'import
+
+    private var importPasswordSheet: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    SecureField("Mot de passe de l'export", text: $importPassword)
+                        .textContentType(.password)
+                } header: {
+                    Text("Saisissez le mot de passe utilisé lors du chiffrement.")
+                }
+                if let error = importError {
+                    Section { Text(error).foregroundStyle(Palette.warningText) }
+                }
+            }
+            .navigationTitle("Restaurer")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Annuler") {
+                        showImportPasswordSheet = false
+                        importPassword = ""
+                        importURL = nil
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Déchiffrer") { Task { await performImport() } }
+                        .disabled(importPassword.isEmpty)
+                }
+            }
+        }
+    }
+
+    // MARK: - Feuille de confirmation avant remplacement
+
+    private var importConfirmSheet: some View {
+        NavigationStack {
+            VStack(spacing: 20) {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.system(size: 48))
+                    .foregroundStyle(Palette.warningText)
+                Text("Remplacer l'historique actuel ?")
+                    .font(.title2.bold())
+                if let preview = importPreview {
+                    Text("L'export contient \(preview.conversations.count) conversation(s).")
+                        .font(.body)
+                        .foregroundStyle(Palette.muted)
+                }
+                Text("Cette action est irr\u00e9versible. L'historique actuel sera remplac\u00e9.")
+                    .font(.caption)
+                    .foregroundStyle(Palette.warningText)
+                    .multilineTextAlignment(.center)
+                Spacer()
+                Button("Remplacer") {
+                    applyImport()
+                    showImportConfirm = false
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                Button("Annuler") {
+                    showImportConfirm = false
+                    importPassword = ""
+                    importURL = nil
+                    importPreview = nil
+                }
+                .foregroundStyle(Palette.muted)
+            }
+            .padding()
+        }
+    }
+
+    @State private var importError: String?
+
+    private func performImport() async {
+        guard let url = importURL else { return }
+        let started = url.startAccessingSecurityScopedResource()
+        defer { if started { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let fileData = try Data(contentsOf: url)
+            let decrypted = try await Task.detached(priority: .userInitiated) {
+                try EncryptedBackup.decrypt(fileData: fileData, password: importPassword)
+            }.value
+            let preview = try JSONDecoder().decode(AppData.self, from: decrypted)
+            await MainActor.run {
+                importPreview = preview
+                showImportPasswordSheet = false
+                showImportConfirm = true
+            }
+        } catch {
+            await MainActor.run { importError = error.localizedDescription }
+        }
+    }
+
+    private func applyImport() {
+        guard let preview = importPreview else { return }
+        store.data = preview
+        store.persist()
+        importPassword = ""
+        importURL = nil
+        importPreview = nil
+        alertMessage = "Historique restaur\u00e9 avec succ\u00e8s."
+        showAlert = true
     }
 }
 

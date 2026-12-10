@@ -14,8 +14,11 @@ final class EncryptedBackupTests: XCTestCase {
 
     func testPasswordStrength() {
         XCTAssertEqual(PasswordEntropy.strength("abc"), .weak)
-        XCTAssertEqual(PasswordEntropy.strength("abcdefghij1234"), .weak) // ~46 bits mais alphabet mixte
+        // "abcdefghij1234" = 14 caractères, alphabet 36 (26 minuscules + 10 chiffres) ≈ 72 bits → .strong
+        XCTAssertEqual(PasswordEntropy.strength("abcdefghij1234"), .strong)
         XCTAssertEqual(PasswordEntropy.strength("C0rrect-Horse-Battery-Staple!"), .strong)
+        // mot de passe vraiment faible
+        XCTAssertEqual(PasswordEntropy.strength("aaaa"), .weak)
     }
 
     func testEncryptDecryptRoundTrip() throws {
