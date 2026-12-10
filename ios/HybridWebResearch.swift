@@ -27,12 +27,13 @@ struct HybridWebResearch {
     func prepare(profile: ServerProfile, key: String, model: String, messages: [ChatMessage],
                  systemPrompt: String, temperature: Double, maxTokens: Int?,
                  maximumToolCalls: Int = WebResearchBudget.defaultMaximumCalls,
+                 onSearchAttempt: @escaping WebSearchAttemptObserver = {},
                  onTrace: @escaping @MainActor @Sendable (WebResearchTrace) -> Void = { _ in }) async throws -> WebSearchContext? {
         if profile.isApple {
             return try await AppleWebResearch(search: search, pageReader: pageReader, session: appleSession)
                 .prepare(profile: profile, model: model, messages: messages, systemPrompt: systemPrompt,
                          temperature: temperature, maxTokens: maxTokens, maximumToolCalls: maximumToolCalls,
-                         onTrace: onTrace)
+                         onSearchAttempt: onSearchAttempt, onTrace: onTrace)
         }
         var trace = WebResearchTrace()
         await onTrace(trace)
@@ -40,7 +41,7 @@ struct HybridWebResearch {
             let context = try await collect(profile: profile, key: key, model: model, messages: messages,
                 systemPrompt: systemPrompt, temperature: temperature, maxTokens: maxTokens,
                 maximumToolCalls: WebResearchBudget.normalized(maximumToolCalls),
-                trace: &trace, onTrace: onTrace)
+                trace: &trace, onSearchAttempt: onSearchAttempt, onTrace: onTrace)
             try Task.checkCancellation()
             trace.state = .completed
             trace.finishedAt = Date()
@@ -64,6 +65,7 @@ struct HybridWebResearch {
                          systemPrompt: String, temperature: Double, maxTokens: Int?,
                          maximumToolCalls: Int,
                          trace: inout WebResearchTrace,
+                         onSearchAttempt: @escaping WebSearchAttemptObserver,
                          onTrace: @MainActor @Sendable (WebResearchTrace) -> Void) async throws -> WebSearchContext? {
         try Task.checkCancellation()
         let history = messages.filter { $0.state == .complete }
@@ -82,7 +84,7 @@ struct HybridWebResearch {
         guard profile.capabilities(for: model).tools != false,
               let modelClient = selectedClient, !rejected else {
             return try await fallback(question: question.text, reason: fallbackReason ?? .noToolClient,
-                                      trace: &trace, onTrace: onTrace)
+                                      trace: &trace, onSearchAttempt: onSearchAttempt, onTrace: onTrace)
         }
 
         trace.maximumToolCalls = maximumToolCalls
@@ -132,7 +134,7 @@ struct HybridWebResearch {
                 if !profile.isLocalLFM { await compatibility.markUnsupported(cacheKey) }
                 if !context.sources.isEmpty { return context }
                 return try await fallback(question: question.text, reason: profile.isLocalLFM ? .localInvalidToolCall : .apiRejected,
-                                          trace: &trace, onTrace: onTrace)
+                                          trace: &trace, onSearchAttempt: onSearchAttempt, onTrace: onTrace)
             }
             try Task.checkCancellation()
             if turn.calls.isEmpty { break }
@@ -167,7 +169,7 @@ struct HybridWebResearch {
                         Self.transition(activity, to: .running, trace: &trace)
                         await onTrace(trace)
                         do {
-                            let found = try await search.search(query: query)
+                            let found = try await search.search(query: query, onAttempt: onSearchAttempt)
                             try Task.checkCancellation()
                             if context.query.isEmpty { context.query = found.query }
                             context.fetchedAt = found.fetchedAt
@@ -251,7 +253,7 @@ struct HybridWebResearch {
             // tool-capable model chooses to return no tool calls.
             if ExplicitWebSearchRequest.matches(question.text) {
                 return try await fallback(question: question.text, reason: .explicitRequest,
-                                          trace: &trace, onTrace: onTrace)
+                                          trace: &trace, onSearchAttempt: onSearchAttempt, onTrace: onTrace)
             }
             return nil
         }
@@ -260,6 +262,7 @@ struct HybridWebResearch {
 
     private func fallback(question: String, reason: WebResearchTrace.FallbackReason,
                           trace: inout WebResearchTrace,
+                          onSearchAttempt: @escaping WebSearchAttemptObserver,
                           onTrace: @MainActor @Sendable (WebResearchTrace) -> Void) async throws -> WebSearchContext {
         trace.fallbackReason = reason
         let index = trace.calls.count
@@ -269,7 +272,7 @@ struct HybridWebResearch {
         Self.transition(index, to: .running, trace: &trace)
         await onTrace(trace)
         do {
-            let context = try await search.search(query: question)
+            let context = try await search.search(query: question, onAttempt: onSearchAttempt)
             try Task.checkCancellation()
             guard !context.sources.isEmpty else { throw WebSearchError.noResults }
             Self.transition(index, to: .succeeded, trace: &trace)

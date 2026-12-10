@@ -2092,6 +2092,11 @@ final class AppStore: ObservableObject {
                     let context = try await self.webResearch.prepare(profile: profile, key: key,
                         model: model, messages: history, systemPrompt: researchPrompt,
                         temperature: temperature, maxTokens: maxTokens, maximumToolCalls: maximumToolCalls,
+                        onSearchAttempt: { [weak self] in
+                            guard let self, let ci = self.data.conversations.firstIndex(where: { $0.id == conversationID }) else { return }
+                            self.data.conversations[ci].recordWebSearchAttempts()
+                            _ = self.persist()
+                        },
                         onTrace: { [weak self] trace in
                             guard let self, self.generationID == token,
                                   let ci = self.data.conversations.firstIndex(where: { $0.id == conversationID }),

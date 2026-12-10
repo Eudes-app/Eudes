@@ -1546,7 +1546,7 @@ private struct ImagePasteComposer: UIViewRepresentable {
 }
 
 /// Feuille « Transparence » d'une conversation (issue #111) : moteurs utilisés et
-/// recherches Web, calculés localement à partir des badges des messages.
+/// recherches Web, comptés localement.
 /// Aucun compteur n'est transmis à un service tiers.
 private struct ConversationTransparencyView: View {
     let conversation: Conversation
@@ -1577,7 +1577,7 @@ private struct ConversationTransparencyView: View {
                 Label("Recherche Web · \(conversation.webSearchedResponseCount) réponse\(conversation.webSearchedResponseCount > 1 ? "s" : "")",
                       systemImage: "globe")
                     .foregroundStyle(Palette.ink)
-                Label("\(conversation.webRequestCount) requête\(conversation.webRequestCount > 1 ? "s" : "") réseau",
+                Label("Tentatives de recherche Web enregistrées : \(conversation.webSearchAttemptCount)",
                       systemImage: "arrow.up.arrow.down")
                     .foregroundStyle(Palette.ink)
             }

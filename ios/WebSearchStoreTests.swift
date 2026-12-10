@@ -251,11 +251,22 @@ final class WebSearchStoreTests: XCTestCase {
         let sent = await fixture.store.sendChecked("Question bloquée")
         XCTAssertTrue(sent)
         await finish(fixture.store)
-        let reply = try XCTUnwrap(reopen(fixture).current?.messages.last)
+        let conversation = try XCTUnwrap(reopen(fixture).current)
+        XCTAssertEqual(conversation.webSearchAttemptCount, 1)
+        XCTAssertEqual(conversation.webSearchedResponseCount, 0)
+        let reply = try XCTUnwrap(conversation.messages.last)
         XCTAssertNil(reply.webContext)
         XCTAssertEqual(reply.webResearchTrace?.state, .failed)
         XCTAssertEqual(reply.webResearchTrace?.calls.first?.state, .failed)
         XCTAssertNotNil(reply.webResearchTrace?.calls.first?.startedAt)
+
+        // Regeneration drops the failed placeholder, but keeps its network attempt.
+        await fixture.web.setFailure(false)
+        await fixture.store.retryChecked()
+        await finish(fixture.store)
+        let retried = try XCTUnwrap(reopen(fixture).current)
+        XCTAssertEqual(retried.webSearchAttemptCount, 2)
+        XCTAssertEqual(retried.webSearchedResponseCount, 1)
     }
 
     func testReloadMarksUnfinishedToolResultUnknownWithoutChangingCompletedCalls() throws {
@@ -872,8 +883,9 @@ private actor WebStoreSearchFixture: WebSearching {
     func setFailure(_ value: Bool) { failure = value }
     func setSuspended(_ value: Bool) { suspended = value }
     func release() { pending?.resume(); pending = nil }
-    func search(query: String) async throws -> WebSearchContext {
+    func search(query: String, onAttempt: @escaping WebSearchAttemptObserver) async throws -> WebSearchContext {
         queries.append(query)
+        await onAttempt()
         if failure { throw WebSearchError.blocked }
         if suspended { await withCheckedContinuation { pending = $0 } }
         // Intentionally ignores cancellation so the store must reject late results.
