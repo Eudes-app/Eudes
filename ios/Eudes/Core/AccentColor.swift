@@ -80,8 +80,6 @@ enum AccentColor: Equatable, Sendable {
 
     static func contrastRatio(accent: Color, background: Color) -> Double {
         func lum(_ c: Color) -> Double {
-            let srgb = UIColor(c).cgColor.converted(to: CGColorSpaceCreateDeviceRGB(), intent: .defaultIntent, options: nil) ?? UIColor(c).cgColor
-            let ui = UIColor(cgColor: srgb)
             var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
             guard ui.getRed(&r, green: &g, blue: &b, alpha: &a) else { return 0 }
             func lin(_ v: CGFloat) -> Double {
