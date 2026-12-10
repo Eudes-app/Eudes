@@ -48,42 +48,42 @@ final class AccentColorTests: XCTestCase {
     // MARK: - Résolution
 
     func testSystemResolvesByTheme() {
-        XCTAssertEqual(AccentColor.system.resolved(theme: .light), Color(hex: 0x171717))
-        XCTAssertEqual(AccentColor.system.resolved(theme: .dark), .white)
+        XCTAssertEqual(AccentColor.system.resolved(theme: .light).hexValue, 0x171717)
+        XCTAssertEqual(AccentColor.system.resolved(theme: .dark).hexValue, 0xFFFFFF)
     }
 
     func testPresetResolvesToItsColor() {
-        XCTAssertEqual(AccentColor.preset("red").resolved(theme: .light), Color(hex: 0xFF3B30))
-        XCTAssertEqual(AccentColor.preset("red").resolved(theme: .dark), Color(hex: 0xFF3B30))
+        XCTAssertEqual(AccentColor.preset("red").resolved(theme: .light).hexValue, 0xFF3B30)
+        XCTAssertEqual(AccentColor.preset("red").resolved(theme: .dark).hexValue, 0xFF3B30)
     }
 
     func testUnknownPresetFallsBack() {
-        XCTAssertEqual(AccentColor.preset("unknown").resolved(theme: .light), .black)
-        XCTAssertEqual(AccentColor.preset("unknown").resolved(theme: .dark), .white)
+        XCTAssertEqual(AccentColor.preset("unknown").resolved(theme: .light).hexValue, 0x000000)
+        XCTAssertEqual(AccentColor.preset("unknown").resolved(theme: .dark).hexValue, 0xFFFFFF)
     }
 
     func testCustomResolvesToHex() {
-        XCTAssertEqual(AccentColor.custom(0x34C759).resolved(theme: .light), Color(hex: 0x34C759))
+        XCTAssertEqual(AccentColor.custom(0x34C759).resolved(theme: .light).hexValue, 0x34C759)
     }
 
     // MARK: - onAccent (luminance WCAG)
 
     func testOnAccentDarkColorGetsWhiteText() {
         // Bleu -> meilleur contraste avec du blanc
-        XCTAssertEqual(AccentColor.onAccent(for: Color(hex: 0x007AFF)), .white)
+        XCTAssertEqual(AccentColor.onAccent(for: Color(hex: 0x007AFF)).hexValue, 0xFFFFFF)
     }
 
     func testOnAccentLightColorGetsBlackText() {
         // Jaune -> meilleur contraste avec du noir
-        XCTAssertEqual(AccentColor.onAccent(for: Color(hex: 0xFF9500)), .black)
+        XCTAssertEqual(AccentColor.onAccent(for: Color(hex: 0xFF9500)).hexValue, 0x000000)
     }
 
     func testOnAccentWhiteGetsBlackText() {
-        XCTAssertEqual(AccentColor.onAccent(for: .white), .black)
+        XCTAssertEqual(AccentColor.onAccent(for: .white).hexValue, 0x000000)
     }
 
     func testOnAccentBlackGetsWhiteText() {
-        XCTAssertEqual(AccentColor.onAccent(for: .black), .white)
+        XCTAssertEqual(AccentColor.onAccent(for: .black).hexValue, 0xFFFFFF)
     }
 
     // MARK: - Contraste WCAG
