@@ -51,7 +51,7 @@ struct SettingsView: View {
 }
 
 private enum SettingsDestination: String, Hashable {
-    case connections, voice, web, appearance, conversations, privacy, diagnostics, about
+    case connections, voice, web, appearance, conversations, privacy, backup, diagnostics, about
 
     var title: LocalizedStringResource {
         switch self {
@@ -61,6 +61,7 @@ private enum SettingsDestination: String, Hashable {
         case .appearance: "Apparence"
         case .conversations: "Conversations"
         case .privacy: "Confidentialité"
+        case .backup: "Sauvegarde"
         case .diagnostics: "Diagnostic"
         case .about: "À propos d'Eudes"
         }
@@ -74,6 +75,7 @@ private enum SettingsDestination: String, Hashable {
         case .appearance: "Thème, icône et transparence"
         case .conversations: "Menu, clavier et historique"
         case .privacy: "Verrouillage et écran"
+        case .backup: "Export chiffré et iCloud"
         case .diagnostics: "Journaux techniques"
         case .about: nil
         }
@@ -87,6 +89,7 @@ private enum SettingsDestination: String, Hashable {
         case .appearance: "circle.lefthalf.filled"
         case .conversations: "bubble.left"
         case .privacy: "lock.shield"
+        case .backup: "icloud.and.arrow.up"
         case .diagnostics: "ladybug"
         case .about: "info.circle"
         }
@@ -111,6 +114,8 @@ private struct SettingsHomeView: View {
                     SettingsMenuRow(destination: .conversations)
                     SettingsMenuDivider()
                     SettingsMenuRow(destination: .privacy)
+                    SettingsMenuDivider()
+                    SettingsMenuRow(destination: .backup)
                     SettingsMenuDivider()
                     SettingsMenuRow(destination: .diagnostics)
                 }
@@ -232,6 +237,8 @@ private struct SettingsDestinationView: View {
             ConversationSettingsView()
         case .privacy:
             PrivacySettingsView()
+        case .backup:
+            BackupSettingsView()
         case .diagnostics:
             DiagnosticsSettingsView()
         case .about:

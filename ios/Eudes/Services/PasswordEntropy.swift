@@ -29,7 +29,7 @@ enum PasswordEntropy {
         for scalar in password.unicodeScalars {
             if scalar.properties.isLowercase { hasLower = true }
             else if scalar.properties.isUppercase { hasUpper = true }
-            else if scalar.properties.isNumeric { hasDigit = true }
+            else if scalar.properties.numericType != nil { hasDigit = true }
             else if CharacterSet.punctuationCharacters.contains(scalar) || CharacterSet.symbols.contains(scalar) { hasSymbol = true }
             else { hasSymbol = true } // tout autre caractère compte comme symbole
         }

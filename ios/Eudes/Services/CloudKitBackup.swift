@@ -42,7 +42,7 @@ final class CloudKitBackup: ObservableObject {
             throw CloudKitBackupError.accountUnavailable
         }
         isEnabled = true
-        state = .active
+        state = .notConfigured // sera mis à .active après un upload réussi
     }
 
     /// Désactive la sauvegarde iCloud.
@@ -64,7 +64,7 @@ final class CloudKitBackup: ObservableObject {
         let record: CKRecord
         do {
             record = try await database.record(for: Self.recordID)
-        } catch {
+        } catch let error as CKError where error.code == .unknownItem {
             // Le record n'existe pas encore : on le crée.
             record = CKRecord(recordType: Self.recordType, recordID: Self.recordID)
         }
