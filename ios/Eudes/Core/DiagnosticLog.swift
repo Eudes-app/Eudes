@@ -2,7 +2,7 @@ import Foundation
 
 /// Catégorie d'un événement du journal technique.
 enum DiagnosticCategory: String, CaseIterable, Identifiable, Sendable {
-    case session, generation, network, server, web, appleWeb, model, apple, voice, speech, storage, error, defensive
+    case session, generation, network, server, web, appleWeb, model, apple, voice, speech, storage, error
 
     var id: String { rawValue }
 
@@ -20,7 +20,6 @@ enum DiagnosticCategory: String, CaseIterable, Identifiable, Sendable {
         case .speech: return "Dictée"
         case .storage: return "Stockage"
         case .error: return "Erreur"
-        case .defensive: return "Défense"
         }
     }
 }
@@ -385,23 +384,4 @@ final class LocalEngineReport: ObservableObject {
 
     func record(generation metrics: LocalGenerationMetrics) { generation = metrics }
     func record(verification metrics: LocalVerificationMetrics) { verification = metrics }
-}
-
-
-// MARK: - Compteurs d'événements de rejet défensifs (issue #102, sous-issue #140)
-
-/// Compteurs d'événements de rejet défensifs, consignés sans jamais journaliser
-/// le contenu externe lui-même. Tout reste local, aucun envoi réseau.
-enum DefensiveEventCounter: String, CaseIterable, Sendable {
-    case reservedMarkerRejected = "Marqueur réservé rejeté"
-    case internalCopyDetected = "Recopie interne détectée"
-    case actionOutsideWhitelist = "Action hors whitelist"
-    case webActionPendingConfirmation = "Action Web en attente de confirmation"
-    case toolOutputNeutralized = "Sortie d'outil neutralisée"
-
-    /// Incrémente le compteur local pour cet événement défensif.
-    /// Retourne le nouveau total. Aucun contenu externe n'est journalisé.
-    static func record(_ event: DefensiveEventCounter) {
-        DiagnosticLog.log(.defensive, "Événement défensif: \(event.rawValue)", detail: "compteur local, aucun contenu externe journalisé")
-    }
 }
