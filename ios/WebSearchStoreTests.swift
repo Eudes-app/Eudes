@@ -680,7 +680,8 @@ final class WebSearchStoreTests: XCTestCase {
         let fixture = try makeFixture()
         defer { fixture.cleanUp() }
         fixture.store.webSearchEnabled = true
-        let firstSent = await fixture.store.sendChecked("Question Web à conserver dans le résumé")
+        let firstQuestion = "Question Web à conserver dans le résumé :" + String(repeating: " détail de recherche important", count: 14)
+        let firstSent = await fixture.store.sendChecked(firstQuestion)
         XCTAssertTrue(firstSent)
         await finish(fixture.store)
         let firstAnswerID = try XCTUnwrap(fixture.store.current?.messages.last?.id)
@@ -716,7 +717,7 @@ final class WebSearchStoreTests: XCTestCase {
         XCTAssertEqual(fixture.store.current?.contextSummaryThrough, firstAnswerID)
         XCTAssertNotNil(fixture.store.current?.contextSummary)
         let queries = await fixture.web.queries
-        XCTAssertEqual(queries, ["Question Web à conserver dans le résumé"])
+        XCTAssertEqual(queries, [firstQuestion])
         // This fixture does not summarize semantically: only the summarizer's input is verified.
     }
 

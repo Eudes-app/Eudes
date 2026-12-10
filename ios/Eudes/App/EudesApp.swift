@@ -20,12 +20,30 @@ struct EudesApp: App {
             return
         }
         if Bundle.main.bundleIdentifier == "fr.eudes.app",
-           ProcessInfo.processInfo.arguments.contains("--lue-isolated-qa") {
+           ProcessInfo.processInfo.arguments.contains("--lue-isolated-qa")
+            || UserDefaults.standard.string(forKey: "EUDES_QA_CONTEXT") != nil {
             let floatingQA = ProcessInfo.processInfo.environment["EUDES_QA_FLOATING"] == "1"
             let historyQA = ProcessInfo.processInfo.environment["EUDES_QA_HISTORY"] == "1"
             let webBudgetQA = ProcessInfo.processInfo.environment["EUDES_QA_WEB_BUDGET"] == "1"
-            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(webBudgetQA ? "EudesUIQA-WebBudget" : (historyQA ? "EudesUIQA-CompactHistory" : (floatingQA ? "EudesUIQA-118" : "EudesUIQA-12-14-15")))
-            let defaults = UserDefaults(suiteName: webBudgetQA ? "EudesUIQA.WebBudget" : (historyQA ? "EudesUIQA.CompactHistory" : "EudesUIQA.12-14-15"))!
+            let contextQA = ProcessInfo.processInfo.environment["EUDES_QA_CONTEXT"]
+                ?? UserDefaults.standard.string(forKey: "EUDES_QA_CONTEXT")
+            let qaDirectoryName: String
+            let qaDefaultsSuite: String
+            if let contextQA, !contextQA.isEmpty {
+                qaDirectoryName = "EudesUIQA-Context-\(contextQA)"
+                qaDefaultsSuite = "EudesUIQA.Context.\(contextQA)"
+            } else if webBudgetQA {
+                qaDirectoryName = "EudesUIQA-WebBudget"
+                qaDefaultsSuite = "EudesUIQA.WebBudget"
+            } else if historyQA {
+                qaDirectoryName = "EudesUIQA-CompactHistory"
+                qaDefaultsSuite = "EudesUIQA.CompactHistory"
+            } else {
+                qaDirectoryName = floatingQA ? "EudesUIQA-118" : "EudesUIQA-12-14-15"
+                qaDefaultsSuite = "EudesUIQA.12-14-15"
+            }
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(qaDirectoryName)
+            let defaults = UserDefaults(suiteName: qaDefaultsSuite)!
             if ProcessInfo.processInfo.environment["EUDES_QA_REPLAY_KEYBOARD"] == "1" {
                 defaults.set(false, forKey: "keyboardIntroductionV1Seen")
             }
@@ -95,6 +113,36 @@ struct EudesApp: App {
                     data.conversations = [conversation]
                     data.selectedConversationID = conversation.id
                     defaults.set(true, forKey: "keyboardIntroductionV1Seen")
+                }
+                if let contextQA, contextQA == "warning" || contextQA == "full" {
+                    server.setContextBudget(1000, model: "alpha")
+                    data.servers = [server]
+                    data.selectedServerID = server.id
+                    let longBlock = String(repeating: "Texte de démonstration pour atteindre le seuil de contexte. ", count: 26)
+                    var messages = [
+                        ChatMessage(role: .user, text: longBlock),
+                        ChatMessage(role: .assistant, text: longBlock),
+                        ChatMessage(role: .user, text: "Peux-tu résumer les points principaux ?"),
+                        ChatMessage(role: .assistant, text: "Voici un bref récapitulatif des points précédents.")
+                    ]
+                    if contextQA == "full" {
+                        messages.append(ChatMessage(role: .user, text: "Continue avec un exemple détaillé."))
+                        var failed = ChatMessage(role: .assistant, text: "Début de réponse interrompue par la limite.", state: .failed)
+                        failed.contextLimitReached = true
+                        messages.append(failed)
+                    }
+                    let conversation = Conversation(
+                        title: contextQA == "full" ? "Contexte plein · démonstration" : "Contexte 80 % · démonstration",
+                        serverID: server.id,
+                        model: "alpha",
+                        messages: messages
+                    )
+                    data.conversations = [conversation]
+                    data.selectedConversationID = conversation.id
+                    defaults.set(true, forKey: "keyboardIntroductionV1Seen")
+                    if contextQA == "full" {
+                        defaults.set([conversation.id.uuidString], forKey: "context.autoCompactOffered.v1")
+                    }
                 }
                 try? PrivateStorage(directory: directory).save(data)
                 defaults.set(true, forKey: "conversationMenuIntroductionV1Completed")
@@ -338,6 +386,11 @@ private struct OfflineModelDemo: EudesAPIClient {
                 await onText("Réponse fictive hors ligne — étape \(index) sur 12.")
                 try await Task.sleep(for: .seconds(1))
             }
+            return
+        }
+        if ProcessInfo.processInfo.environment["EUDES_QA_CONTEXT"] != nil
+            || UserDefaults.standard.string(forKey: "EUDES_QA_CONTEXT") != nil {
+            await onText("Résumé fictif des échanges précédents.")
             return
         }
         if ProcessInfo.processInfo.environment["EUDES_DEMO_CONNECTION"] == "success" {
