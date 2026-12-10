@@ -401,7 +401,7 @@ enum DefensiveEventCounter: String, CaseIterable, Sendable {
 
     /// Incrémente le compteur local pour cet événement défensif.
     /// Retourne le nouveau total. Aucun contenu externe n'est journalisé.
-    static func record(_ event: DefensiveEventCounter, in log: DiagnosticLog) {
-        log.record(.defensive, .warning, "Événement défensif: \(event.rawValue)", detail: nil)
+    static func record(_ event: DefensiveEventCounter) {
+        DiagnosticLog.log(.defensive, "Événement défensif: \(event.rawValue)", detail: "compteur local, aucun contenu externe journalisé")
     }
 }
