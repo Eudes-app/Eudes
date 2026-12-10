@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A1C0DE000000000000000001 /* Eudes/Core/AccentColor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE000000000000000002 /* Eudes/Core/AccentColor.swift */; };
+		A1C0DE000000000000000003 /* EudesTests/AccentColorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE000000000000000004 /* EudesTests/AccentColorTests.swift */; };
 		D0C000000000000000000011 /* Eudes/Services/DocumentImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C000000000000000000012 /* Eudes/Services/DocumentImport.swift */; };
 		D0C000000000000000000021 /* Eudes/UI/DocumentViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C000000000000000000022 /* Eudes/UI/DocumentViews.swift */; };
 		D0C000000000000000000031 /* EudesTests/DocumentAttachmentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C000000000000000000032 /* EudesTests/DocumentAttachmentTests.swift */; };
@@ -122,6 +124,8 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		A1C0DE000000000000000002 /* Eudes/Core/AccentColor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Core/AccentColor.swift; sourceTree = SOURCE_ROOT; };
+		A1C0DE000000000000000004 /* EudesTests/AccentColorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EudesTests/AccentColorTests.swift; sourceTree = SOURCE_ROOT; };
 		D0C000000000000000000012 /* Eudes/Services/DocumentImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/DocumentImport.swift; sourceTree = SOURCE_ROOT; };
 		D0C000000000000000000022 /* Eudes/UI/DocumentViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/UI/DocumentViews.swift; sourceTree = SOURCE_ROOT; };
 		D0C000000000000000000032 /* EudesTests/DocumentAttachmentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EudesTests/DocumentAttachmentTests.swift; sourceTree = SOURCE_ROOT; };
@@ -367,6 +371,7 @@
 				D611D0843D71C392E985B599 /* EudesTests/PrivateStorageTests.swift */,
 				0934F5FE32CBD99795059D50 /* EudesTests/SSEDecoderTests.swift */,
 				D1A6C0DE0000000000000003 /* EudesTests/DiagnosticLogTests.swift */,
+				A1C0DE000000000000000004 /* EudesTests/AccentColorTests.swift */,
 				EE0000000000000000000005 /* EudesTests/PocketTTSTests.swift */,
 				ACBD00000000000000000004 /* EudesTests/SiriAssistantTests.swift */,
 				ACBD00000000000000000006 /* EudesTests/SiriImportTests.swift */,
@@ -534,6 +539,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				362E57431EBF8D80EAC95A8C /* Eudes/App/AppStore.swift in Sources */,
+				A1C0DE000000000000000001 /* Eudes/Core/AccentColor.swift in Sources */,
 				0A55EDE78B1EAD7BC2AA06C5 /* Eudes/App/EudesApp.swift in Sources */,
 				F0DBAE3930991E8A00C48281 /* HybridWebResearch.swift in Sources */,
 				A88000000000000000000002 /* AppleWebResearch.swift in Sources */,
@@ -609,6 +615,7 @@
 				81BCCB00A0460D5366E46209 /* EudesTests/PrivateStorageTests.swift in Sources */,
 				EF3B3812E247F20060112D9A /* EudesTests/SSEDecoderTests.swift in Sources */,
 				D1A6C0DE0000000000000004 /* EudesTests/DiagnosticLogTests.swift in Sources */,
+				A1C0DE000000000000000003 /* EudesTests/AccentColorTests.swift in Sources */,
 				F03811FF309865B400FF8BDE /* WebSearchPolicyTests.swift in Sources */,
 				EE0000000000000000000002 /* EudesTests/PocketTTSTests.swift in Sources */,
 				F03811FD309865AD00FF8BDE /* WebSearchTests.swift in Sources */,
