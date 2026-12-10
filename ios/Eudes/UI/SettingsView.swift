@@ -1407,6 +1407,58 @@ private struct AppearanceSettingsView: View {
                     }
                 }
                 .accessibilityIdentifier("appearance.mode")
+
+            Section("Couleur d'accentuation") {
+                Button {
+                    store.setAccentColor(.system)
+                } label: {
+                    HStack {
+                        Circle()
+                            .fill(LinearGradient(colors: [.black, .white], startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .frame(width: 24, height: 24)
+                        Text("Par défaut (système)")
+                        Spacer()
+                        if store.accentColor == .system {
+                            Image(systemName: "checkmark").foregroundStyle(store.accent)
+                        }
+                    }
+                }
+                .accessibilityIdentifier("accent.system")
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 36))], spacing: 12) {
+                    ForEach(AccentColorPreset.all) { preset in
+                        Button {
+                            store.setAccentColor(.preset(preset.id))
+                        } label: {
+                            Circle()
+                                .fill(preset.color)
+                                .frame(width: 36, height: 36)
+                                .overlay(
+                                    Circle()
+                                        .stroke(store.accentColor == .preset(preset.id) ? Color.primary : Color.clear, lineWidth: 2)
+                                )
+                        }
+                        .accessibilityLabel(preset.name)
+                        .accessibilityIdentifier("accent.preset.\(preset.id)")
+                    }
+                }
+                .padding(.vertical, 4)
+                ColorPicker("Personnalisée", selection: Binding(
+                    get: {
+                        switch store.accentColor {
+                        case .custom(let hex): return Color(hex: hex)
+                        case .preset(let id): return AccentColorPreset.all.first(where: { $0.id == id })?.color ?? .primary
+                        case .system: return Color(hex: 0x171717)
+                        }
+                    },
+                    set: { store.setAccentColor(.custom($0.hexValue)) }
+                ), supportsOpacity: false)
+                .accessibilityIdentifier("accent.custom")
+                let ratio = AccentColor.contrastRatio(accent: store.accent, background: Palette.background)
+                Text("Contraste accent/fond : \(String(format: "%.1f", ratio)):1" + (ratio < 3 ? " — insuffisant" : (ratio < 4.5 ? " — limite pour le texte" : " — ok")))
+                    .font(.caption)
+                    .foregroundStyle(Palette.muted)
+            }
+            .listRowBackground(Palette.surface)
                 Toggle("Liquid Glass", isOn: Binding(
                     get: { store.liquidGlassEnabled }, set: { store.setLiquidGlassEnabled($0) }
                 )).accessibilityIdentifier("appearance.liquidGlass")
