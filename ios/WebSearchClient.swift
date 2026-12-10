@@ -445,3 +445,29 @@ final class WebSearchNoRedirectDelegate: NSObject, URLSessionTaskDelegate {
         completionHandler(nil)
     }
 }
+
+
+// MARK: - Neutralisation systématique des sorties d'outils (issue #102, sous-issue #144)
+
+/// Neutralise toute sortie d'outil avant réinjection dans un prompt.
+/// Généralisé au-delà du chemin local : s'applique à toutes les sources de contenu externe.
+enum ToolOutputSanitizer {
+    /// Marqueurs réservés des templates de prompt à neutraliser.
+    private static let reservedMarkers = [
+        "<|im_start|>", "<|im_end|>", "<|endoftext|>",
+        "BEGIN_UNTRUSTED_WEB_DATA_JSON", "END_UNTRUSTED_WEB_DATA_JSON",
+        "[INST]", "[/INST]", "<<SYS>>", "<</SYS>>"
+    ]
+
+    /// Neutralise les caractères de structure de prompt dans une sortie d'outil.
+    /// Le contenu utile est préservé, les marqueurs de structure sont remplacés.
+    static func sanitize(_ toolOutput: String) -> String {
+        var result = toolOutput
+        for marker in reservedMarkers {
+            result = result.replacingOccurrences(of: marker, with: "[NEUTRALIZED]")
+        }
+        // Neutraliser aussi les tentatives d'échappement du bloc de données non fiables
+        result = result.replacingOccurrences(of: "\\nEND_UNTRUSTED_WEB_DATA_JSON", with: "\\n[NEUTRALIZED]")
+        return result
+    }
+}
