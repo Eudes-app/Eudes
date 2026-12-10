@@ -1,12 +1,14 @@
 name: Auto-assign au créateur
 
-# À l’ouverture, assigne l’issue ou la PR à sa personne créatrice pour que
-# rien ne flotte sans responsable (issue #138).
+# Assigne l’issue ou la PR à sa personne créatrice pour que rien ne flotte
+# sans responsable (issue #138) : à l’ouverture, à chaque resynchronisation
+# (push, ex. résolution d’un conflit) et quand un brouillon passe en « ready
+# for review ».
 on:
   issues:
     types: [opened]
   pull_request:
-    types: [opened]
+    types: [opened, synchronize, ready_for_review]
 
 permissions:
   issues: write
@@ -36,5 +38,6 @@ jobs:
           set -euo pipefail
           echo "Assignation de #$NUM à @$AUTHOR"
           # L’API « issues » couvre aussi les PR (même espace de numérotation).
+          # addAssignees est idempotent : réassigner le même auteur ne change rien.
           gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$NUM/assignees" \
             -f "assignees[]=$AUTHOR"
