@@ -278,7 +278,7 @@ struct BackupSettingsView: View {
                         .font(.body)
                         .foregroundStyle(Palette.muted)
                 }
-                Text("Cette action est irr\u00e9versible. L'historique actuel sera remplac\u00e9.")
+                Text("Cette action est irréversible. L'historique actuel sera remplacé.")
                     .font(.caption)
                     .foregroundStyle(Palette.warningText)
                     .multilineTextAlignment(.center)
@@ -329,7 +329,7 @@ struct BackupSettingsView: View {
         importPassword = ""
         importURL = nil
         importPreview = nil
-        alertMessage = "Historique restaur\u00e9 avec succ\u00e8s."
+        alertMessage = "Historique restauré avec succès."
         showAlert = true
     }
 }
