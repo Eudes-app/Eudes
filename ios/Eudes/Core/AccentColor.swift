@@ -8,6 +8,15 @@ extension Color {
         let b = CGFloat(hex & 0xFF) / 255.0
         self.init(red: r, green: g, blue: b)
     }
+
+    /// Valeur hexadécimale 0xRRGGBB de la couleur.
+    var hexValue: UInt32 {
+        guard let components = UIColor(self).cgColor.components, components.count >= 3 else { return 0 }
+        let r = UInt32(components[0] * 255) & 0xFF
+        let g = UInt32(components[1] * 255) & 0xFF
+        let b = UInt32(components[2] * 255) & 0xFF
+        return (r << 16) | (g << 8) | b
+    }
 }
 
 // MARK: - Couleur d'accentuation personnalisable (issue #128)
