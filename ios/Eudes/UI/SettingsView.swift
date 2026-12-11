@@ -1403,7 +1403,7 @@ private struct AppearanceSettingsView: View {
         let status = ratio < 3 ? " — insuffisant" : (ratio < 4.5 ? " — limite pour le texte" : " — ok")
         return "Contraste accent/fond : \(formatted):1\(status)"
     }
-var body: some View {
+    var body: some View {
         SettingsForm {
             Section {
                 Picker("Couleur", selection: Binding(

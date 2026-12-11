@@ -709,7 +709,7 @@ struct SafeMessageText: View {
             ScrollView(.horizontal) {
                 if let atoms = NativeMath.parse(source) {
                     NativeMath.rendered(atoms).textSelection(.enabled).padding(.vertical, 10)
-                } else { Text("$$\n" + source + "\n$$").font(.body.monospaced()()).textSelection(.enabled) }
+                } else { Text("$$\n" + source + "\n$$").font(.body.monospaced()).textSelection(.enabled) }
             }
         case .html(let source):
             if let html = NativeHTML.parse(source) {
