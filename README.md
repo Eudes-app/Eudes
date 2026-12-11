@@ -4,9 +4,32 @@ Projet natif SwiftUI : discuter avec un serveur compatible OpenAI (vLLM, llama.c
 
 **État : application en développement, distribuée hors App Store par sideloading. Version 1.111 (build 113).** GitHub Actions lance les tests après validation de la review ; la compilation de livraison et la fusion suivent une validation finale manuelle, selon [les parcours de livraison](docs/DELIVERY_WORKFLOWS.md). Les résultats réels sont dans [Actions](https://github.com/Eudes-app/Eudes/actions), l'histoire des versions dans [CHANGELOG.md](CHANGELOG.md).
 
-| Conversation | Historique | Réglages | Serveur local |
-| :---: | :---: | :---: | :---: |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/conversation-sombre-107.png"><img src="docs/screenshots/conversation-clair-107.png" alt="Conversation avec Eudes" width="190"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/historique-sombre-107.png"><img src="docs/screenshots/historique-clair-107.png" alt="Historique et dossiers" width="190"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/reglages-sombre-107.png"><img src="docs/screenshots/reglages-clair-107.png" alt="Réglages Eudes" width="190"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/serveur-sombre-107.png"><img src="docs/screenshots/serveur-clair-107.png" alt="Configuration d'un serveur local" width="190"></picture> |
+<div align="center">
+  <table>
+    <tbody>
+      <tr>
+        <td align="center">
+          <b>Conversation</b><br>
+          <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/conversation-sombre-107.png"><img src="docs/screenshots/conversation-clair-107.png" alt="Conversation avec Eudes" width="190"></picture>
+        </td>
+        <td align="center">
+          <b>Historique</b><br>
+          <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/historique-sombre-107.png"><img src="docs/screenshots/historique-clair-107.png" alt="Historique et dossiers" width="190"></picture>
+        </td>
+      </tr>
+      <tr>
+        <td align="center">
+          <b>Réglages</b><br>
+          <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/reglages-sombre-107.png"><img src="docs/screenshots/reglages-clair-107.png" alt="Réglages Eudes" width="190"></picture>
+        </td>
+        <td align="center">
+          <b>Serveur local</b><br>
+          <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/serveur-sombre-107.png"><img src="docs/screenshots/serveur-clair-107.png" alt="Configuration d'un serveur local" width="190"></picture>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</div>
 
 *Aperçu en thème clair ou sombre selon l'apparence GitHub (données de démonstration). D'autres écrans sont disponibles dans [la galerie](docs/GALLERY.md).*
 
@@ -140,7 +163,7 @@ Pour imposer un simulateur, utilise `EUDES_SIMULATOR_ID=<UDID> bash tools/test-i
 
 Le parcours de développement est le workflow GitHub par défaut : à chaque pull request ouverte, synchronisée ou repassée en « ready for review », les tests Python puis la suite XCTest tournent sur un runner macOS hébergé par GitHub (les brouillons ne déclenchent rien) : aucun runner auto-hébergé n'est utilisé, et une pull request venue d'un fork externe exige une approbation manuelle avant l'exécution du moindre job. La suite XCTest compile ses cibles de test ; aucune compilation Release de livraison ne suit automatiquement cette CI. Le check **iOS tests** est requis sur `main` : une suite rouge bloque la fusion.
 
-Le test sur appareil se fait à la main depuis un Mac auquel l'iPhone est connecté : `APPLE_TEAM_ID=… bash tools/build-device.sh` puis `python3 tools/install-iphone.py install`, puis on teste et on approuve la pull request sur le commit exact (étiquette `validé iPhone`). Aucun runner auto-hébergé n'est nécessaire, et la CI n'a jamais accès à un appareil. La fusion se fait via l'interface GitHub une fois la CI verte et la review approuvée. Un nouveau commit impose une nouvelle CI et une nouvelle review.
+Le test sur appareil se fait à la main depuis un Mac auquel l'iPhone est connecté : `APPLE_TEAM_ID=… bash tools/build-device.sh` puis `python3 tools/install-iphone.py install`, puis on teste et on valide la pull request sur le commit exact (étiquette `validé iPhone`). Aucun runner auto-hébergé n'est nécessaire, et la CI n'a jamais accès à un appareil. La fusion se fait via l'interface GitHub une fois la CI verte (aucune review approuvée n'est exigée). Un nouveau commit impose une nouvelle CI.
 
 Voir [le mode d'emploi des deux parcours](docs/DELIVERY_WORKFLOWS.md). Les rapports XCTest sont conservés 14 jours, l'IPA 90 jours. Le contrôle léger `Workflow automation checks` vérifie les scripts sur les changements de `.github/workflows`, `tools` et `tests`.
 
