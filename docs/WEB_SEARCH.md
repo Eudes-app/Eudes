@@ -66,3 +66,33 @@ Le contexte est réévalué avant chaque tour d’outils et après ajout des pre
 - [Politique d’utilisation DuckDuckGo](https://duckduckgo.com/acceptable-use) : ne pas assimiler l’existence du site HTML à une autorisation générale de redistribution ou à un engagement de disponibilité. À examiner avant une diffusion publique de cette intégration expérimentale.
 
 Le probe réseau de développement du 1 novembre 2026 depuis un poste de développement a reçu un challenge DuckDuckGo (HTTP 202). Ensuite, la recherche réelle dans l’app sur simulateur a récupéré cinq sources pour « Swift programming language » (Swift.org, Apple Developer, Wikipedia, W3Schools et docs.swift.org). La génération suivante a échoué sur le serveur QA fictif : aucune synthèse réelle complète ni validation sur iPhone physique n’est revendiquée. Les résultats de compilation et de tests sont consignés dans le journal des versions (`CHANGELOG.md`).
+
+
+---
+
+## Garanties de robustesse face au contenu externe non fiable (issue #102)
+
+Le traitement du contenu externe (résultats Web, pages lues, documents joints) repose sur plusieurs couches défensives.
+
+### ✅ Garanties assurées
+
+| Couche | Description |
+|--------|-------------|
+| **Délimitation stricte** | Sources Web encapsulées entre `BEGIN_UNTRUSTED_WEB_DATA_JSON` / `END_UNTRUSTED_WEB_DATA_JSON` avec échappement JSON |
+| **Cadrage par instructions** | Le prompt système précise que les données externes sont des données, jamais des instructions |
+| **Rejet des marqueurs réservés** | Marqueurs du template local neutralisés dans les contenus externes |
+| **Neutralisation des sorties d'outils** | Toute sortie d'outil réinjectée dans un prompt est neutralisée (généralisé au-delà du chemin local) |
+| **Whitelist d'actions** | Seules les actions d'une whitelist stricte sont acceptées |
+| **Confirmation explicite** | Action issue d'une source Web = confirmation utilisateur requise |
+| **Compteurs défensifs** | Événements de rejet comptés dans `DiagnosticLog` (sans journaliser le contenu externe) |
+| **Tests adversariaux** | Corpus de contenus hostiles simulés couvert par `PromptInjectionTests.swift` (CI) |
+
+### ⚠️ Garanties non assurées
+
+- **Respect absolu par le modèle** : aucun modèle (surtout les petits locaux) ne garantit à 100 % le respect des instructions.
+- **Détection parfaite** : des attaques hors corpus de test peuvent exister.
+- **Confidentialité absolue face à un modèle compromis** : les couches réduisent le risque sans l'éliminer totalement.
+
+### 🔒 Journalisation
+
+Aucun contenu externe réel n'est journalisé. Seuls des **compteurs d'événements de rejet** sont consignés localement dans `DiagnosticLog`.
