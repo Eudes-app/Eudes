@@ -82,6 +82,9 @@ struct HistoryView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var onClose: (() -> Void)? = nil
+    /// Demande de sortie du mode éphémère, remise à l’appelant quand la fermeture de
+    /// l’historique doit précéder l’alerte (feuille en cours de dismissal).
+    var onLeaveEphemeral: ((PendingEphemeralExitAction) -> Void)? = nil
     var transparentTop: Bool = false
     @State private var search = ""
     @FocusState private var searchFocused: Bool
@@ -110,6 +113,32 @@ struct HistoryView: View {
             }
             NavigationStack {
                 List {
+                    if store.isEphemeralMode {
+                        Section {
+                            HStack(alignment: .top, spacing: 10) {
+                                Image(systemName: "eye.slash")
+                                    .font(.subheadline)
+                                    .foregroundStyle(Palette.ink)
+                                    .accessibilityHidden(true)
+                                Text("Mode éphémère actif. Ouvrir une autre conversation effacera l’échange en cours.")
+                                    .font(.footnote)
+                                    .foregroundStyle(Palette.muted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .padding(.vertical, 6)
+                            .listRowBackground(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(Palette.surface)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .strokeBorder(Palette.muted.opacity(0.65),
+                                                          style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                                    )
+                            )
+                            .listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 14))
+                            .accessibilityIdentifier("history.ephemeralNotice")
+                        }
+                    }
                     if selecting && !menu.visibleConversationIDs.isEmpty {
                         SelectAllConversationsRow(
                             filtered: menu.isSearching,
@@ -194,7 +223,9 @@ struct HistoryView: View {
                 .toolbar(.hidden, for: .navigationBar)
                 .safeAreaInset(edge: .top, spacing: 0) {
                     HistoryMenuHeader(selecting: selecting, newConversation: {
-                        store.newConversation(); close()
+                        leaveEphemeral(.leaveToEmpty)
+                    }, startEphemeral: {
+                        leaveEphemeral(.startNewEphemeral)
                     }, cancelSelection: {
                         selecting = false; selectedIDs.removeAll()
                     }, autoSortDot: autoSortCoordinator?.showRedDot ?? false, autoSort: {
@@ -289,7 +320,9 @@ struct HistoryView: View {
             if selecting {
                 if selectedIDs.contains(conversation.id) { selectedIDs.remove(conversation.id) }
                 else { selectedIDs.insert(conversation.id) }
-            } else { store.selectConversation(conversation); close() }
+            } else {
+                leaveEphemeral(.openConversation(conversation))
+            }
         case .select(let conversation):
             guard !selecting else { return }
             searchFocused = false; selecting = true; selectedIDs = [conversation.id]
@@ -320,11 +353,20 @@ struct HistoryView: View {
         movingSelection = HistoryMoveSelection(ids: existing)
     }
     private func close() { if let onClose { onClose() } else { dismiss() } }
+
+    /// Quitte l’historique puis demande la sortie du mode éphémère. L’appelant peut
+    /// différer la demande jusqu’à la fin de la fermeture de la feuille : avant
+    /// iOS 17.4, une alerte présentée pendant ce dismissal n’apparaît pas.
+    private func leaveEphemeral(_ action: PendingEphemeralExitAction) {
+        close()
+        if let onLeaveEphemeral { onLeaveEphemeral(action) } else { store.requestLeaveEphemeral(action) }
+    }
 }
 
 private struct HistoryMenuHeader: View {
     let selecting: Bool
     let newConversation: () -> Void
+    let startEphemeral: () -> Void
     let cancelSelection: () -> Void
     let autoSortDot: Bool
     let autoSort: () -> Void
@@ -340,6 +382,8 @@ private struct HistoryMenuHeader: View {
                         .accessibilityIdentifier("history.cancelSelection")
                 } else {
                     AutoSortEntryButton(showRedDot: autoSortDot, action: autoSort)
+                    RoundButton(symbol: "eye.slash", label: "Conversation éphémère", action: startEphemeral)
+                        .accessibilityIdentifier("history.newEphemeral")
                     RoundButton(symbol: "square.and.pencil", label: "Nouvelle conversation", action: newConversation)
                         .accessibilityIdentifier("history.newConversation")
                 }

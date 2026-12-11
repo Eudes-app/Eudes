@@ -32,6 +32,8 @@ struct ChatView: View {
     @State private var contextCount: Int?
     @State private var countedKey: String?
     @State private var allocatedLocalContext: Int?
+    @State private var contextWarningDismissed = false
+    @State private var showAutoCompactOffer = false
 
     @State private var showPasteHelp = false
     @State private var importingImages = false
@@ -81,13 +83,11 @@ struct ChatView: View {
             guard !Task.isCancelled, contextKey == key else { return }
             contextCount = count; countedKey = key
         }
-        .alert("Conversation trop longue", isPresented: Binding(get: { store.contextOverflowConversationID != nil }, set: { if !$0 { store.contextOverflowConversationID = nil } })) {
-            Button("Annuler", role: .cancel) { store.contextOverflowConversationID = nil }
-            Button("Compacter et continuer") {
-                if let id = store.contextOverflowConversationID { Task { await store.compactContextAndRetry(conversationID: id) } }
-            }
+        .alert("Activer le compactage automatique ?", isPresented: $showAutoCompactOffer) {
+            Button("Pas maintenant", role: .cancel) { }
+            Button("Activer") { store.setAutoCompactContext(true) }
         } message: {
-            Text("Eudes va envoyer les anciens échanges au même modèle pour les résumer, puis réessayer. La conversation complète restera visible.")
+            Text("À 80 % du contexte, Eudes résumera les anciens échanges avec le même modèle avant d’envoyer. La conversation complète restera visible. Tu pourras le désactiver dans Réglages › Conversations.")
         }
         .sheet(isPresented: $showContextSummary) {
             NavigationStack {
@@ -205,9 +205,40 @@ struct ChatView: View {
         }) { KeyboardIntroductionView() }
 
          .onChange(of: store.data.selectedConversationID) { _, _ in
-            if !store.voiceAssistantRequested && store.draftImages.isEmpty && store.draftDocuments.isEmpty { draft = "" }
+            if store.restoredDraft == nil && !store.voiceAssistantRequested && store.draftImages.isEmpty && store.draftDocuments.isEmpty { draft = "" }
             followsLatest = true
             isAtTop = true
+            contextWarningDismissed = false
+            showAutoCompactOffer = false
+            store.dismissContextStatusNotice()
+        }
+        .onChange(of: store.restoredDraft) { _, value in
+            guard value != nil else { return }
+            Task { @MainActor in
+                if let restored = store.consumeRestoredDraft(), draft.isEmpty {
+                    draft = restored
+                }
+            }
+        }
+        .onChange(of: contextUsage?.percent) { _, percent in
+            guard let percent else { return }
+            guard percent >= ContextUsage.warningPercent else {
+                contextWarningDismissed = false
+                return
+            }
+            guard let usage = contextUsage, !usage.isFull, !hasContextLimitFailure,
+                  canCompactCurrentConversation,
+                  !store.autoCompactContext, !store.isGenerating, !store.isPreparingSend,
+                  let id = store.current?.id,
+                  !store.hasOfferedAutoCompact(conversationID: id) else { return }
+            store.markAutoCompactOffered(conversationID: id)
+            showAutoCompactOffer = true
+        }
+        .onChange(of: store.ephemeralSessionID) { oldSession, newSession in
+            if oldSession != nil || newSession != nil {
+                if !store.voiceAssistantRequested { draft = "" }
+                followsLatest = true
+            }
         }
         .onChange(of: composerFocused) { _, focused in
             if focused && !covered && store.claimKeyboardIntroduction() {
@@ -228,13 +259,19 @@ struct ChatView: View {
         }
         .onChange(of: selectedPhotos) { _, items in
             guard !items.isEmpty else { return }
+            let originSession = store.ephemeralSessionID
             importingImages = true
             Task {
                 for item in items {
+                    if let originSession, store.ephemeralSessionID != originSession { break }
                     do {
                         guard let bytes = try await item.loadTransferable(type: Data.self) else { throw ImageAttachmentError.invalid }
-                        store.addImage(try ImageAttachment.importData(bytes))
-                    } catch { store.notice = error.localizedDescription }
+                        if let originSession, store.ephemeralSessionID != originSession { break }
+                        store.addImage(try ImageAttachment.importData(bytes), fromEphemeralSession: originSession)
+                    } catch {
+                        if let originSession, store.ephemeralSessionID != originSession { break }
+                        store.notice = error.localizedDescription
+                    }
                 }
                 selectedPhotos = []
                 importingImages = false
@@ -249,9 +286,13 @@ struct ChatView: View {
             VStack(spacing: 0) {
                 EmptyConversationView(topControlsHeight: topControlsHeight,
                                       needsServer: store.selectedServer == nil,
+                                      isEphemeral: store.isEphemeralMode,
                                       documents: store.draftDocuments,
                                       modelLabel: store.currentModelDisplayName,
                                       serverLabel: emptyStateServerLabel,
+                                      onStartEphemeral: {
+                                          store.startEphemeralConversation()
+                                      },
                                       onSuggestion: { suggestion in
                                           draft = suggestion
                                           composerFocused = true
@@ -261,8 +302,12 @@ struct ChatView: View {
                 .frame(maxHeight: .infinity)
             }
             .overlay(alignment: floatingControlsAlignment) {
-                ConversationNavigationControls(newConversation: store.newConversation)
-                    .padding(20)
+                if !store.isEphemeralMode {
+                    ConversationNavigationControls(newConversation: {
+                        store.requestLeaveEphemeral(.leaveToEmpty)
+                    })
+                        .padding(20)
+                }
             }
         }
     }
@@ -280,7 +325,7 @@ struct ChatView: View {
                       !showKeyboardIntroduction, !showContextSummary, !showContextDetails,
                       !showPasteHelp, !showPhotoPicker, !showFileImporter, !showCamera,
                       !importingImages, !importingDocuments,
-                      attachmentExplanation == nil, store.contextOverflowConversationID == nil,
+                      attachmentExplanation == nil,
                       value.startLocation.y > topControlsHeight else { return }
                 let action = ConversationEdgeSwipe.action(
                     startX: value.startLocation.x, width: width, translation: value.translation,
@@ -288,7 +333,7 @@ struct ChatView: View {
                     newConversationEnabled: store.newConversationSwipeEnabled,
                     canStartNewConversation: !store.isGenerating && !store.isPreparingSend && !isImprovingPrompt)
                 switch action {
-                case .newConversation: store.newConversation()
+                case .newConversation: store.requestLeaveEphemeral(.leaveToEmpty)
                 case .history: openHistory()
                 case nil: break
                 }
@@ -311,7 +356,7 @@ struct ChatView: View {
                 : "Pose ta question sur ces documents…"
         }
         switch store.draftImages.count {
-        case 0: return "Écris ton message…"
+        case 0: return store.isEphemeralMode ? "Message éphémère…" : "Écris ton message…"
         case 1: return "Pose ta question sur cette photo…"
         default: return "Pose ta question sur ces photos…"
         }
@@ -385,6 +430,10 @@ struct ChatView: View {
                                         store.abandonPendingResponse(messageID: message.id)
                                     })
                     }
+                    if conversation.messages.last?.contextLimitReached == true,
+                       !store.isGenerating, !store.isPreparingSend {
+                        contextLimitCard(conversation: conversation, usage: contextUsage)
+                    }
                     ConversationActionsFooter(
                         showsRegenerate: !store.isGenerating && conversation.messages.last?.role == .assistant
                             && conversation.messages.last?.remoteResponse == nil
@@ -453,7 +502,9 @@ struct ChatView: View {
                             proxy.scrollTo("bottom", anchor: .bottom)
                         }
                     },
-                    newConversation: store.newConversation
+                    newConversation: {
+                        store.requestLeaveEphemeral(.leaveToEmpty)
+                    }
                 ).padding(20)
             }
         }
@@ -461,6 +512,30 @@ struct ChatView: View {
 
     private var composer: some View {
         VStack(spacing: 9) {
+            if let status = store.contextStatusNotice {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "checkmark.circle").font(.caption)
+                    Text(status).font(.caption).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    Button { store.dismissContextStatusNotice() } label: {
+                        Image(systemName: "xmark").font(.caption2).frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Masquer le message de compactage")
+                }
+                .padding(10)
+                .background(Palette.surface, in: RoundedRectangle(cornerRadius: Palette.cornerRadius, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Palette.cornerRadius, style: .continuous)
+                    .stroke(Palette.border, lineWidth: 0.5))
+                .padding(.horizontal, 18)
+                .accessibilityIdentifier("context.compacted")
+            }
+            if let usage = contextUsage, usage.isWarning, !hasContextLimitFailure, !contextWarningDismissed,
+               !store.autoCompactContext, !store.isGenerating, !store.isPreparingSend,
+               store.selectedServer?.isApple != true, store.current != nil {
+                contextWarningBanner(usage, hasImages: contextIndicatorData?.hasImages == true,
+                                     canCompact: canCompactCurrentConversation)
+            }
             if !store.draftImages.isEmpty {
                 ScrollView(.horizontal) {
                     HStack(spacing: 10) {
@@ -719,10 +794,15 @@ struct ChatView: View {
                     Button {
                         let current = draft
                         guard !current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                        // Le résultat doit revenir au composeur qui a lancé la demande :
+                        // quitter le mode éphémère réinitialise le composeur, et le texte
+                        // effacé ne doit pas y réapparaître quand la tâche se termine.
+                        let originEntry = store.composerEntryID
                         isImprovingPrompt = true
                         Task {
                             let improved = await store.improvePrompt(current)
                             isImprovingPrompt = false
+                            guard store.composerEntryID == originEntry else { return }
                             if let improved {
                                 improvementOriginal = current
                                 improvementResult = improved
@@ -780,9 +860,16 @@ struct ChatView: View {
             }
             .controlSurface(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(Palette.border.opacity(0.7), lineWidth: 0.5)
-                    .allowsHitTesting(false)
+                if store.isEphemeralMode {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .strokeBorder(Palette.muted.opacity(0.7),
+                                      style: StrokeStyle(lineWidth: 1.25, dash: [5, 4]))
+                        .allowsHitTesting(false)
+                } else {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .stroke(Palette.border.opacity(0.7), lineWidth: 0.5)
+                        .allowsHitTesting(false)
+                }
             }
             .frame(maxWidth: 720).padding(.horizontal, 18)
         }
@@ -802,6 +889,13 @@ struct ChatView: View {
     }
 
     private var currentContextCount: Int? { countedKey == contextKey ? contextCount : nil }
+    private var contextCountResolved: Bool { countedKey == contextKey }
+    private var contextUsage: ContextUsage? { contextIndicatorData?.usage }
+    private var hasContextLimitFailure: Bool { store.current?.messages.last?.contextLimitReached == true }
+    private var canCompactCurrentConversation: Bool {
+        guard let conversation = store.current else { return false }
+        return store.canCompact(conversation, retry: false)
+    }
     private var localLastUsage: TokenUsage? {
         guard let profile = store.selectedServer, profile.isLocalLFM else { return nil }
         return store.current?.messages.last(where: {
@@ -810,12 +904,29 @@ struct ChatView: View {
     }
     private var contextIndicatorData: ConversationContextData? {
         guard let assessment = store.budgetAssessment(text: draft) else { return nil }
+        let usage: ContextUsage?
+        if let budget = assessment.budget, budget > 0 {
+            if let count = currentContextCount {
+                usage = ContextUsage(count: count, budget: budget, isEstimated: false)
+            } else if contextCountResolved, !store.isGenerating {
+                usage = ContextUsage(count: assessment.estimatedInput, budget: budget, isEstimated: true)
+            } else {
+                usage = nil
+            }
+        } else {
+            usage = nil
+        }
+        let estimatedInput: Int? = (currentContextCount == nil
+            && (store.selectedServer?.isApple == true || usage?.isWarning == true))
+            ? assessment.estimatedInput : nil
         return ConversationContextData(
             nextInputCount: currentContextCount,
             lastInputCount: store.selectedServer?.isLocalLFM == true ? localLastUsage?.input : store.current?.messages.last(where: { $0.role == .assistant && $0.state == .complete })?.usage?.input,
             budget: assessment.budget,
             isLocalLFM: store.selectedServer?.isLocalLFM == true,
-            estimatedInput: store.selectedServer?.isApple == true ? assessment.estimatedInput : nil)
+            usage: usage,
+            estimatedInput: estimatedInput,
+            hasImages: assessment.images > 0)
     }
 
     private var contextKey: String {
@@ -833,6 +944,123 @@ struct ChatView: View {
         let limits = profile.limits(for: store.currentModel)
         if let server = limits.server.map(\.tokens).filter({ $0 > 0 }).min(), server == assessment.budget { return "API du serveur" }
         return profile.hasManualContext(for: store.currentModel) ? "Saisie manuelle" : "API du serveur"
+    }
+
+    private func contextWarningBanner(_ usage: ContextUsage, hasImages: Bool, canCompact: Bool) -> some View {
+        let title = usage.isEstimated ? "Contexte estimé à ≈ \(usage.percent) %" : "Contexte à \(usage.percent) %"
+        let detail: String
+        if usage.isEstimated {
+            let scope = hasImages ? "estimation texte, hors images" : "estimation texte"
+            detail = "≈ \(usage.count.formatted()) / \(usage.budget.formatted()) tokens (\(scope)). La prochaine réponse peut s’arrêter en cours de route."
+        } else {
+            detail = "\(usage.count.formatted()) / \(usage.budget.formatted()) tokens. La prochaine réponse peut s’arrêter en cours de route."
+        }
+        return VStack(alignment: .leading, spacing: 7) {
+            Label(title, systemImage: "exclamationmark.triangle")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Palette.warningText)
+            Text(detail)
+                .font(.caption2)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 12) {
+                if canCompact {
+                    Button("Compacter") {
+                        guard let id = store.current?.id else { return }
+                        Task { _ = await store.compactContext(conversationID: id, retry: false) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .tint(Palette.accent)
+                    .foregroundStyle(Palette.onAccent)
+                    .disabled(store.isPreparingSend)
+                } else {
+                    Button("Nouvelle conversation") { store.newConversation() }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .tint(Palette.accent)
+                        .foregroundStyle(Palette.onAccent)
+                }
+                Button("Plus tard") { contextWarningDismissed = true }
+                    .buttonStyle(.plain)
+                    .font(.caption)
+                    .foregroundStyle(Palette.muted)
+                Spacer(minLength: 4)
+                if canCompact {
+                    Button("Activer l’automatique") { showAutoCompactOffer = true }
+                        .buttonStyle(.plain)
+                        .font(.caption)
+                        .foregroundStyle(Palette.ink)
+                }
+            }
+        }
+        .padding(12)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: Palette.cornerRadius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Palette.cornerRadius, style: .continuous)
+            .stroke(Palette.warningText.opacity(0.45), lineWidth: 0.5))
+        .padding(.horizontal, 18)
+        .accessibilityIdentifier("context.warning")
+    }
+
+    private func contextLimitCard(conversation: Conversation, usage: ContextUsage?) -> some View {
+        let diagnosis = store.contextLimitDiagnosis(for: conversation)
+        let canCompact: Bool = {
+            if case .messageExceedsBudget = diagnosis { return false }
+            return store.canCompact(conversation, retry: true)
+        }()
+        let message: String = {
+            switch diagnosis {
+            case .messageExceedsBudget(let estimatedTokens, let budget):
+                return "Ton message fait ≈ \(estimatedTokens.formatted()) tokens, la fenêtre de ce modèle en accepte \(budget.formatted()). Raccourcis le message, joins-le en fichier, ou augmente la fenêtre de conversation."
+            case .requestRejectedBeforeGeneration:
+                return usage.map {
+                    let prefix = $0.isEstimated ? "≈ " : ""
+                    let suffix = $0.isEstimated ? " (estimation)" : ""
+                    return "Le message n’a pas pu être envoyé : le contexte atteint \(prefix)\($0.count.formatted()) / \($0.budget.formatted()) tokens\(suffix). Eudes n’a ni résumé ni supprimé la conversation."
+                } ?? "Le message n’a pas pu être envoyé : le contexte du modèle est plein. Eudes n’a ni résumé ni supprimé la conversation."
+            case .responseInterrupted:
+                return usage.map {
+                    let prefix = $0.isEstimated ? "≈ " : ""
+                    let suffix = $0.isEstimated ? " (estimation)" : ""
+                    return "La réponse s’est arrêtée à \(prefix)\($0.count.formatted()) / \($0.budget.formatted()) tokens\(suffix). Eudes n’a ni résumé ni supprimé la conversation."
+                } ?? "La réponse s’est arrêtée : le contexte du modèle est plein. Eudes n’a ni résumé ni supprimé la conversation."
+            }
+        }()
+        return VStack(alignment: .leading, spacing: 9) {
+            Label("Contexte plein", systemImage: "exclamationmark.triangle")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Palette.warningText)
+            Text(message)
+                .font(.footnote)
+                .fixedSize(horizontal: false, vertical: true)
+            if canCompact {
+                Button("Compacter et continuer") {
+                    composerFocused = false
+                    Task { await store.compactContextAndRetry(conversationID: conversation.id) }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Palette.accent)
+                .foregroundStyle(Palette.onAccent)
+                .disabled(store.isPreparingSend)
+                Button("Nouvelle conversation") { store.newConversation() }
+                    .buttonStyle(.plain)
+                    .font(.footnote)
+                    .foregroundStyle(Palette.muted)
+                Text("Le résumé est fait avec le même modèle. La conversation complète reste visible.")
+                    .font(.caption2)
+                    .foregroundStyle(Palette.muted)
+            } else {
+                Button("Nouvelle conversation") { store.newConversation() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Palette.accent)
+                    .foregroundStyle(Palette.onAccent)
+            }
+        }
+        .padding(14)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: Palette.cornerRadius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Palette.cornerRadius, style: .continuous)
+            .stroke(Palette.warningText.opacity(0.45), lineWidth: 0.5))
+        .frame(maxWidth: 720, alignment: .leading)
+        .accessibilityIdentifier("context.full")
     }
 
     private var canSend: Bool {
@@ -867,14 +1095,20 @@ struct ChatView: View {
             return
         }
         guard !importingImages, store.draftImages.count < ImageAttachment.maxCount else { return }
+        let originSession = store.ephemeralSessionID
         importingImages = true
         Task {
             for provider in providers.prefix(ImageAttachment.maxCount) {
+                if let originSession, store.ephemeralSessionID != originSession { break }
                 do {
                     let image = try await PastedImageLoader.load(provider)
-                    store.addPastedImage(image)
+                    if let originSession, store.ephemeralSessionID != originSession { break }
+                    store.addPastedImage(image, fromEphemeralSession: originSession)
                     if store.draftImages.contains(where: { $0.data == image.data }) { store.recordSuccessfulPaste() }
-                } catch { store.notice = error.localizedDescription }
+                } catch {
+                    if let originSession, store.ephemeralSessionID != originSession { break }
+                    store.notice = error.localizedDescription
+                }
             }
             importingImages = false
             refreshClipboardPresence()
@@ -890,13 +1124,17 @@ struct ChatView: View {
                 store.notice = DocumentAttachmentError.limit.localizedDescription
                 return
             }
+            let originSession = store.ephemeralSessionID
             importingDocuments = true
             Task { @MainActor in
                 for url in urls.prefix(remaining) {
+                    if let originSession, store.ephemeralSessionID != originSession { break }
                     do {
                         let document = try await DocumentImport.load(url)
-                        store.addDocument(document)
+                        if let originSession, store.ephemeralSessionID != originSession { break }
+                        store.addDocument(document, fromEphemeralSession: originSession)
                     } catch {
+                        if let originSession, store.ephemeralSessionID != originSession { break }
                         store.notice = error.localizedDescription
                     }
                 }
@@ -972,7 +1210,9 @@ private struct ConversationContextData {
     let lastInputCount: Int?
     let budget: Int?
     let isLocalLFM: Bool
+    let usage: ContextUsage?
     let estimatedInput: Int?
+    let hasImages: Bool
 }
 
 private struct ConversationActionsFooter: View {
@@ -1035,16 +1275,20 @@ private struct ConversationContextIndicator: View {
                         Text("Contexte")
                     }
                     Image(systemName: "info.circle")
+                    if let usage = data.usage, usage.isWarning {
+                        Text(usage.isEstimated ? "≈ \(usage.percent) %" : "\(usage.percent) %").monospacedDigit()
+                    }
                     Spacer(minLength: 0)
                 }
                 .font(.caption2)
                 .fixedSize(horizontal: false, vertical: true)
-                if let count = data.nextInputCount, let budget = data.budget, budget > 0 {
-                    ProgressView(value: min(1, Double(count) / Double(budget)))
-                        .tint(Palette.accent).accessibilityHidden(true)
+                if let usage = data.usage, usage.budget > 0, (data.nextInputCount != nil || usage.isWarning) {
+                    ProgressView(value: min(1, Double(usage.count) / Double(usage.budget)))
+                        .tint(usage.isWarning ? Palette.warningText : Palette.accent)
+                        .accessibilityHidden(true)
                 }
             }
-            .foregroundStyle(Palette.muted)
+            .foregroundStyle(data.usage?.isWarning == true ? Palette.warningText : Palette.muted)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, 4)
             .contentShape(Rectangle())
@@ -1058,9 +1302,11 @@ private struct ConversationContextIndicator: View {
 private struct EmptyConversationView: View {
     let topControlsHeight: CGFloat
     let needsServer: Bool
+    let isEphemeral: Bool
     let documents: [DocumentAttachment]
     let modelLabel: String
     let serverLabel: String
+    let onStartEphemeral: () -> Void
     let onSuggestion: (String) -> Void
     let refreshConnection: @MainActor () async -> Void
 
@@ -1079,21 +1325,43 @@ private struct EmptyConversationView: View {
         GeometryReader { geometry in
             ScrollView {
                 VStack(spacing: 20) {
-                    ZStack {
-                        BrandMark(size: 100)
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Eudes, conversation vide")
-                    .accessibilityIdentifier("conversation.emptyLogo")
-                    if documents.isEmpty {
-                        if needsServer {
-                            Text("Ajoute un serveur pour commencer une conversation.")
-                                .font(.callout)
-                                .foregroundStyle(Palette.muted)
-                                .multilineTextAlignment(.center)
-                        }
+                    if isEphemeral {
+                        ephemeralEmptyState
                     } else {
-                        documentReady
+                        ZStack {
+                            BrandMark(size: 100)
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Eudes, conversation vide")
+                        .accessibilityIdentifier("conversation.emptyLogo")
+                        if documents.isEmpty {
+                            if needsServer {
+                                Text("Ajoute un serveur pour commencer une conversation.")
+                                    .font(.callout)
+                                    .foregroundStyle(Palette.muted)
+                                    .multilineTextAlignment(.center)
+                            } else {
+                                Button(action: onStartEphemeral) {
+                                    Label("Conversation éphémère", systemImage: "eye.slash")
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(Palette.ink)
+                                        .padding(.horizontal, 16)
+                                        .padding(.vertical, 10)
+                                        .frame(minHeight: 44)
+                                        .background(Palette.surface, in: Capsule())
+                                        .overlay(
+                                            Capsule()
+                                                .strokeBorder(Palette.muted.opacity(0.65),
+                                                              style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityHint("Ouvre une discussion temporaire en mémoire, sans sauvegarde dans l’historique")
+                                .accessibilityIdentifier("conversation.startEphemeral")
+                            }
+                        } else {
+                            documentReady
+                        }
                     }
                 }
                 .frame(maxWidth: 620)
@@ -1108,6 +1376,76 @@ private struct EmptyConversationView: View {
             .accessibilityAction(named: "Vérifier la connexion") { Task { await refreshConnection() } }
             .scrollDismissesKeyboard(.interactively)
         }
+    }
+
+    private var ephemeralEmptyState: some View {
+        VStack(spacing: 16) {
+            ZStack {
+                Circle()
+                    .fill(Palette.surface)
+                    .frame(width: 82, height: 82)
+                    .overlay(
+                        Circle()
+                            .strokeBorder(Palette.muted.opacity(0.65),
+                                          style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                    )
+                Image(systemName: "eye.slash")
+                    .font(.system(size: 30, weight: .regular))
+                    .foregroundStyle(Palette.ink)
+            }
+            .accessibilityHidden(true)
+
+            VStack(spacing: 6) {
+                Text("Conversation éphémère")
+                    .font(.title3.bold())
+                    .accessibilityAddTraits(.isHeader)
+                Text("Cette discussion reste uniquement en mémoire et disparaît dès que tu la quittes ou fermes Eudes.")
+                    .font(.callout)
+                    .foregroundStyle(Palette.muted)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 280)
+            }
+
+            if !documents.isEmpty {
+                documentReady
+            } else if needsServer {
+                Text("Ajoute un serveur pour commencer une conversation.")
+                    .font(.callout)
+                    .foregroundStyle(Palette.muted)
+                    .multilineTextAlignment(.center)
+            } else {
+                VStack(spacing: 8) {
+                    ephemeralFactRow(symbol: "lock.shield",
+                                     text: "Absente de l’historique et du stockage local")
+                    ephemeralFactRow(symbol: "tray.and.arrow.down",
+                                     text: "Enregistrable à tout moment via le menu « … »")
+                }
+                .frame(maxWidth: 300)
+            }
+        }
+        .accessibilityIdentifier("conversation.ephemeralEmpty")
+    }
+
+    private func ephemeralFactRow(symbol: String, text: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol)
+                .font(.subheadline)
+                .foregroundStyle(Palette.ink)
+                .frame(width: 20)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(.footnote)
+                .foregroundStyle(Palette.muted)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(Palette.border, lineWidth: 0.5)
+        )
     }
 
     private var documentReady: some View {
