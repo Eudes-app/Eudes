@@ -1292,6 +1292,7 @@ final class AppStore: ObservableObject {
 
     @Published private(set) var liquidGlassEnabled: Bool
     @Published private(set) var appearance: AppAppearance
+    @Published private(set) var accentColor: AccentColor = .system
     @Published private(set) var recentConversationsExpanded: Bool
     @Published private(set) var conversationMenuMode: ConversationMenuMode
     @Published private(set) var hasSeenMenuIntroduction: Bool
@@ -1368,6 +1369,7 @@ final class AppStore: ObservableObject {
         autoCompactContext = defaults.bool(forKey: "context.autoCompactV1")
         newConversationSwipeEnabled = defaults.bool(forKey: "newConversationSwipeEnabled")
         appearance = AppAppearance(rawValue: defaults.string(forKey: "appAppearance") ?? "") ?? .automatic
+        accentColor = AccentColor(rawValue: defaults.string(forKey: "accentColor") ?? "") ?? .system
         recentConversationsExpanded = defaults.object(forKey: "recentConversationsExpanded") as? Bool ?? true
         conversationMenuMode = ConversationMenuMode(rawValue: defaults.string(forKey: "conversationMenuMode") ?? "") ?? .bottom
         hasSeenMenuIntroduction = defaults.bool(forKey: "conversationMenuIntroductionV1Completed")
@@ -1387,6 +1389,31 @@ final class AppStore: ObservableObject {
     func setAppearance(_ appearance: AppAppearance) {
         self.appearance = appearance
         defaults.set(appearance.rawValue, forKey: "appAppearance")
+    }
+
+    func setAccentColor(_ color: AccentColor) {
+        accentColor = color
+        defaults.set(color.rawValue, forKey: "accentColor")
+    }
+
+    /// Couleur d'accent résolue selon le thème actif (issue #128).
+    var accent: Color {
+        accentColor.resolved(theme: effectiveColorScheme)
+    }
+
+    /// Couleur de texte posée sur l'accent (onAccent).
+    var onAccent: Color {
+        accentColor.onAccent(theme: effectiveColorScheme)
+    }
+
+    private var effectiveColorScheme: ColorScheme {
+        switch appearance {
+        case .light: return .light
+        case .dark: return .dark
+        case .automatic:
+            // Lire le vrai thème système
+            return UITraitCollection.current.userInterfaceStyle == .dark ? .dark : .light
+        }
     }
 
     func setRecentConversationsExpanded(_ expanded: Bool) {
