@@ -445,3 +445,17 @@ final class WebSearchNoRedirectDelegate: NSObject, URLSessionTaskDelegate {
         completionHandler(nil)
     }
 }
+
+// MARK: - Neutralisation des sorties d outils (issue #102, sous-issue #144)
+
+enum ToolOutputSanitizer {
+    private static let reservedMarkers = ["<|im_start|>", "<|im_end|>", "[INST]", "[/INST]"]
+
+    static func sanitize(_ output: String) -> String {
+        var result = output
+        for marker in reservedMarkers {
+            result = result.replacingOccurrences(of: marker, with: "[NEUTRALIZED]")
+        }
+        return result
+    }
+}
