@@ -45,8 +45,7 @@ promet un écran qui n'existe pas coûte plus cher qu'elle ne rapporte.
   extrait » et états d'erreur (PDF scanné, limite de trois documents, format refusé).
   Scénarios réels et bascule clair / sombre (issue #78).
 - `conversation-ephemere.html` — mode conversation éphémère en mémoire uniquement
-- `accent-couleur-128.html` — sélecteur de couleur d'accentuation personnalisable dans Réglages → Apparence : 12 préréglages + par défaut système, color picker visuel + nom personnalisé, contraste WCAG affiché, thème Auto/Clair/Sombre cliquable, aperçu chat en direct (issue #128, PR #130).
   (sans sauvegarde dans `workspace.json`) : trois points d'entrée (pilule sur l'accueil
   vide, menu « … », bouton dans l'historique), repères monochromes pointillés, option
   « Enregistrer dans l'historique » et confirmation à la sortie (issue #115).
-", "uri": "repo://Eudes-app/Eudes/sha/ba4689de5382416ca20455fa6582f84ae124f5aa/contents/docs/maquettes/README.md"}, "type": "resource"}"
+- `accent-couleur-128.html` — sélecteur de couleur d'accentuation personnalisable dans Réglages → Apparence : 12 préréglages + par défaut système, color picker visuel + nom personnalisé, contraste WCAG affiché, thème Auto/Clair/Sombre cliquable, aperçu chat en direct (issue #128, PR #130).
