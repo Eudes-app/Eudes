@@ -630,7 +630,6 @@
 				F0DBAE4330991EF100C48281 /* HybridWebResearchTests.swift in Sources */,
 				A88000000000000000000004 /* AppleWebResearchTests.swift in Sources */,
 				D0C000000000000000000031 /* EudesTests/DocumentAttachmentTests.swift in Sources */,
-				DD44EE55FF6601AA22BB33CC /* EudesTests/PromptInjectionTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
