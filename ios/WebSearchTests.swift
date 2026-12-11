@@ -342,10 +342,12 @@ final class WebSearchTests: XCTestCase {
         XCTAssertEqual(attempts, 2)
     }
 
+    @MainActor
     func testRepeatedTransientFailureBlamesTheEngineNotTheDevice() async throws {
         let fixture = FlakyWebSearchTransport(failures: 2, code: .secureConnectionFailed, html: Self.results)
+        var observedAttempts = 0
         do {
-            _ = try await WebSearchClient(transport: fixture).search(query: "Swift")
+            _ = try await WebSearchClient(transport: fixture).search(query: "Swift", onAttempt: { observedAttempts += 1 })
             XCTFail("Expected a refused secure connection")
         } catch {
             XCTAssertEqual(error as? WebSearchError, .secureConnectionRefused)
@@ -353,6 +355,7 @@ final class WebSearchTests: XCTestCase {
         }
         let attempts = await fixture.attempts
         XCTAssertEqual(attempts, 2)
+        XCTAssertEqual(observedAttempts, attempts)
     }
 
     func testNonTransientFailureIsNotRetried() async throws {

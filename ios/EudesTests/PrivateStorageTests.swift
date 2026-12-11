@@ -2041,7 +2041,7 @@ private actor BlockingLFMResumeSearch: WebSearching {
     private var continuation: CheckedContinuation<Void, Never>?
     private(set) var calls = 0
     var isWaiting: Bool { continuation != nil }
-    func search(query: String) async throws -> WebSearchContext {
+    func search(query: String, onAttempt: @escaping WebSearchAttemptObserver) async throws -> WebSearchContext {
         calls += 1
         await withCheckedContinuation { continuation = $0 }
         return WebSearchContext(query: query, fetchedAt: Date(), sources: [WebSource(url: URL(string: "https://example.org/weather")!, title: "Météo", excerpt: "Soleil", kind: .searchSnippet)])
@@ -2051,7 +2051,7 @@ private actor BlockingLFMResumeSearch: WebSearching {
 
 private actor ForbiddenLFMResumeSearch: WebSearching {
     private(set) var calls = 0
-    func search(query: String) async throws -> WebSearchContext {
+    func search(query: String, onAttempt: @escaping WebSearchAttemptObserver) async throws -> WebSearchContext {
         calls += 1
         throw WebSearchError.networkUnavailable
     }
@@ -3955,7 +3955,7 @@ final class EphemeralConversationTests: XCTestCase {
 
 private actor RecordingEphemeralVoiceSearch: WebSearching {
     private(set) var calls = 0
-    func search(query: String) async throws -> WebSearchContext {
+    func search(query: String, onAttempt: @escaping WebSearchAttemptObserver) async throws -> WebSearchContext {
         calls += 1
         return WebSearchContext(query: query, fetchedAt: Date(),
                                 sources: [WebSource(url: URL(string: "https://example.org/weather")!,
