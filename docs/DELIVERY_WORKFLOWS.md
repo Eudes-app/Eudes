@@ -33,8 +33,8 @@ Une installation ne prouve ni lancement ni gestes ni microphone/Siri/VoiceOver. 
 
 L’état du test sur appareil se porte sur la PR avec deux étiquettes :
 
-- `à tester sur iPhone` — un test physique est attendu avant fusion (équivalent de l’ancien `iphone-requis` ; la protection de branche peut exiger une review approuvée sur le commit exact) ;
-- `validé iPhone` — posé par la personne ayant testé sur appareil, idéalement accompagné d’une review `APPROVED` sur le commit testé.
+- `à tester sur iPhone` — un test physique est attendu avant fusion (équivalent de l’ancien `iphone-requis`) ;
+- `validé iPhone` — posé par la personne ayant testé sur appareil (aucune review `APPROVED` n'est exigée).
 
 En cas de défaut constaté, retirer `validé iPhone` et rouvrir la review ; une review GitHub « Request changes » bloque également la fusion.
 
@@ -42,7 +42,7 @@ En cas de défaut constaté, retirer `validé iPhone` et rouvrir la review ; une
 
 `build-ipa.yml` reste autonome : déclenché manuellement ou sur tag `v*`, il réserve les numéros de livraison via `tools/delivery_version.py` (branche orpheline `eudes-delivery-versions`, indépendante de tout projet) et produit un IPA non signé. Rien à détacher.
 
-La fusion se fait via l’interface GitHub (bouton Merge) une fois la CI verte, sous réserve des protections de branche. Une automation dédiée existe aussi : le workflow `merge-pr.yml` (`workflow_dispatch`, entrée `pr_number`) vérifie que la PR est ouverte, non brouillon, issue du dépôt (pas d’un fork), mergeable, et que les checks requis de `main` sont au vert sur le commit head ; il fusionne alors en merge commit sans contourner la protection de branche, puis pose un commentaire d’audit neutre (numéro de run, commit de merge, horodatage ; référence « confirmation reçue dans la session », jamais le contenu de la confirmation). Un agent IA ne peut lancer ce workflow que pour une PR à la fois et uniquement après confirmation humaine explicite dans la session de chat (voir `AGENTS.md`) ; aucun autre dispatch de workflow n’est autorisé aux agents.
+La fusion se fait via l’interface GitHub (bouton Merge) une fois la CI verte, sous réserve des protections de branche. Une automation dédiée existe aussi : le workflow `merge-pr.yml` (`workflow_dispatch`, entrée `pr_number`) vérifie que la PR est ouverte, non brouillon, issue du dépôt (pas d’un fork), mergeable, et que les checks requis de `main` sont au vert sur le commit head ; il fusionne alors en merge commit sans contourner la protection de branche, puis pose un commentaire d’audit neutre (numéro de run, commit de merge, horodatage). Un agent IA peut lancer ce workflow pour une PR à la fois, sans confirmation humaine préalable, dès que la PR est ouverte, non brouillon, mergeable et que les checks requis sont au vert sur le commit head (voir `AGENTS.md`) ; aucun autre dispatch de workflow n’est autorisé aux agents.
 
 ## Configuration
 
