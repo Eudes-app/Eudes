@@ -90,6 +90,11 @@
 		EA7E00000000000000000024 /* Eudes/UI/AutoSortPlanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7E00000000000000000014 /* Eudes/UI/AutoSortPlanView.swift */; };
 		EA7E00000000000000000025 /* Eudes/UI/AutoSortSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7E00000000000000000015 /* Eudes/UI/AutoSortSettingsSection.swift */; };
 		EA7E00000000000000000026 /* Eudes/UI/AutoSortEntryButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7E00000000000000000016 /* Eudes/UI/AutoSortEntryButton.swift */; };
+		E0DE58F9F531E9F869A5917X /* Eudes/Services/PasswordEntropy.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0DE5B76CB0EA6E59FD7BCDX /* Eudes/Services/PasswordEntropy.swift */; };
+		E0DE563F6743AB8CED411E2X /* Eudes/Services/EncryptedBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0DE50C2A7DCAFA84F50D26X /* Eudes/Services/EncryptedBackup.swift */; };
+		E0DE5B4AA1A6B3C45CE30A1X /* Eudes/Services/CloudKitBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0DE5A39D207A5C6630262BX /* Eudes/Services/CloudKitBackup.swift */; };
+		E0DE5BE4AA9E8F7D1FE7515X /* Eudes/UI/BackupSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0DE56B070E965E0B884070X /* Eudes/UI/BackupSettingsView.swift */; };
+		E0DE598F64C4FA2EB50AA08X /* EudesTests/EncryptedBackupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0DE5041ADEABCA36510F2CX /* EudesTests/EncryptedBackupTests.swift */; };
 		FE11AA22BB33CC44DD55EE01 /* Eudes/Services/HTMLFallback.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE11AA22BB33CC44DD55EE02 /* Eudes/Services/HTMLFallback.swift */; };
 		FE11AA22BB33CC44DD55EE03 /* EudesTests/HTMLFallbackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE11AA22BB33CC44DD55EE04 /* EudesTests/HTMLFallbackTests.swift */; };
 		FE11AA22BB33CC44DD55EE05 /* EudesTests/SSEDecoderToolCallsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE11AA22BB33CC44DD55EE06 /* EudesTests/SSEDecoderToolCallsTests.swift */; };
@@ -215,6 +220,11 @@
 		EA7E00000000000000000014 /* Eudes/UI/AutoSortPlanView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/UI/AutoSortPlanView.swift; sourceTree = SOURCE_ROOT; };
 		EA7E00000000000000000015 /* Eudes/UI/AutoSortSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/UI/AutoSortSettingsSection.swift; sourceTree = SOURCE_ROOT; };
 		EA7E00000000000000000016 /* Eudes/UI/AutoSortEntryButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/UI/AutoSortEntryButton.swift; sourceTree = SOURCE_ROOT; };
+		E0DE5B76CB0EA6E59FD7BCDX /* Eudes/Services/PasswordEntropy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/PasswordEntropy.swift; sourceTree = SOURCE_ROOT; };
+		E0DE50C2A7DCAFA84F50D26X /* Eudes/Services/EncryptedBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/EncryptedBackup.swift; sourceTree = SOURCE_ROOT; };
+		E0DE5A39D207A5C6630262BX /* Eudes/Services/CloudKitBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/CloudKitBackup.swift; sourceTree = SOURCE_ROOT; };
+		E0DE56B070E965E0B884070X /* Eudes/UI/BackupSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/UI/BackupSettingsView.swift; sourceTree = SOURCE_ROOT; };
+		E0DE5041ADEABCA36510F2CX /* EudesTests/EncryptedBackupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EudesTests/EncryptedBackupTests.swift; sourceTree = SOURCE_ROOT; };
 		FE11AA22BB33CC44DD55EE02 /* Eudes/Services/HTMLFallback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/HTMLFallback.swift; sourceTree = SOURCE_ROOT; };
 		FE11AA22BB33CC44DD55EE04 /* EudesTests/HTMLFallbackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EudesTests/HTMLFallbackTests.swift; sourceTree = SOURCE_ROOT; };
 		FE11AA22BB33CC44DD55EE06 /* EudesTests/SSEDecoderToolCallsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EudesTests/SSEDecoderToolCallsTests.swift; sourceTree = SOURCE_ROOT; };
@@ -319,6 +329,9 @@
 				F0DBAE3C30991E8F00C48281 /* WebPageReader.swift */,
 				F0DBAE443099B5D200C48281 /* AppleSpeechTranscription.swift */,
 				D0C000000000000000000012 /* Eudes/Services/DocumentImport.swift */,
+				E0DE5B76CB0EA6E59FD7BCDX /* Eudes/Services/PasswordEntropy.swift */,
+				E0DE50C2A7DCAFA84F50D26X /* Eudes/Services/EncryptedBackup.swift */,
+				E0DE5A39D207A5C6630262BX /* Eudes/Services/CloudKitBackup.swift */,
 				E0DE63B125C62A7F8D02080X /* Eudes/Services/ActionConfirmationGate.swift */,
 			);
 			name = Services;
@@ -351,6 +364,7 @@
 				EA7E00000000000000000014 /* Eudes/UI/AutoSortPlanView.swift */,
 				EA7E00000000000000000015 /* Eudes/UI/AutoSortSettingsSection.swift */,
 				EA7E00000000000000000016 /* Eudes/UI/AutoSortEntryButton.swift */,
+				E0DE56B070E965E0B884070X /* Eudes/UI/BackupSettingsView.swift */,
 			);
 			name = UI;
 			sourceTree = "<group>";
@@ -401,6 +415,7 @@
 				F0DBAE4230991EF100C48281 /* HybridWebResearchTests.swift */,
 				A88000000000000000000003 /* AppleWebResearchTests.swift */,
 				D0C000000000000000000032 /* EudesTests/DocumentAttachmentTests.swift */,
+				E0DE5041ADEABCA36510F2CX /* EudesTests/EncryptedBackupTests.swift */,
 				FE11AA22BB33CC44DD55EE04 /* EudesTests/HTMLFallbackTests.swift */,
 				FE11AA22BB33CC44DD55EE06 /* EudesTests/SSEDecoderToolCallsTests.swift */,
 				E0DE680184EEDEA6725C735X /* EudesTests/PromptInjectionTests.swift */,
@@ -611,6 +626,10 @@
 				DA690000000000000000000C /* Eudes/Services/BackgroundVoiceAudio.swift in Sources */,
 				D0C000000000000000000011 /* Eudes/Services/DocumentImport.swift in Sources */,
 				D0C000000000000000000021 /* Eudes/UI/DocumentViews.swift in Sources */,
+				E0DE58F9F531E9F869A5917X /* Eudes/Services/PasswordEntropy.swift in Sources */,
+				E0DE563F6743AB8CED411E2X /* Eudes/Services/EncryptedBackup.swift in Sources */,
+				E0DE5B4AA1A6B3C45CE30A1X /* Eudes/Services/CloudKitBackup.swift in Sources */,
+				E0DE5BE4AA9E8F7D1FE7515X /* Eudes/UI/BackupSettingsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -649,6 +668,7 @@
 				F0DBAE4330991EF100C48281 /* HybridWebResearchTests.swift in Sources */,
 				A88000000000000000000004 /* AppleWebResearchTests.swift in Sources */,
 				D0C000000000000000000031 /* EudesTests/DocumentAttachmentTests.swift in Sources */,
+				E0DE598F64C4FA2EB50AA08X /* EudesTests/EncryptedBackupTests.swift in Sources */,
 				FE11AA22BB33CC44DD55EE03 /* EudesTests/HTMLFallbackTests.swift in Sources */,
 				FE11AA22BB33CC44DD55EE05 /* EudesTests/SSEDecoderToolCallsTests.swift in Sources */,
 				E0DE6BDC85B3025003B0E9CX /* EudesTests/PromptInjectionTests.swift in Sources */,

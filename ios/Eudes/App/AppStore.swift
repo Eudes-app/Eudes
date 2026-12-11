@@ -2268,6 +2268,22 @@ final class AppStore: ObservableObject {
         _ = persist()
     }
 
+    @discardableResult
+    func replaceAllData(_ newData: AppData) -> Bool {
+        stop()
+        let previous = data
+        var imported = newData
+        imported.migrateServerResponseSettings()
+        if let selected = imported.selectedConversationID,
+           !imported.conversations.contains(where: { $0.id == selected }) {
+            imported.selectedConversationID = nil
+        }
+        data = imported
+        draftWebSearchEnabled = false
+        guard persist() else { data = previous; return false }
+        return true
+    }
+
     func saveSettings(prompt: String, temperature: Double, maxTokens: Int?) {
         data.systemPrompt = prompt
         data.temperature = temperature
