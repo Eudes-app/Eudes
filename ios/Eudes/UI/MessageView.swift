@@ -717,7 +717,49 @@ struct SafeMessageText: View {
                     .frame(maxWidth: .infinity, alignment: .leading).padding(html.padding)
                     .foregroundStyle(htmlInk(html.background))
                     .background(htmlColor(html.background), in: RoundedRectangle(cornerRadius: html.radius))
-            } else { Text(source).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
+            } else if let markdown = HTMLFallback.convertTablesToMarkdown(source) {
+                // Rendu du Markdown converti sans repasser par .html (évite toute récursion)
+                ForEach(Array(MessageMarkdownBlock.parse(notes.clean(markdown)).enumerated()), id: \.offset) { _, block in
+                    switch block {
+                    case .text(let txt):
+                        ForEach(Array(MarkdownHeadingBlock.parse(txt).enumerated()), id: \.offset) { _, h in
+                            RichInline.rendered(h.text, notes: notes).font(h.font).lineSpacing(4)
+                                .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    case .table(let header, let rows):
+                        ScrollView(.horizontal) {
+                            Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
+                                tableRow(header, bold: true)
+                                ForEach(Array(rows.enumerated()), id: \.offset) { _, cells in tableRow(cells, bold: false) }
+                            }
+                        }.accessibilityLabel("Tableau, défilement horizontal")
+                    case .task(let checked, let src):
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: checked ? "checkmark.square" : "square").accessibilityHidden(true)
+                            RichInline.rendered(src, notes: notes).textSelection(.enabled)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    case .quote(let src):
+                        HStack(alignment: .top, spacing: 12) {
+                            Rectangle().fill(Palette.muted).frame(width: 3)
+                            RichInline.rendered(src, notes: notes).textSelection(.enabled)
+                        }.fixedSize(horizontal: false, vertical: true).padding(.vertical, 4)
+                    case .math(let src):
+                        ScrollView(.horizontal) {
+                            if let atoms = NativeMath.parse(src) { NativeMath.rendered(atoms).padding(.vertical, 10) }
+                            else { Text("$\n" + src + "\n$").font(.body.monospaced()) }
+                        }
+                    case .separator: Divider().overlay(Palette.border).padding(.vertical, 6)
+                    case .alert(let kind, let src):
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label(kind.title, systemImage: kind.symbol).font(.headline)
+                            if !src.isEmpty { RichInline.rendered(src, notes: notes).textSelection(.enabled) }
+                        }.padding(12).background(Palette.surface, in: RoundedRectangle(cornerRadius: Palette.cornerRadius))
+                    case .html: RawCodeBlock(source: source)  // jamais de récursion
+                    }
+                }
+            } else {
+                RawCodeBlock(source: source)
+            }
         case .separator:
             Divider().overlay(Palette.border).padding(.vertical, 6)
         case .alert(let kind, let source):

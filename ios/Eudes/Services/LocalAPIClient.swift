@@ -563,6 +563,13 @@ struct LocalAPIClient: EudesAPIClient {
             return (event.text, event.reasoning, event.finished, nil)
         }
     }
+    
+    /// Extrait les tool_calls d'un événement SSE (chatCompletions uniquement) — fix #105.
+    /// Retourne nil pour les protocoles sans tool_calls ou un payload illisible.
+    static func parseEventToolCalls(_ payload: String, protocolKind: APIProtocol) -> [CompletionToolCall]? {
+        guard protocolKind == .chatCompletions else { return nil }
+        return CompletionChunk.parseToolCalls(payload)
+    }
 
     fileprivate static func check(_ response: URLResponse) throws {
         guard let response = response as? HTTPURLResponse else { throw EudesError.invalidResponse }

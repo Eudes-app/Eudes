@@ -194,7 +194,7 @@ struct EudesApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(store)
-                .tint(Palette.accent)
+                .tint(store.accent)
                 .background(WindowAppearance(appearance: store.appearance))
                 .task {
                     if scenePhase == .active {
