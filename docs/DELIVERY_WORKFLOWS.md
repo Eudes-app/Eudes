@@ -4,9 +4,18 @@
 
 Workflow GitHub par défaut : à chaque pull request ouverte, synchronisée ou repassée en « ready for review », la CI lance les tests Python puis la suite XCTest complète sur un runner macOS hébergé par GitHub (`ios.yml`). Les brouillons ne déclenchent rien. Une CI en échec bloque la fusion si le check est requis ; pour un incident de runner, relancer les jobs concernés. Les demandes de changements d’une review sont bloquantes via les protections de branche.
 
-Deux caches accélèrent ce parcours : la tranche simulateur de llama.cpp (`ios/Packages/EudesLlama/Artifacts`) et `build/DerivedData`. GitHub limite un cache créé par une pull request à sa propre référence de fusion : une PR ne peut donc pas réutiliser le cache d’une autre. `ios-cache.yml` s’exécute à chaque fusion sur `main` qui touche les fichiers iOS et publie ces deux caches sur la branche par défaut, que toute PR peut restaurer. La première PR qui suit une fusion ne recompile donc plus llama.cpp, et le cache propre à une PR continue de servir à ses pushes suivants. En CI, `LLAMA_BUILD_SLICES=simulator` ne compile que la tranche simulateur, la seule chargée par les tests ; la tranche appareil reste produite par défaut pour les builds locaux et exigée par `tools/build-device.sh`. La technique est inspirée de [l’optimisation de la CI de llama.cpp](https://huggingface.co/blog/ggml-org/llama-cpp-ci-buckets).
+Deux caches accélèrent ce parcours : la tranche simulateur de llama.cpp (`ios/Packages/EudesLlama/Artifacts`) et `build/DerivedData`. GitHub limite un cache créé par une pull request à sa propre référence de fusion : une PR ne peut donc pas réutiliser le cache d’une autre. `ios-cache.yml` s’exécute à chaque fusion sur `main` qui touche les fichiers iOS et publie ces deux caches sur la branche par défaut, que toute PR restaure. Sur `ios.yml`, `build/DerivedData` est restauré en lecture seule (`actions/cache/restore`) afin d’éviter d’encombrer le quota de 10 Go du cache à chaque push ; `tools/restore_git_mtimes.py` normalise les dates de modification des sources d’après Git afin que `xcodebuild` ne recompile que les fichiers modifiés, et `tools/test-ios.sh` chevauche le démarrage du simulateur avec `build-for-testing` avant de lancer `test-without-building`. En CI, `LLAMA_BUILD_SLICES=simulator` ne compile que la tranche simulateur, la seule chargée par les tests ; la tranche appareil reste produite par défaut pour les builds locaux et exigée par `tools/build-device.sh`. La technique est inspirée de [l’optimisation de la CI de llama.cpp](https://huggingface.co/blog/ggml-org/llama-cpp-ci-buckets).
 
 Pour garder le garde-fou de fusion, le check **iOS tests** doit figurer dans les status checks requis de `main` (protection de branche), comme le sont déjà `Workflow automation checks` et `Personal data check`.
+
+### Captures d'écran automatiques sur les PR
+
+La suite `EudesTests` inclut des captures d'écran déterministes des écrans clés en mode clair et sombre (`ios/EudesTests/UIScreenshotTests.swift`), générées avec des données strictement fictives dans `build/test-results/screenshots/`.
+
+- Après `iOS tests`, un job léger sur `ubuntu-latest` (`publish-screenshots` dans `ios.yml`) compare ces PNG aux captures de référence de `main` via `tools/ci_screenshots.py` (tolérance anti-bruit de 0,1 % des pixels).
+- Les écrans modifiés ou nouveaux sont publiés sur la branche orpheline `ci-screenshots` (dossier `pr-<numéro>/`), puis affichés directement dans un unique commentaire mis à jour sur la PR (tableau Avant / Après, ou mention « aucun changement visuel détecté »).
+- À chaque fusion sur `main` touchant iOS, `ios-cache.yml` met à jour les captures de référence (`main/` sur `ci-screenshots`). À la fermeture ou fusion d'une PR, `ios-screenshots-cleanup.yml` supprime automatiquement son dossier `pr-<numéro>/`.
+- Les PR purement documentaires sautent la génération et ne reçoivent pas de commentaire.
 
 ## Tests sur iPhone
 
@@ -24,8 +33,8 @@ Une installation ne prouve ni lancement ni gestes ni microphone/Siri/VoiceOver. 
 
 L’état du test sur appareil se porte sur la PR avec deux étiquettes :
 
-- `à tester sur iPhone` — un test physique est attendu avant fusion (équivalent de l’ancien `iphone-requis` ; la protection de branche peut exiger une review approuvée sur le commit exact) ;
-- `validé iPhone` — posé par la personne ayant testé sur appareil, idéalement accompagné d’une review `APPROVED` sur le commit testé.
+- `à tester sur iPhone` — un test physique est attendu avant fusion (équivalent de l’ancien `iphone-requis`) ;
+- `validé iPhone` — posé par la personne ayant testé sur appareil (aucune review `APPROVED` n'est exigée).
 
 En cas de défaut constaté, retirer `validé iPhone` et rouvrir la review ; une review GitHub « Request changes » bloque également la fusion.
 
@@ -33,7 +42,7 @@ En cas de défaut constaté, retirer `validé iPhone` et rouvrir la review ; une
 
 `build-ipa.yml` reste autonome : déclenché manuellement ou sur tag `v*`, il réserve les numéros de livraison via `tools/delivery_version.py` (branche orpheline `eudes-delivery-versions`, indépendante de tout projet) et produit un IPA non signé. Rien à détacher.
 
-La fusion se fait via l’interface GitHub (bouton Merge) une fois la CI verte, sous réserve des protections de branche. Une automation dédiée existe aussi : le workflow `merge-pr.yml` (`workflow_dispatch`, entrée `pr_number`) vérifie que la PR est ouverte, non brouillon, issue du dépôt (pas d’un fork), mergeable, et que les checks requis de `main` sont au vert sur le commit head ; il fusionne alors en merge commit sans contourner la protection de branche, puis pose un commentaire d’audit neutre (numéro de run, commit de merge, horodatage ; référence « confirmation reçue dans la session », jamais le contenu de la confirmation). Un agent IA ne peut lancer ce workflow que pour une PR à la fois et uniquement après confirmation humaine explicite dans la session de chat (voir `AGENTS.md`) ; aucun autre dispatch de workflow n’est autorisé aux agents.
+La fusion se fait via l’interface GitHub (bouton Merge) une fois la CI verte, sous réserve des protections de branche. Une automation dédiée existe aussi : le workflow `merge-pr.yml` (`workflow_dispatch`, entrée `pr_number`) vérifie que la PR est ouverte, non brouillon, issue du dépôt (pas d’un fork), mergeable, et que les checks requis de `main` sont au vert sur le commit head ; il fusionne alors en merge commit sans contourner la protection de branche, puis pose un commentaire d’audit neutre (numéro de run, commit de merge, horodatage). Un agent IA peut lancer ce workflow pour une PR à la fois, sans confirmation humaine préalable, dès que la PR est ouverte, non brouillon, mergeable et que les checks requis sont au vert sur le commit head (voir `AGENTS.md`) ; aucun autre dispatch de workflow n’est autorisé aux agents.
 
 ## Configuration
 
