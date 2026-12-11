@@ -3955,7 +3955,7 @@ final class EphemeralConversationTests: XCTestCase {
 
 private actor RecordingEphemeralVoiceSearch: WebSearching {
     private(set) var calls = 0
-    func search(query: String) async throws -> WebSearchContext {
+    func search(query: String, onAttempt: @escaping WebSearchAttemptObserver) async throws -> WebSearchContext {
         calls += 1
         return WebSearchContext(query: query, fetchedAt: Date(),
                                 sources: [WebSource(url: URL(string: "https://example.org/weather")!,
