@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="fr" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Eudes — Badge de transparence (maquette, issue #111)</title>
+<style>
+  /* ===== Palette Eudes — tokens de ios/Eudes/UI/DesignSystem.swift ===== */
+  html[data-theme="light"]{
+    --accent:#171717; --background:#FFFFFF; --background-top:#FFFFFF; --background-middle:#FFFFFF;
+    --surface:#F7F7F7; --user-bubble:#F0F0F0; --assistant-bubble:#FAFAFA; --ink:#171717;
+    --warning:#B42318; --muted:#777777; --border:#E8E8E8; --on-accent:#FFFFFF;
+    --page:#ECECEE; --page-ink:#171717; --page-muted:#6B6B6B; --card:#FFFFFF; --card-border:#DFDFDF;
+    --sw-off:#E8E8E8; --knob:#FFFFFF; --scrim:rgba(0,0,0,.06); --chip:#EFEFEF;
+  }
+  html[data-theme="dark"]{
+    --accent:#FFFFFF; --background:#171717; --background-top:#303030; --background-middle:#242424;
+    --surface:#242424; --user-bubble:#343434; --assistant-bubble:#252525; --ink:#FFFFFF;
+    --warning:#FF6961; --muted:#A3A3A3; --border:#383838; --on-accent:#000000;
+    --page:#0D0D0D; --page-ink:#F2F2F2; --page-muted:#9A9A9A; --card:#1D1D1D; --card-border:#2E2E2E;
+    --sw-off:#383838; --knob:#000000; --scrim:rgba(255,255,255,.08); --chip:#2E2E2E;
+  }
+  *{box-sizing:border-box; -webkit-font-smoothing:antialiased;}
+  body{margin:0; font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif; background:var(--page); color:var(--page-ink); transition:background .25s;}
+  .wrap{max-width:1180px; margin:0 auto; padding:28px 20px 80px;}
+  h1{font-size:26px; margin:0 0 6px; letter-spacing:-.02em;}
+  .page-sub{color:var(--page-muted); font-size:14.5px; line-height:1.5; margin:0 0 18px; max-width:880px;}
+  .swatches{display:flex; flex-wrap:wrap; gap:10px; margin:0 0 22px;}
+  .sw{display:flex; align-items:center; gap:6px; font-size:11px; color:var(--page-muted); border:1px solid var(--card-border); border-radius:10px; padding:5px 9px; background:var(--card);}
+  .sw i{width:14px; height:14px; border-radius:4px; display:inline-block; border:1px solid rgba(128,128,128,.35);}
+  .controls{display:flex; align-items:center; gap:12px; margin-bottom:26px; flex-wrap:wrap;}
+  .seg{display:inline-flex; background:var(--card); border:1px solid var(--card-border); border-radius:12px; padding:3px;}
+  .seg button{font:inherit; font-size:13.5px; font-weight:600; border:0; background:transparent; color:var(--page-muted); padding:8px 18px; border-radius:9px; cursor:pointer;}
+  .seg button.on{background:var(--accent); color:var(--on-accent);}
+  .hint{font-size:12.5px; color:var(--page-muted);}
+  .figs{display:grid; grid-template-columns:repeat(auto-fit,minmax(360px,1fr)); gap:44px 36px;}
+  figure.fig{margin:0;}
+  figcaption.fig-title{font-size:15.5px; font-weight:700; margin-bottom:14px; letter-spacing:-.01em;}
+  figcaption.fig-title small{display:block; font-weight:400; color:var(--page-muted); margin-top:3px; font-size:12.5px;}
+  .phone{width:340px; max-width:100%; margin:0 auto; background:#0B0B0C; border-radius:56px; padding:11px; box-shadow:0 24px 50px -12px rgba(0,0,0,.45), 0 0 0 1px rgba(128,128,128,.18);}
+  .screen{background:linear-gradient(180deg,var(--background-top) 0%,var(--background-middle) 55%,var(--background) 100%); border-radius:46px; overflow:hidden; position:relative; height:716px; display:flex; flex-direction:column; color:var(--ink);}
+  .sb{display:flex; justify-content:space-between; align-items:center; padding:14px 26px 4px; flex:none;}
+  .sb .time{font-size:15px; font-weight:600;}
+  .sb .icons{display:flex; gap:6px; align-items:center;}
+  .island{position:absolute; top:11px; left:50%; transform:translateX(-50%); width:118px; height:34px; background:#000; border-radius:20px; z-index:5;}
+  .nav{display:flex; align-items:center; gap:8px; padding:2px 14px 0; flex:none; height:44px;}
+  .nav .back{display:flex; align-items:center; gap:4px; color:var(--ink); font-size:15.5px; font-weight:500; border:0; background:none; cursor:pointer; padding:0; font-family:inherit;}
+  .nav .title{flex:1; text-align:center; font-size:16.5px; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .nav .right{flex:none; width:70px; display:flex; justify-content:flex-end;}
+  .nav .right button{border:0; background:none; color:var(--ink); font-size:15.5px; cursor:pointer; padding:0; font-family:inherit;}
+  .scroll{flex:1; overflow-y:auto; overscroll-behavior:contain; padding:8px 14px 12px;}
+  .scroll::-webkit-scrollbar{width:0;}
+  /* ===== Bulles de chat ===== */
+  .msg{display:flex; flex-direction:column; margin:12px 0;}
+  .msg.user{align-items:flex-end;}
+  .msg.assistant{align-items:flex-start;}
+  .bubble{max-width:86%; padding:11px 14px; border-radius:18px; font-size:15px; line-height:1.45;}
+  .msg.user .bubble{background:var(--user-bubble); border-bottom-right-radius:6px;}
+  .msg.assistant .bubble{background:var(--assistant-bubble); border:0.5px solid var(--border); border-bottom-left-radius:6px;}
+  .badge-row{display:flex; flex-wrap:wrap; gap:6px; margin-top:6px;}
+  .badge{display:inline-flex; align-items:center; gap:5px; font-size:11px; font-weight:700; letter-spacing:.02em; color:var(--muted); background:var(--chip); border-radius:999px; padding:4px 9px;}
+  .badge svg{flex:none;}
+  .badge.web{color:var(--ink);}
+  .sec{margin:14px 16px 0; border-radius:14px; background:var(--surface); overflow:hidden;}
+  .sec-head{padding:14px 16px 6px; font-size:12.5px; font-weight:700; color:var(--muted);}
+  .set-row{display:flex; align-items:center; gap:11px; min-height:48px; padding:9px 14px; border-top:.5px solid var(--border); background:var(--surface);}
+  .set-row:first-of-type{border-top:0;}
+  .set-row .lbl{flex:1; min-width:0;}
+  .set-row .t{font-size:15.5px;}
+  .set-row .s{font-size:12.5px; color:var(--muted); margin-top:2px; line-height:1.35;}
+  .val{font-size:14px; color:var(--muted); flex:none; display:flex; align-items:center; gap:6px;}
+  .notes{background:var(--card); border:1px solid var(--card-border); border-radius:16px; padding:16px 18px; margin-top:16px; font-size:13.5px; line-height:1.55;}
+  .notes ol{margin:0; padding-left:18px;}
+  .notes li{margin-bottom:9px;}
+  .notes li:last-child{margin-bottom:0;}
+  .notes b{font-weight:700;}
+  .notes code{background:var(--scrim); border-radius:5px; padding:1px 5px; font-size:12px;}
+  .foot{margin-top:46px; font-size:12.5px; color:var(--page-muted); line-height:1.6; border-top:1px solid var(--card-border); padding-top:18px;}
+  svg{display:block;}
+  em{font-style:normal;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="page">
+  <h1>Badge de transparence : moteur et réseau</h1>
+  <p class="page-sub">Maquette pour l'issue #111, iOS natif SwiftUI. Fidèle aux teintes de <em>DesignSystem.swift</em> : chaque réponse porte un badge discret indiquant le moteur utilisé (Apple sur l'appareil, GGUF local, ou le profil de serveur choisi) et, le cas échéant, la recherche Web effectuée. Teste en mode clair et sombre.</p>
+  <div class="swatches">
+    <span class="sw"><i style="background:#171717"></i>accent · clair</span>
+    <span class="sw"><i style="background:#FFFFFF;border-color:#888"></i>accent · sombre</span>
+    <span class="sw"><i style="background:#F0F0F0"></i>userBubble</span>
+    <span class="sw"><i style="background:#FAFAFA"></i>assistantBubble</span>
+    <span class="sw"><i style="background:#777777"></i>muted</span>
+    <span class="sw"><i style="background:#E8E8E8"></i>border</span>
+    <span class="sw">cornerRadius 14 · separator 0,5</span>
+  </div>
+  <div class="controls">
+    <div class="seg" role="tablist">
+      <button id="btn-light" class="on" type="button">Clair</button>
+      <button id="btn-dark" type="button">Sombre</button>
+    </div>
+    <span class="hint">Les badges sont purement informatifs ; aucune donnée n'est envoyée à un service tiers.</span>
+  </div>
+</header>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 5.5l6.5 6.5L9 18.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-apple" viewBox="0 0 24 24"><path d="M16.7 12.9c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.9-1.6 0-3.1 1-4 2.4-1.7 2.9-.4 7.3 1.2 9.7.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.1-.8s1.9.8 3.2.8c1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8-.1 0-2.5-1-2.5-3.7zM14.4 5.6c.7-.8 1.1-1.9 1-3.1-1 0-2.2.7-2.9 1.5-.6.7-1.2 1.9-1 3 1.1.1 2.2-.6 2.9-1.4z" fill="currentColor"/></symbol>
+    <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="10" y="10" width="4" height="4" rx="1" fill="currentColor"/><path d="M9 3.5v3M15 3.5v3M9 17.5v3M15 17.5v3M3.5 9h3M3.5 15h3M17.5 9h3M17.5 15h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3.4 12h17.2M12 3.4c2.6 2.3 3.9 5.2 3.9 8.6s-1.3 6.3-3.9 8.6c-2.6-2.3-3.9-5.2-3.9-8.6s1.3-6.3 3.9-8.6z" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 10.6v5.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="7.7" r="1.15" fill="currentColor"/></symbol>
+  </defs>
+</svg>
+
+<div class="figs">
+
+  <!-- ============ FIG 1 : Conversation avec badges ============ -->
+  <figure class="fig">
+    <figcaption class="fig-title">Fig. 1 · La conversation, badge sous chaque réponse
+      <small>Apple = sur l'appareil · Local = GGUF sur l'iPhone · le nom du profil = serveur distant choisi.</small>
+    </figcaption>
+    <div class="phone"><div class="screen">
+      <div class="island"></div>
+      <div class="sb">
+        <span class="time">9:41</span>
+        <span class="icons">
+          <svg width="18" height="12" viewBox="0 0 18 12"><rect x="0" y="7" width="3" height="5" rx="1" fill="currentColor"/><rect x="5" y="5" width="3" height="7" rx="1" fill="currentColor"/><rect x="10" y="2.5" width="3" height="9.5" rx="1" fill="currentColor"/><rect x="15" y="0" width="3" height="12" rx="1" fill="currentColor"/></svg>
+          <svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 11.5L.6 3.6a10.6 10.6 0 0114.8 0L8 11.5z" fill="currentColor"/></svg>
+          <svg width="26" height="12" viewBox="0 0 26 12"><rect x=".5" y=".5" width="21" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".38"/><rect x="2" y="2" width="15" height="8" rx="1.8" fill="currentColor"/><path d="M23 4v4a2.4 2.4 0 000-4z" fill="currentColor" opacity=".38"/></svg>
+        </span>
+      </div>
+      <div class="nav">
+        <button class="back"><svg width="13" height="13" style="transform:rotate(180deg)"><use href="#i-chev"/></svg>Historique</button>
+        <span class="title">Questions du jour</span>
+        <span class="right"><button><svg width="18" height="18"><use href="#i-info"/></svg></button></span>
+      </div>
+      <div class="scroll">
+        <div class="msg user"><div class="bubble">Quel temps fait-il à Paris cette semaine ?</div></div>
+        <div class="msg assistant">
+          <div class="bubble">D'après les dernières prévisions…</div>
+          <div class="badge-row">
+            <span class="badge"><svg width="12" height="12"><use href="#i-globe"/></svg>RECHERCHE WEB · 3 SOURCES</span>
+            <span class="badge"><svg width="12" height="12"><use href="#i-apple"/></svg>APPLE · SUR L'APPAREIL</span>
+          </div>
+        </div>
+        <div class="msg user"><div class="bubble">Et en local, avec mon modèle Qwen ?</div></div>
+        <div class="msg assistant">
+          <div class="bubble">Avec Qwen3.5 4B exécuté sur l'iPhone…</div>
+          <div class="badge-row">
+            <span class="badge"><svg width="12" height="12"><use href="#i-cpu"/></svg>LOCAL · QWEN3.5 4B · SUR L'APPAREIL</span>
+          </div>
+        </div>
+        <div class="msg user"><div class="bubble">Compare avec mon serveur « Bureau ».</div></div>
+        <div class="msg assistant">
+          <div class="bubble">Depuis le serveur « Bureau »…</div>
+          <div class="badge-row">
+            <span class="badge"><svg width="12" height="12"><use href="#i-globe"/></svg>SERVEUR · PROFIL « BUREAU »</span>
+          </div>
+        </div>
+      </div>
+    </div></div>
+    <div class="notes"><ol>
+      <li><b>Trois badges moteur</b> : <b>Apple · sur l'appareil</b> (aucun réseau), <b>Local · &lt;modèle&gt; · sur l'appareil</b> (GGUF, aucun réseau hors téléchargement du modèle), <b>Serveur · &lt;profil&gt;</b> (nom du profil choisi par l'utilisateur, jamais d'URL ni de clé).</li>
+      <li>Le badge <b>« Recherche Web · N sources »</b> n'apparaît que si la réponse provient d'une recherche Web, quel que soit le moteur.</li>
+      <li><b>Piste d'implémentation</b> : champ moteur + indicateurs réseau ajoutés à <code>ChatMessage</code> (<code>Models.swift</code>) et renseignés à la réception du stream ; badge rendu dans <code>MessageView.swift</code> sous la bulle, en <code>Palette.muted</code>.</li>
+    </ol></div>
+  </figure>
+
+  <!-- ============ FIG 2 : Récapitulatif par conversation ============ -->
+  <figure class="fig">
+    <figcaption class="fig-title">Fig. 2 · Réglages de la conversation → Transparence
+      <small>Un récapitulatif local : moteurs utilisés et nombre de requêtes réseau de cette conversation.</small>
+    </figcaption>
+    <div class="phone"><div class="screen">
+      <div class="island"></div>
+      <div class="sb">
+        <span class="time">9:41</span>
+        <span class="icons">
+          <svg width="18" height="12" viewBox="0 0 18 12"><rect x="0" y="7" width="3" height="5" rx="1" fill="currentColor"/><rect x="5" y="5" width="3" height="7" rx="1" fill="currentColor"/><rect x="10" y="2.5" width="3" height="9.5" rx="1" fill="currentColor"/><rect x="15" y="0" width="3" height="12" rx="1" fill="currentColor"/></svg>
+          <svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 11.5L.6 3.6a10.6 10.6 0 0114.8 0L8 11.5z" fill="currentColor"/></svg>
+          <svg width="26" height="12" viewBox="0 0 26 12"><rect x=".5" y=".5" width="21" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".38"/><rect x="2" y="2" width="15" height="8" rx="1.8" fill="currentColor"/><path d="M23 4v4a2.4 2.4 0 000-4z" fill="currentColor" opacity=".38"/></svg>
+        </span>
+      </div>
+      <div class="nav">
+        <button class="back"><svg width="13" height="13" style="transform:rotate(180deg)"><use href="#i-chev"/></svg>Conversation</button>
+        <span class="title">Transparence</span>
+        <span class="right"></span>
+      </div>
+      <div class="scroll">
+        <div class="sec">
+          <div class="sec-head">MOTEURS UTILISÉS DANS CETTE CONVERSATION</div>
+          <div class="set-row"><svg width="20" height="20" style="color:var(--ink);flex:none"><use href="#i-apple"/></svg><span class="lbl"><span class="t">Apple Intelligence</span><span class="s">Sur l'appareil · aucun réseau</span></span><span class="val">1 réponse</span></div>
+          <div class="set-row"><svg width="20" height="20" style="color:var(--ink);flex:none"><use href="#i-cpu"/></svg><span class="lbl"><span class="t">Qwen3.5 4B (local)</span><span class="s">Sur l'appareil · aucun réseau</span></span><span class="val">1 réponse</span></div>
+          <div class="set-row"><svg width="20" height="20" style="color:var(--ink);flex:none"><use href="#i-globe"/></svg><span class="lbl"><span class="t">Serveur « Bureau »</span><span class="s">Réseau vers le serveur choisi</span></span><span class="val">1 réponse</span></div>
+        </div>
+        <div class="sec">
+          <div class="sec-head">RÉSEAU</div>
+          <div class="set-row"><span class="lbl"><span class="t">Recherches Web effectuées</span><span class="s">Uniquement quand le bouton globe est utilisé</span></span><span class="val">1 · 3 sources</span></div>
+          <div class="set-row"><span class="lbl"><span class="t">Envoi de données</span><span class="s">Uniquement vers le moteur choisi pour chaque réponse</span></span><span class="val">Jamais ailleurs</span></div>
+        </div>
+        <div style="height:18px"></div>
+      </div>
+    </div></div>
+    <div class="notes"><ol>
+      <li>Le récapitulatif est calculé localement à partir des badges stockés avec chaque message ; aucun compteur n'est envoyé ailleurs.</li>
+      <li>Le nom du serveur affiché est celui du profil de l'utilisateur ; l'URL et la clé restent dans le trousseau et ne sont jamais affichées.</li>
+      <li><b>Piste d'implémentation</b> : agrégation des champs moteur des messages de la conversation dans <code>ConversationSettingsView</code>, persistance avec <code>PrivateStorage</code> ; tests XCTest sur l'agrégation.</li>
+    </ol></div>
+  </figure>
+
+</div>
+
+<div class="foot">Maquette de l'issue #111 — à valider avec le demandeur et @Adrienncl avant tout code. Teintes conformes à <code>ios/Eudes/UI/DesignSystem.swift</code> ; profil de serveur fictif, aucune URL réelle.</div>
+
+<script>
+  var root = document.documentElement;
+  document.getElementById('btn-light').addEventListener('click', function(){
+    root.setAttribute('data-theme','light'); this.classList.add('on');
+    document.getElementById('btn-dark').classList.remove('on');
+  });
+  document.getElementById('btn-dark').addEventListener('click', function(){
+    root.setAttribute('data-theme','dark'); this.classList.add('on');
+    document.getElementById('btn-light').classList.remove('on');
+  });
+</script>
+</body>
+</html>
