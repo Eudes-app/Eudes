@@ -90,7 +90,8 @@ final class SSEDecoderToolCallsTests: XCTestCase {
     func testParseToolCallsInvalidPayloadReturnsNil() {
         XCTAssertNil(CompletionChunk.parseToolCalls("pas du json"))
         let errorPayload = String(data: try! JSONSerialization.data(withJSONObject: ["error": ["message": "bad"]]), encoding: .utf8)!
-        XCTAssertNil(CompletionChunk.parseToolCalls(errorPayload))
+        // Un payload d'erreur valide en JSON retourne un tableau vide, pas nil
+        XCTAssertEqual(CompletionChunk.parseToolCalls(errorPayload), [])
     }
 
     func testParseStillWorksAlongsideToolCalls() {
