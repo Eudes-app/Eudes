@@ -89,6 +89,7 @@
 		EA7E00000000000000000025 /* Eudes/UI/AutoSortSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7E00000000000000000015 /* Eudes/UI/AutoSortSettingsSection.swift */; };
 		EA7E00000000000000000026 /* Eudes/UI/AutoSortEntryButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7E00000000000000000016 /* Eudes/UI/AutoSortEntryButton.swift */; };
 		CC33DD44EE55FF6601AA22BB /* Eudes/Services/ActionConfirmationGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC33DD44EE55FF6602BB33CC /* Eudes/Services/ActionConfirmationGate.swift */; };
+		DD44EE55FF6601AA22BB33CC /* EudesTests/PromptInjectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD44EE55FF6602BB33CC44DD /* EudesTests/PromptInjectionTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -208,6 +209,7 @@
 		EA7E00000000000000000015 /* Eudes/UI/AutoSortSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/UI/AutoSortSettingsSection.swift; sourceTree = SOURCE_ROOT; };
 		EA7E00000000000000000016 /* Eudes/UI/AutoSortEntryButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/UI/AutoSortEntryButton.swift; sourceTree = SOURCE_ROOT; };
 		CC33DD44EE55FF6602BB33CC /* Eudes/Services/ActionConfirmationGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActionConfirmationGate.swift; sourceTree = "<group>"; };
+		DD44EE55FF6602BB33CC44DD /* EudesTests/PromptInjectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PromptInjectionTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -385,6 +387,7 @@
 				F0DBAE4230991EF100C48281 /* HybridWebResearchTests.swift */,
 				A88000000000000000000003 /* AppleWebResearchTests.swift */,
 				D0C000000000000000000032 /* EudesTests/DocumentAttachmentTests.swift */,
+				DD44EE55FF6602BB33CC44DD /* EudesTests/PromptInjectionTests.swift */,
 			);
 			name = EudesTests;
 			sourceTree = "<group>";
@@ -627,6 +630,7 @@
 				F0DBAE4330991EF100C48281 /* HybridWebResearchTests.swift in Sources */,
 				A88000000000000000000004 /* AppleWebResearchTests.swift in Sources */,
 				D0C000000000000000000031 /* EudesTests/DocumentAttachmentTests.swift in Sources */,
+				DD44EE55FF6601AA22BB33CC /* EudesTests/PromptInjectionTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
