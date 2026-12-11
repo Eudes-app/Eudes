@@ -1,5 +1,15 @@
 import SwiftUI
 
+extension Color {
+    /// Initialise une couleur depuis une valeur hexadécimale 0xRRGGBB.
+    init(hex: UInt32) {
+        let r = CGFloat((hex >> 16) & 0xFF) / 255.0
+        let g = CGFloat((hex >> 8) & 0xFF) / 255.0
+        let b = CGFloat(hex & 0xFF) / 255.0
+        self.init(red: r, green: g, blue: b)
+    }
+}
+
 // MARK: - Couleur d'accentuation personnalisable (issue #128)
 
 struct AccentColorPreset: Identifiable, Equatable, Sendable {
