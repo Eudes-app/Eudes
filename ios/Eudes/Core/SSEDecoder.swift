@@ -48,6 +48,16 @@ struct SSEDecoder {
     }
 }
 
+/// A single tool/function call requested by the model, extracted tolerantly from an SSE chunk.
+/// `index` preserves the position for streaming continuations that omit `id`.
+struct CompletionToolCall: Equatable, Sendable {
+    var index: Int?
+    var id: String?
+    var type: String?
+    var name: String?
+    var arguments: String?
+}
+
 struct CompletionChunk: Decodable {
     struct Choice: Decodable {
         struct Delta: Decodable {
@@ -75,6 +85,37 @@ struct CompletionChunk: Decodable {
         // Empty choices are valid usage-only events. Only choice zero is requested.
         guard let choice = choices.first else { return ("", "", false, nil) }
         return (choice.delta?.content ?? "", choice.delta?.reasoningContent ?? choice.delta?.reasoning ?? "", choice.finishReason != nil, choice.finishReason)
+    }
+
+    /// Extrait les appels d'outils (tool_calls) du premier choix d'un chunk SSE.
+    /// Décodage tolérant via JSONSerialization : un tool_call mal formé ne fait pas échouer
+    /// le stream texte (fix #105 — les modèles locaux Qwen via llama.cpp signalent leurs appels ici).
+    /// Retourne un tableau vide si aucun appel, nil si le payload est illisible.
+    static func parseToolCalls(_ payload: String) -> [CompletionToolCall]? {
+        if payload.trimmingCharacters(in: .whitespacesAndNewlines) == "[DONE]" { return [] }
+        guard let data = payload.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              (object["error"] as? [String: Any]) == nil,
+              let choices = object["choices"] as? [[String: Any]],
+              let first = choices.first,
+              let delta = first["delta"] as? [String: Any],
+              let rawCalls = delta["tool_calls"] as? [[String: Any]] else {
+            if payload.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return [] }
+            // Payload JSON valide sans tool_calls → tableau vide ; payload illisible → nil
+            guard let data = payload.data(using: .utf8),
+                  (try? JSONSerialization.jsonObject(with: data)) != nil else { return nil }
+            return []
+        }
+        return rawCalls.compactMap { call in
+            let function = call["function"] as? [String: Any]
+            return CompletionToolCall(
+                index: (call["index"] as? NSNumber)?.intValue,
+                id: call["id"] as? String,
+                type: call["type"] as? String,
+                name: function?["name"] as? String,
+                arguments: function?["arguments"] as? String
+            )
+        }
     }
 }
 

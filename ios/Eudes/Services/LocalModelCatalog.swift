@@ -11,7 +11,7 @@ enum LocalModelCatalog {
         guard let value, reasoningOptions.contains(value) else { return 512 }
         return value
     }
-    static let contextOptions = [1024, 2048, 4096, 8192, 16384, 32768, 65536]
+    static let contextOptions = [2048, 4096, 8192, 16384, 32768, 65536]
     static func contextSize(_ value: Int?) -> Int {
         guard let value, contextOptions.contains(value) else { return allocatedContextTokens }
         return value

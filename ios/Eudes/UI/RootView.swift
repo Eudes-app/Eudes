@@ -17,6 +17,7 @@ struct RootView: View {
     @State private var showHistory = false
     @State private var headerHeight: CGFloat = 0
     @State private var pendingDeletion: Conversation?
+    @State private var pendingHistoryExit: PendingEphemeralExitAction?
     @State private var showSettings = false
     @State private var showAddServer = false
     @State private var showConnection = false
@@ -40,7 +41,7 @@ struct RootView: View {
                 ZStack(alignment: .top) {
                     ChatView(showAddServer: $showAddServer, showConnection: $showConnection,
                              topControlsHeight: headerHeight,
-                             covered: showHistory || showSettings || showAddServer || showConnection || editorRoute != nil || showIntroduction || pendingDeletion != nil || store.voiceAssistantRequested || (backgroundVoice.isRunning && backgroundVoice.sessionID != hiddenVoiceSession),
+                             covered: showHistory || showSettings || showAddServer || showConnection || editorRoute != nil || showIntroduction || pendingDeletion != nil || store.pendingEphemeralExit != nil || store.voiceAssistantRequested || (backgroundVoice.isRunning && backgroundVoice.sessionID != hiddenVoiceSession),
                              openHistory: {
                                  withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { showHistory = true }
                              })
@@ -72,7 +73,9 @@ struct RootView: View {
         .sheet(isPresented: Binding(
             get: { showHistory && store.conversationMenuMode == .bottom },
             set: { if !$0 { showHistory = false } }
-        )) { HistoryView(onClose: closeHistory) }
+        ), onDismiss: resumePendingHistoryExit) {
+            HistoryView(onClose: closeHistory, onLeaveEphemeral: leaveEphemeralFromHistory)
+        }
         .fullScreenCover(isPresented: $showIntroduction) {
             MenuIntroductionView {
                 store.completeMenuIntroduction(selection: $0)
@@ -155,6 +158,23 @@ struct RootView: View {
         } message: {
             Text("Tes recherches partent directement de ton iPhone vers DuckDuckGo, sans compte ni clé API. Le moteur voit ta requête et l'adresse IP de ton iPhone. Tu peux couper complètement la recherche Web dans Réglages → Recherche Web.")
         }
+        .alert("Quitter le mode éphémère ?", isPresented: Binding(
+            get: { store.pendingEphemeralExit != nil },
+            set: { if !$0 { store.cancelEphemeralExit() } }
+        )) {
+            Button("Effacer et quitter", role: .destructive) {
+                store.confirmEphemeralExit(saveFirst: false)
+            }
+            Button("Enregistrer dans l’historique") {
+                store.confirmEphemeralExit(saveFirst: true)
+            }
+            .disabled(store.isGenerating || store.isPreparingSend)
+            Button("Annuler", role: .cancel) {
+                store.cancelEphemeralExit()
+            }
+        } message: {
+            Text("Cette discussion n’est pas enregistrée. Ses messages seront définitivement effacés de la mémoire.")
+        }
     }
 
     /// En-tête de session : rend le journal relisible des jours plus tard.
@@ -199,6 +219,25 @@ struct RootView: View {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { showHistory = false }
     }
 
+    /// L’historique en mode feuille doit finir de se fermer avant la demande de sortie
+    /// du mode éphémère **quand une alerte doit s’afficher** : avant iOS 17.4, une alerte
+    /// présentée pendant ce dismissal n’apparaît pas et l’action serait perdue. Une
+    /// session vide n’affiche rien et s’exécute donc immédiatement, comme en mode
+    /// panneau latéral où aucun sheet n’est en jeu.
+    private func leaveEphemeralFromHistory(_ action: PendingEphemeralExitAction) {
+        if store.conversationMenuMode == .bottom, store.hasEphemeralMessages {
+            pendingHistoryExit = action
+        } else {
+            store.requestLeaveEphemeral(action)
+        }
+    }
+
+    private func resumePendingHistoryExit() {
+        guard let action = pendingHistoryExit else { return }
+        pendingHistoryExit = nil
+        store.requestLeaveEphemeral(action)
+    }
+
     private var sideHistory: some View {
         GeometryReader { geometry in
             ZStack(alignment: sideEdge == .leading ? .leading : .trailing) {
@@ -211,7 +250,7 @@ struct RootView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Fermer les conversations")
                 .accessibilityIdentifier("conversation.dismissHistoryBackground")
-                HistoryView(onClose: closeHistory, transparentTop: true)
+                HistoryView(onClose: closeHistory, onLeaveEphemeral: leaveEphemeralFromHistory, transparentTop: true)
                     // Extend only the panel surface to the screen edge; keep the search
                     // field above the home indicator's safe area.
                     .padding(.bottom, geometry.safeAreaInsets.bottom)
@@ -233,34 +272,62 @@ struct RootView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 12) {
-            if store.conversationMenuMode != .right { historyButton }
-            ConversationModelButton(model: store.currentModelDisplayName) {
-                settingsAtServer = true
-                showSettings = true
-            }
-            .disabled(store.isGenerating || store.isPreparingSend)
-            .frame(maxWidth: .infinity)
-            Menu {
-                Button("Nouvelle conversation", systemImage: "square.and.pencil") { store.newConversation() }
-                Button("Supprimer la conversation", systemImage: "trash", role: .destructive) {
-                    guard let conversation = store.current else { return }
-                    if store.requestConversationDeletion(conversation) { pendingDeletion = conversation }
+        VStack(spacing: 4) {
+            HStack(spacing: 12) {
+                if store.conversationMenuMode != .right { historyButton }
+                ConversationModelButton(model: store.currentModelDisplayName) {
+                    settingsAtServer = true
+                    showSettings = true
                 }
-                .disabled(store.current == nil)
-                Button("Réglages", systemImage: "gearshape") { settingsAtServer = false; showSettings = true }
-                    .disabled(store.isGenerating)
-            } label: {
-                RoundControlLabel(symbol: "ellipsis", floating: true)
+                .disabled(store.isGenerating || store.isPreparingSend)
+                .frame(maxWidth: .infinity)
+                Menu {
+                    if store.isEphemeralMode {
+                        if store.hasEphemeralMessages {
+                            Button("Enregistrer dans l’historique", systemImage: "tray.and.arrow.down") {
+                                store.saveEphemeralConversationToHistory()
+                            }
+                            .disabled(store.isGenerating || store.isPreparingSend)
+                        }
+                        Button("Nouvelle éphémère", systemImage: "eye.slash") {
+                            store.requestLeaveEphemeral(.startNewEphemeral)
+                        }
+                        Button("Effacer et quitter", systemImage: "trash", role: .destructive) {
+                            store.requestLeaveEphemeral(.leaveToEmpty)
+                        }
+                        Button("Réglages", systemImage: "gearshape") { settingsAtServer = false; showSettings = true }
+                            .disabled(store.isGenerating)
+                    } else {
+                        Button("Nouvelle conversation", systemImage: "square.and.pencil") { store.newConversation() }
+                        Button("Conversation éphémère", systemImage: "eye.slash") { store.startEphemeralConversation() }
+                            .disabled(store.isGenerating || store.isPreparingSend)
+                        Button("Supprimer la conversation", systemImage: "trash", role: .destructive) {
+                            guard let conversation = store.current else { return }
+                            if store.requestConversationDeletion(conversation) { pendingDeletion = conversation }
+                        }
+                        .disabled(store.current == nil)
+                        Button("Réglages", systemImage: "gearshape") { settingsAtServer = false; showSettings = true }
+                            .disabled(store.isGenerating)
+                    }
+                } label: {
+                    RoundControlLabel(symbol: "ellipsis", floating: true)
+                }
+                .menuOrder(.fixed)
+                .buttonStyle(.plain)
+                .tint(Palette.ink)
+                .accessibilityLabel("Actions de la conversation")
+                .accessibilityIdentifier("conversation.actions")
+                if store.conversationMenuMode == .right { historyButton }
             }
-            .menuOrder(.fixed)
-            .buttonStyle(.plain)
-            .tint(Palette.ink)
-            .accessibilityLabel("Actions de la conversation")
-            .accessibilityIdentifier("conversation.actions")
-            if store.conversationMenuMode == .right { historyButton }
+            .padding(.horizontal, 20).padding(.vertical, 8)
+            if store.isEphemeralMode {
+                EphemeralConversationBanner {
+                    store.requestLeaveEphemeral(.leaveToEmpty)
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 4)
+            }
         }
-        .padding(.horizontal, 20).padding(.vertical, 8)
     }
 
     private var historyButton: some View {
@@ -268,6 +335,49 @@ struct RootView: View {
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { showHistory.toggle() }
         }
         .accessibilityIdentifier("conversation.historyToggle")
+    }
+}
+
+/// Bandeau monochrome persistant sous l’en-tête lorsque la conversation est éphémère.
+private struct EphemeralConversationBanner: View {
+    let quit: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Label {
+                HStack(spacing: 4) {
+                    Text("Éphémère").fontWeight(.medium)
+                    Text("· Non enregistrée").foregroundStyle(Palette.muted)
+                }
+                .lineLimit(1)
+            } icon: {
+                Image(systemName: "eye.slash")
+                    .accessibilityHidden(true)
+            }
+            .font(.caption)
+            .foregroundStyle(Palette.ink)
+            Spacer(minLength: 4)
+            Button("Quitter", action: quit)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Palette.ink)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Palette.userBubble, in: Capsule())
+                .buttonStyle(.plain)
+                .accessibilityLabel("Quitter le mode éphémère")
+                .accessibilityIdentifier("conversation.ephemeralQuit")
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 8)
+        .padding(.vertical, 6)
+        .frame(minHeight: 36)
+        .controlSurface(in: Capsule())
+        .overlay(
+            Capsule()
+                .strokeBorder(Palette.muted.opacity(0.65),
+                              style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+        )
+        .accessibilityIdentifier("conversation.ephemeralBanner")
     }
 }
 

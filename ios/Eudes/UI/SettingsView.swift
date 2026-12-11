@@ -51,7 +51,7 @@ struct SettingsView: View {
 }
 
 private enum SettingsDestination: String, Hashable {
-    case connections, voice, web, appearance, conversations, diagnostics, about
+    case connections, voice, web, appearance, conversations, privacy, diagnostics, about
 
     var title: LocalizedStringResource {
         switch self {
@@ -60,6 +60,7 @@ private enum SettingsDestination: String, Hashable {
         case .web: "Recherche Web"
         case .appearance: "Apparence"
         case .conversations: "Conversations"
+        case .privacy: "Confidentialité"
         case .diagnostics: "Diagnostic"
         case .about: "À propos d'Eudes"
         }
@@ -72,6 +73,7 @@ private enum SettingsDestination: String, Hashable {
         case .web: "Chat et mode vocal"
         case .appearance: "Thème, icône et transparence"
         case .conversations: "Menu, clavier et historique"
+        case .privacy: "Verrouillage et écran"
         case .diagnostics: "Journaux techniques"
         case .about: nil
         }
@@ -84,6 +86,7 @@ private enum SettingsDestination: String, Hashable {
         case .web: "globe"
         case .appearance: "circle.lefthalf.filled"
         case .conversations: "bubble.left"
+        case .privacy: "lock.shield"
         case .diagnostics: "ladybug"
         case .about: "info.circle"
         }
@@ -106,6 +109,8 @@ private struct SettingsHomeView: View {
                     SettingsMenuRow(destination: .appearance)
                     SettingsMenuDivider()
                     SettingsMenuRow(destination: .conversations)
+                    SettingsMenuDivider()
+                    SettingsMenuRow(destination: .privacy)
                     SettingsMenuDivider()
                     SettingsMenuRow(destination: .diagnostics)
                 }
@@ -225,6 +230,8 @@ private struct SettingsDestinationView: View {
             AppearanceSettingsView()
         case .conversations:
             ConversationSettingsView()
+        case .privacy:
+            PrivacySettingsView()
         case .diagnostics:
             DiagnosticsSettingsView()
         case .about:
@@ -1389,6 +1396,13 @@ private struct AppearanceSettingsView: View {
     @State private var changingIcon = false
     @State private var iconError: String?
 
+    
+    private var contrastLabel: String {
+        let ratio = AccentColor.contrastRatio(accent: store.accent, background: Palette.background)
+        let formatted = String(format: "%.1f", ratio)
+        let status = ratio < 3 ? " — insuffisant" : (ratio < 4.5 ? " — limite pour le texte" : " — ok")
+        return "Contraste accent/fond : \(formatted):1\(status)"
+    }
     var body: some View {
         SettingsForm {
             Section {
@@ -1407,6 +1421,57 @@ private struct AppearanceSettingsView: View {
                     .font(.caption).foregroundStyle(Palette.muted)
             } header: { Text("Apparence") }
             footer: { Text("Automatique suit l’apparence d’iOS. Le changement s’applique immédiatement.") }
+
+            Section("Couleur d'accentuation") {
+                Button {
+                    store.setAccentColor(.system)
+                } label: {
+                    HStack {
+                        Circle()
+                            .fill(LinearGradient(colors: [.black, .white], startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .frame(width: 24, height: 24)
+                        Text("Par défaut (système)")
+                        Spacer()
+                        if store.accentColor == .system {
+                            Image(systemName: "checkmark").foregroundStyle(store.accent)
+                        }
+                    }
+                }
+                .accessibilityIdentifier("accent.system")
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 36))], spacing: 12) {
+                    ForEach(AccentColorPreset.all) { preset in
+                        Button {
+                            store.setAccentColor(.preset(preset.id))
+                        } label: {
+                            Circle()
+                                .fill(preset.color)
+                                .frame(width: 36, height: 36)
+                                .overlay(
+                                    Circle()
+                                        .stroke(store.accentColor == .preset(preset.id) ? Color.primary : Color.clear, lineWidth: 2)
+                                )
+                        }
+                        .accessibilityLabel(preset.name)
+                        .accessibilityIdentifier("accent.preset.\(preset.id)")
+                    }
+                }
+                .padding(.vertical, 4)
+                ColorPicker("Personnalisée", selection: Binding(
+                    get: {
+                        switch store.accentColor {
+                        case .custom(let hex): return Color(hex: hex)
+                        case .preset(let id): return AccentColorPreset.all.first(where: { $0.id == id })?.color ?? .primary
+                        case .system: return Color(hex: 0x171717)
+                        }
+                    },
+                    set: { store.setAccentColor(.custom($0.hexValue)) }
+                ), supportsOpacity: false)
+                .accessibilityIdentifier("accent.custom")
+                Text(contrastLabel)
+                    .font(.caption)
+                    .foregroundStyle(Palette.muted)
+            }
+            .listRowBackground(Palette.surface)
             .listRowBackground(Palette.surface)
             .listRowSeparatorTint(Palette.border)
             Section("Icône de l’app") {
@@ -1501,6 +1566,17 @@ private struct ConversationSettingsView: View {
                 )).accessibilityIdentifier("keyboard.spellCheck")
             } header: { Text("Correcteur") }
             footer: { Text("Le clavier iOS souligne les fautes et peut corriger les mots automatiquement pendant la frappe, selon la langue et le clavier utilisés.") }
+            .listRowBackground(Palette.surface)
+            Section {
+                Toggle("Compactage automatique du contexte", isOn: Binding(
+                    get: { store.autoCompactContext }, set: { store.setAutoCompactContext($0) }
+                ))
+                .accessibilityIdentifier("context.autoCompact")
+                LabeledContent("Alerte de contexte", value: "\(ContextUsage.warningPercent) %")
+            } header: { Text("Contexte") }
+            footer: {
+                Text("Désactivé par défaut. Eudes ne résume jamais la conversation sans ton accord. À 80 %, un avertissement propose de compacter ; à 100 %, la réponse s’arrête avec une carte « Contexte plein » et le message envoyé reste dans la conversation.")
+            }
             .listRowBackground(Palette.surface)
             Section("Historique") {
                 Button("Effacer toutes les conversations", role: .destructive) { confirmErase = true }
@@ -2729,3 +2805,46 @@ private struct DiagnosticsSettingsView: View {
     }
 }
 
+
+private struct PrivacySettingsView: View {
+    @EnvironmentObject private var store: AppStore
+
+    var body: some View {
+        SettingsForm {
+            Section {
+                Toggle("Verrouillage biométrique", isOn: Binding(
+                    get: { store.appLockEnabled }, set: { store.setAppLockEnabled($0) }
+                )).accessibilityIdentifier("privacy.appLock")
+                Toggle("Verrouiller aussi au retour de l'arrière-plan", isOn: Binding(
+                    get: { store.appLockOnBackground }, set: { store.setAppLockOnBackground($0) }
+                ))
+                .disabled(!store.appLockEnabled)
+                .accessibilityIdentifier("privacy.appLockBackground")
+            } header: { Text("Verrouillage") }
+            footer: {
+                Text("Face ID ou Touch ID au lancement de l'app. Désactivé par défaut ; le code de l'iPhone reste le repli. Sans authentification réussie, aucun contenu de conversation n'est visible.")
+            }
+            .listRowBackground(Palette.surface)
+            .listRowSeparatorTint(Palette.border)
+            Section {
+                HStack(spacing: 11) {
+                    Image(systemName: "eye.slash")
+                        .font(.title3)
+                        .frame(width: 22)
+                        .foregroundStyle(Palette.muted)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Protection des données à l'écran")
+                            .font(.body)
+                        Text("Toujours active : l'aperçu est masqué dans le sélecteur d'applications quand l'app est inactive.")
+                            .font(.caption)
+                            .foregroundStyle(Palette.muted)
+                    }
+                }
+                .accessibilityIdentifier("privacy.screenProtectionInfo")
+            } header: { Text("Affichage") }
+            footer: { Text("Ce masquage est intégré au système et indépendant du verrouillage biométrique.") }
+            .listRowBackground(Palette.surface)
+        }
+    }
+}
