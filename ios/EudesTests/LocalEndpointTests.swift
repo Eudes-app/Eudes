@@ -1028,7 +1028,7 @@ final class LocalLFMWebToolParsingTests: XCTestCase {
 
 private actor LFMWebFixtureSearch: WebSearching {
     private(set) var queries: [String] = []
-    func search(query: String) async throws -> WebSearchContext {
+    func search(query: String, onAttempt: @escaping WebSearchAttemptObserver) async throws -> WebSearchContext {
         queries.append(query)
         return WebSearchContext(query: query, fetchedAt: Date(), sources: [
             WebSource(url: URL(string: "https://example.org/meteo")!, title: "Météo fictive",

@@ -25,6 +25,7 @@ struct ChatView: View {
     @State private var documentPreview: DocumentAttachment?
     @State private var attachmentExplanation: String?
     @State private var showContextSummary = false
+    @State private var showTransparency = false
     @State private var editingSummary = ""
     @State private var summaryConversationID: UUID?
     @State private var showContextDetails = false
@@ -102,6 +103,13 @@ struct ChatView: View {
                             showContextSummary = false
                         }.disabled(editingSummary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
                     }
+            }
+        }
+        .sheet(isPresented: $showTransparency) {
+            NavigationStack {
+                if let conversation = store.current {
+                    ConversationTransparencyView(conversation: conversation)
+                }
             }
         }
         .sheet(isPresented: $showContextDetails) {
@@ -434,7 +442,8 @@ struct ChatView: View {
                         usesWebSearch: store.retryUsesWebSearch,
                         context: contextIndicatorData,
                         regenerate: { Task { await store.retryChecked() } },
-                        showContext: { composerFocused = false; showContextDetails = true })
+                        showContext: { composerFocused = false; showContextDetails = true },
+                        showTransparency: { composerFocused = false; showTransparency = true })
                     // Keep the footer above the floating controls even when scrollTo
                     // aligns the bottom anchor with the edge of the visible transcript.
                     Color.clear.frame(height: followsLatest ? 128 : 188).accessibilityHidden(true)
@@ -1213,6 +1222,7 @@ private struct ConversationActionsFooter: View {
     let context: ConversationContextData?
     let regenerate: () -> Void
     let showContext: () -> Void
+    let showTransparency: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1233,6 +1243,12 @@ private struct ConversationActionsFooter: View {
                     // Keep the context control clear of the floating scroll buttons.
                     .padding(.trailing, 56)
             }
+            Button(action: showTransparency) {
+                Label("Transparence", systemImage: "eye")
+            }
+            .font(.caption).foregroundStyle(Palette.muted)
+            .accessibilityIdentifier("conversation.transparency")
+            .accessibilityHint("Moteurs utilisés et recherches Web de cette conversation")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("conversation.actionsFooter")
@@ -1864,5 +1880,53 @@ private struct ImagePasteComposer: UIViewRepresentable {
         func textViewDidChange(_ textView: UITextView) { parent.text = textView.text }
         func textViewDidBeginEditing(_ textView: UITextView) { parent.focused = true }
         func textViewDidEndEditing(_ textView: UITextView) { parent.focused = false }
+    }
+}
+
+/// Feuille « Transparence » d'une conversation (issue #111) : moteurs utilisés et
+/// recherches Web, comptés localement.
+/// Aucun compteur n'est transmis à un service tiers.
+private struct ConversationTransparencyView: View {
+    let conversation: Conversation
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Form {
+            Section("Moteurs utilisés") {
+                if conversation.engineUsages.isEmpty {
+                    Text("Aucune réponse enregistrée avec un moteur marqué.").foregroundStyle(Palette.muted)
+                }
+                ForEach(conversation.engineUsages) { usage in
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(usage.engine.badgeText(label: usage.label)).font(.body)
+                            Text(usage.engine == .apple || usage.engine == .local
+                                 ? "Génération sur l'appareil"
+                                 : "Réseau vers le serveur choisi")
+                                .font(.caption).foregroundStyle(Palette.muted)
+                        }
+                    } icon: {
+                        Image(systemName: usage.engine.symbol).foregroundStyle(Palette.ink)
+                    }
+                    .badge("\(usage.count) réponse\(usage.count > 1 ? "s" : "")")
+                }
+            }
+            Section("Réseau") {
+                Label("Recherche Web · \(conversation.webSearchedResponseCount) réponse\(conversation.webSearchedResponseCount > 1 ? "s" : "")",
+                      systemImage: "globe")
+                    .foregroundStyle(Palette.ink)
+                Label("Tentatives de recherche Web enregistrées : \(conversation.webSearchAttemptCount)",
+                      systemImage: "arrow.up.arrow.down")
+                    .foregroundStyle(Palette.ink)
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .themedPanel()
+        .navigationTitle("Transparence")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) { Button("Fermer") { dismiss() } }
+        }
+        .foregroundStyle(Palette.ink)
     }
 }

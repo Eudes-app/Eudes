@@ -133,6 +133,7 @@ final class SiriAssistantService {
         let onWebSearchProgress: @MainActor (Bool) -> Void
         let onWebResearchTrace: @MainActor (WebResearchTrace) -> Void
         var webResearchTrace: WebResearchTrace?
+        var webSearchAttempts = 0
         var isSearchingWeb = false
         var generation: Task<Void, Never>?
         var timer: Task<Void, Never>?
@@ -419,6 +420,10 @@ final class SiriAssistantService {
                             conversation: voiceSession?.conversation, webContext: nil),
                         temperature: configuration.profile.effectiveCreativity, maxTokens: configuration.maxTokens,
                         maximumToolCalls: maximumToolCalls,
+                        onSearchAttempt: { [weak self] in
+                            guard self?.active?.id == id else { return }
+                            self?.active?.webSearchAttempts += 1
+                        },
                         onTrace: { [weak self] trace in self?.setWebResearchTrace(trace, id: id) })
                 }
                 catch {
@@ -483,8 +488,14 @@ final class SiriAssistantService {
             replyMessage.usage = usage
             replyMessage.reasoningServerID = configuration.profile.id
             replyMessage.reasoningModel = configuration.model
+            // Badge de transparence (issue #111) : même marquage que beginReply.
+            replyMessage.engine = configuration.profile.isLocalLFM ? .local
+                : (configuration.profile.isApple ? .apple : .server)
+            replyMessage.engineLabel = configuration.profile.isLocalLFM ? configuration.model
+                : (configuration.profile.isApple ? nil : configuration.profile.name)
             replyMessage.webContext = webContext
             replyMessage.webResearchTrace = active?.webResearchTrace
+            conversation.recordWebSearchAttempts(active?.webSearchAttempts ?? 0)
             conversation.messages += [userMessage, replyMessage]
             conversation.updatedAt = Date()
             if let index = pending.firstIndex(where: { $0.id == conversation.id }) {
@@ -577,6 +588,7 @@ final class SiriAssistantService {
         var reply = ChatMessage(role: .assistant, text: message)
         reply.state = state
         reply.webResearchTrace = trace
+        conversation.recordWebSearchAttempts(request.webSearchAttempts)
         conversation.messages += [question, reply]
         conversation.updatedAt = Date()
         if session.conversation.messages.isEmpty {

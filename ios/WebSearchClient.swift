@@ -146,8 +146,16 @@ struct WebSearchContext: Codable, Equatable, Sendable {
     }
 }
 
+typealias WebSearchAttemptObserver = @MainActor @Sendable () -> Void
+
 protocol WebSearching: Sendable {
-    func search(query: String) async throws -> WebSearchContext
+    func search(query: String, onAttempt: @escaping WebSearchAttemptObserver) async throws -> WebSearchContext
+}
+
+extension WebSearching {
+    func search(query: String) async throws -> WebSearchContext {
+        try await search(query: query, onAttempt: {})
+    }
 }
 
 /// Limits are counted in UTF-8 bytes so a transcript cannot outgrow a model window.
@@ -209,7 +217,7 @@ struct WebSearchClient: WebSearching {
     static let transientURLErrorCodes: Set<URLError.Code> = [.secureConnectionFailed, .networkConnectionLost]
     static let retryDelayNanoseconds: UInt64 = 600_000_000
 
-    func search(query: String) async throws -> WebSearchContext {
+    func search(query: String, onAttempt: @escaping WebSearchAttemptObserver) async throws -> WebSearchContext {
         try Task.checkCancellation()
         let query = Self.normalizedQuery(query)
         let request: URLRequest
@@ -222,6 +230,9 @@ struct WebSearchClient: WebSearching {
         var retried = false
         while true {
             do {
+                try Task.checkCancellation()
+                // Record each handoff to the transport, before its outcome is known.
+                await onAttempt()
                 let html = try await transport.html(for: request)
                 try Task.checkCancellation()
                 let sources = try Self.parse(html)
