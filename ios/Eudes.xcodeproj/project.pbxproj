@@ -578,7 +578,6 @@
 				CA1100000000000000000042 /* Eudes/Services/PocketCoreML/SentencePieceTokenizer.swift in Sources */,
 				EE0000000000000000000001 /* Eudes/Services/PocketTTS.swift in Sources */,
 				ACBD00000000000000000001 /* Eudes/Services/SiriAssistant.swift in Sources */,
-				CC33DD44EE55FF6601AA22BB /* Eudes/Services/ActionConfirmationGate.swift in Sources */,
 				BEEF00000000000000000001 /* Eudes/Services/VoiceAssistant.swift in Sources */,
 				FACE05000000000000000012 /* Eudes/Services/VoiceActions.swift in Sources */,
 				BEEF00000000000000000003 /* Eudes/UI/VoiceAssistantView.swift in Sources */,
