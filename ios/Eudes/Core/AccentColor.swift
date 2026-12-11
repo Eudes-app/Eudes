@@ -78,10 +78,13 @@ enum AccentColor: Equatable, Sendable {
     }
 
     static func onAccent(for color: Color) -> Color {
-        let lum = relativeLuminance(color)
-        let contrastBlack = (lum + 0.05) / 0.05
-        let contrastWhite = 1.05 / (lum + 0.05)
-        return contrastBlack >= contrastWhite ? .black : .white
+        // Luminosité perçue YIQ (convention Apple : texte blanc sur les couleurs
+        // saturées type bleu système #007AFF, que la luminance WCAG classerait
+        // "claire" — pour #007AFF, contraste noir 5,22 > blanc 4,02 mais Apple
+        // met du blanc dessus).
+        guard let (r, g, b) = rgbComponents(of: color) else { return .white }
+        let yiq = (r * 299 + g * 587 + b * 114) / 1000
+        return yiq < 0.5 ? .white : .black
     }
 
     static func contrastRatio(accent: Color, background: Color) -> Double {
