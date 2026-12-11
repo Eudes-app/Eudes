@@ -93,6 +93,8 @@
 		FE11AA22BB33CC44DD55EE01 /* Eudes/Services/HTMLFallback.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE11AA22BB33CC44DD55EE02 /* Eudes/Services/HTMLFallback.swift */; };
 		FE11AA22BB33CC44DD55EE03 /* EudesTests/HTMLFallbackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE11AA22BB33CC44DD55EE04 /* EudesTests/HTMLFallbackTests.swift */; };
 		FE11AA22BB33CC44DD55EE05 /* EudesTests/SSEDecoderToolCallsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE11AA22BB33CC44DD55EE06 /* EudesTests/SSEDecoderToolCallsTests.swift */; };
+		E0DE6288537DE8D4242B2DBX /* Eudes/Services/ActionConfirmationGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0DE63B125C62A7F8D02080X /* Eudes/Services/ActionConfirmationGate.swift */; };
+		E0DE6BDC85B3025003B0E9CX /* EudesTests/PromptInjectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0DE680184EEDEA6725C735X /* EudesTests/PromptInjectionTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -216,6 +218,8 @@
 		FE11AA22BB33CC44DD55EE02 /* Eudes/Services/HTMLFallback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/HTMLFallback.swift; sourceTree = SOURCE_ROOT; };
 		FE11AA22BB33CC44DD55EE04 /* EudesTests/HTMLFallbackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EudesTests/HTMLFallbackTests.swift; sourceTree = SOURCE_ROOT; };
 		FE11AA22BB33CC44DD55EE06 /* EudesTests/SSEDecoderToolCallsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EudesTests/SSEDecoderToolCallsTests.swift; sourceTree = SOURCE_ROOT; };
+		E0DE63B125C62A7F8D02080X /* Eudes/Services/ActionConfirmationGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/ActionConfirmationGate.swift; sourceTree = SOURCE_ROOT; };
+		E0DE680184EEDEA6725C735X /* EudesTests/PromptInjectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EudesTests/PromptInjectionTests.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -315,6 +319,7 @@
 				F0DBAE3C30991E8F00C48281 /* WebPageReader.swift */,
 				F0DBAE443099B5D200C48281 /* AppleSpeechTranscription.swift */,
 				D0C000000000000000000012 /* Eudes/Services/DocumentImport.swift */,
+				E0DE63B125C62A7F8D02080X /* Eudes/Services/ActionConfirmationGate.swift */,
 			);
 			name = Services;
 			sourceTree = "<group>";
@@ -398,6 +403,7 @@
 				D0C000000000000000000032 /* EudesTests/DocumentAttachmentTests.swift */,
 				FE11AA22BB33CC44DD55EE04 /* EudesTests/HTMLFallbackTests.swift */,
 				FE11AA22BB33CC44DD55EE06 /* EudesTests/SSEDecoderToolCallsTests.swift */,
+				E0DE680184EEDEA6725C735X /* EudesTests/PromptInjectionTests.swift */,
 			);
 			name = EudesTests;
 			sourceTree = "<group>";
@@ -590,6 +596,7 @@
 				EE0000000000000000000001 /* Eudes/Services/PocketTTS.swift in Sources */,
 				ACBD00000000000000000001 /* Eudes/Services/SiriAssistant.swift in Sources */,
 				FE11AA22BB33CC44DD55EE01 /* Eudes/Services/HTMLFallback.swift in Sources */,
+				E0DE6288537DE8D4242B2DBX /* Eudes/Services/ActionConfirmationGate.swift in Sources */,
 				BEEF00000000000000000001 /* Eudes/Services/VoiceAssistant.swift in Sources */,
 				FACE05000000000000000012 /* Eudes/Services/VoiceActions.swift in Sources */,
 				BEEF00000000000000000003 /* Eudes/UI/VoiceAssistantView.swift in Sources */,
@@ -644,6 +651,7 @@
 				D0C000000000000000000031 /* EudesTests/DocumentAttachmentTests.swift in Sources */,
 				FE11AA22BB33CC44DD55EE03 /* EudesTests/HTMLFallbackTests.swift in Sources */,
 				FE11AA22BB33CC44DD55EE05 /* EudesTests/SSEDecoderToolCallsTests.swift in Sources */,
+				E0DE6BDC85B3025003B0E9CX /* EudesTests/PromptInjectionTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
