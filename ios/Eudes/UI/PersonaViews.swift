@@ -1,10 +1,40 @@
 import SwiftUI
 
+/// Message non bloquant lorsqu'un persona a dû se replier sur un autre modèle.
+struct PersonaFallbackBanner: View {
+    let message: String
+    let missingModelID: String?
+    let onOpenModels: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(message)
+                .font(.caption)
+                .foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            if missingModelID != nil {
+                Button("Installer") { onOpenModels() }
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Palette.accent, in: Capsule())
+                    .foregroundStyle(Palette.onAccent)
+                    .accessibilityIdentifier("persona.fallback.install")
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Palette.border, lineWidth: 0.5))
+        .accessibilityIdentifier("persona.fallbackNotice")
+    }
+}
+
 /// Bandeau de sélection rapide des personas sur l'écran d'accueil d'une nouvelle conversation.
 struct PersonaPickerStrip: View {
     @EnvironmentObject private var store: AppStore
     let onCreatePersona: () -> Void
-    let onOpenModels: () -> Void
 
     private let columns = [
         GridItem(.flexible(), spacing: 8),
@@ -13,30 +43,6 @@ struct PersonaPickerStrip: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            if let fallback = store.personaFallbackNotice {
-                HStack(spacing: 8) {
-                    Text(fallback)
-                        .font(.caption)
-                        .foregroundStyle(Palette.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 4)
-                    if store.personaMissingModelID != nil {
-                        Button("Installer") { onOpenModels() }
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(Palette.accent, in: Capsule())
-                            .foregroundStyle(Palette.onAccent)
-                            .accessibilityIdentifier("persona.fallback.install")
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Palette.border, lineWidth: 0.5))
-                .accessibilityIdentifier("persona.fallbackNotice")
-            }
-
             HStack {
                 Text("Tes personas")
                     .font(.caption.weight(.semibold))
@@ -414,10 +420,7 @@ struct PersonaEditorView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Enregistrer") {
-                        store.savePersona(draft)
-                        if activateOnSave || store.activePersona?.id == draft.id {
-                            store.selectPersona(draft.id)
-                        }
+                        store.savePersona(draft, activate: activateOnSave)
                         dismiss()
                     }
                     .fontWeight(.semibold)

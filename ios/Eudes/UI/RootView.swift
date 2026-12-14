@@ -653,10 +653,12 @@ private struct ConversationModelMenu: View {
                         .font(.subheadline)
                         .foregroundStyle(Palette.ink)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                    if let level, let summary {
+                    if let summary {
                         HStack(spacing: 5) {
-                            ModelWeightGauge(level: level, compact: true)
-                                .accessibilityHidden(true)
+                            if let level {
+                                ModelWeightGauge(level: level, compact: true)
+                                    .accessibilityHidden(true)
+                            }
                             Text(summary)
                                 .font(.caption2)
                                 .foregroundStyle(Palette.muted)

@@ -396,13 +396,16 @@ final class AppStore: ObservableObject {
         _ = persist()
     }
 
-    func savePersona(_ persona: Persona) {
+    func savePersona(_ persona: Persona, activate: Bool = false) {
         guard !isGenerating, !isPreparingSend else { return }
         var normalized = persona
         normalized.name = normalized.name.trimmingCharacters(in: .whitespacesAndNewlines)
         if normalized.name.isEmpty { normalized.name = "Mon assistant" }
         normalized.subtitle = normalized.subtitle.trimmingCharacters(in: .whitespacesAndNewlines)
         normalized.systemInstruction = normalized.systemInstruction.trimmingCharacters(in: .whitespacesAndNewlines)
+        let previous = personas.first(where: { $0.id == normalized.id })
+        let wasActive = activePersona?.id == normalized.id
+        let modelTargetChanged = previous?.modelTarget != normalized.modelTarget
         var list = personas
         if let index = list.firstIndex(where: { $0.id == normalized.id }) {
             list[index] = normalized
@@ -410,7 +413,11 @@ final class AppStore: ObservableObject {
             list.append(normalized)
         }
         data.personas = list
-        _ = persist()
+        if activate || (wasActive && modelTargetChanged) {
+            selectPersona(normalized.id)
+        } else {
+            _ = persist()
+        }
     }
 
     @discardableResult
@@ -467,6 +474,13 @@ final class AppStore: ObservableObject {
     /// Modèle local sélectionné dans le catalogue. Lu SANS construire de profil :
     /// `selectedServer` l'utilise, donc l'appeler ici provoquerait une récursion infinie.
     var localModel: LocalModelCatalog.Model {
+        // Une conversation locale conserve son propre modèle, même si une autre
+        // conversation a changé le modèle local global entre-temps.
+        if let conversation = current,
+           conversation.serverID == ServerProfile.lfmTextID || conversation.serverID == ServerProfile.lfmVisionID,
+           let model = LocalModelCatalog.models.first(where: { $0.id == conversation.model }) {
+            return model
+        }
         let stored = data.localModelID.flatMap { id in LocalModelCatalog.models.first { $0.id == id } }
         guard let stored else { return LocalModelCatalog.text }
         return stored
@@ -1767,6 +1781,11 @@ final class AppStore: ObservableObject {
             if loaded.personas == nil {
                 loaded.personas = PersonaDefaults.all
             }
+            if let selected = loaded.conversations.first(where: { $0.id == loaded.selectedConversationID }),
+               selected.serverID == ServerProfile.lfmTextID || selected.serverID == ServerProfile.lfmVisionID,
+               LocalModelCatalog.models.contains(where: { $0.id == selected.model }) {
+                loaded.localModelID = selected.model
+            }
             migrateAutomaticContextIfNeeded()
             for index in loaded.conversations.indices {
                 for message in loaded.conversations[index].messages.indices {
@@ -2214,6 +2233,10 @@ final class AppStore: ObservableObject {
         draftWebSearchEnabled = false
         data.selectedServerID = conversation.serverID
         data.selectedPersonaID = conversation.personaID
+        if conversation.serverID == ServerProfile.lfmTextID || conversation.serverID == ServerProfile.lfmVisionID,
+           LocalModelCatalog.models.contains(where: { $0.id == conversation.model }) {
+            data.localModelID = conversation.model
+        }
         personaFallbackNotice = nil
         personaMissingModelID = nil
         personaModelOverridden = false
