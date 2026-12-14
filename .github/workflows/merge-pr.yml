@@ -1,9 +1,9 @@
 name: Merge PR automation
 
 # Fusion d'une PR par dispatch manuel. Un agent IA ne peut lancer ce workflow
-# que pour une PR à la fois, et uniquement après confirmation humaine explicite
-# dans la session de chat (voir AGENTS.md et docs/DELIVERY_WORKFLOWS.md) : la
-# confirmation reste dans le chat et n'est jamais publiée dans le dépôt. Ce
+# que pour une PR à la fois, sans confirmation humaine préalable, dès que la PR
+# est ouverte, non brouillon, mergeable et que ses checks requis sont au vert
+# sur le commit head (voir AGENTS.md et docs/DELIVERY_WORKFLOWS.md). Ce
 # workflow ne contourne jamais la protection de branche (pas de --admin).
 on:
   workflow_dispatch:
@@ -78,6 +78,10 @@ jobs:
           # sur l'auto-merge, qui enfile la PR dans la queue (nécessite
           # allow_auto_merge=true sur le dépôt). La mutation GraphQL
           # addPullRequestToMergeQueue n'existe pas dans le schéma exposé au runner.
+          head_now=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .head.sha)
+          base_now=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .base.ref)
+          [ "$head_now" = "$HEAD_SHA" ] || { echo "::error::le head de la PR #$PR_NUMBER a changé depuis la vérification ($HEAD_SHA -> $head_now)"; exit 1; }
+          [ "$base_now" = "main" ] || { echo "::error::la base de la PR #$PR_NUMBER a changé depuis la vérification ($base_now)"; exit 1; }
           gh pr merge "$PR_NUMBER" --repo "$REPO" --merge
       - name: Wait for the merge to be effective
         run: |
@@ -95,5 +99,5 @@ jobs:
           set -euo pipefail
           merge_sha=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .merge_commit_sha)
           ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          gh pr comment "$PR_NUMBER" --repo "$REPO" --body "Fusion lancée par l'automation (workflow « Merge PR automation », run ${{ github.run_id }}) le $ts — commit de merge : ${merge_sha:0:12}. Référence : confirmation reçue dans la session de chat."
+          gh pr comment "$PR_NUMBER" --repo "$REPO" --body "Fusion lancée par l'automation (workflow « Merge PR automation », run ${{ github.run_id }}) le $ts — commit de merge : ${merge_sha:0:12}. Référence : exception merge-pr de AGENTS.md (dispatch sans confirmation préalable, conditions vérifiées sur le commit head $HEAD_SHA)."
           echo "PR #$PR_NUMBER fusionnée, commit de merge $merge_sha"

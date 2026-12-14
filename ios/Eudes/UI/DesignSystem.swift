@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Semantic monochrome tokens shared by every screen and presentation.
 enum Palette {
+    /// Couleur d'accent par défaut (système). Remplacée à l'exécution par `AppStore.accent` (issue #128).
     static let accent = Color(light: 0x171717, dark: 0xFFFFFF)
     static let background = Color(light: 0xFFFFFF, dark: 0x171717)
     static let backgroundTop = Color(light: 0xFFFFFF, dark: 0x303030)

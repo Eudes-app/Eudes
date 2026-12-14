@@ -93,10 +93,11 @@ struct AppleWebResearch {
 
     func prepare(profile: ServerProfile, model: String, messages: [ChatMessage], systemPrompt: String,
                  temperature: Double, maxTokens: Int?, maximumToolCalls: Int,
+                 onSearchAttempt: @escaping WebSearchAttemptObserver = {},
                  onTrace: @escaping @MainActor @Sendable (WebResearchTrace) -> Void) async throws -> WebSearchContext? {
         let budget = WebResearchBudget.normalized(maximumToolCalls)
         let execution = AppleWebToolExecution(search: search, pageReader: pageReader, budget: budget,
-            byteBudget: nil, onTrace: onTrace)
+            byteBudget: nil, onSearchAttempt: onSearchAttempt, onTrace: onTrace)
         do {
             try Task.checkCancellation()
             try AppleModelClient.validate(model: model, messages: messages)
@@ -167,6 +168,7 @@ actor AppleWebToolExecution {
     let search: any WebSearching
     let pageReader: any WebPageReading
     let budget: Int
+    let onSearchAttempt: WebSearchAttemptObserver
     let onTrace: @MainActor @Sendable (WebResearchTrace) -> Void
     var trace = WebResearchTrace()
     var context = WebSearchContext(query: "", fetchedAt: Date(), sources: [])
@@ -187,11 +189,13 @@ actor AppleWebToolExecution {
     private var tail: Task<Void, Never>?
 
     init(search: any WebSearching, pageReader: any WebPageReading, budget: Int, byteBudget: Int?,
+         onSearchAttempt: @escaping WebSearchAttemptObserver = {},
          onTrace: @escaping @MainActor @Sendable (WebResearchTrace) -> Void) {
         self.search = search
         self.pageReader = pageReader
         self.budget = budget
         self.byteBudget = byteBudget
+        self.onSearchAttempt = onSearchAttempt
         self.onTrace = onTrace
         trace.maximumToolCalls = budget
         trace.budgetExhausted = false
@@ -256,7 +260,7 @@ actor AppleWebToolExecution {
                 HybridWebResearch.transition(activity, to: .running, trace: &trace)
                 await onTrace(trace)
                 do {
-                    let found = try await search.search(query: query)
+                    let found = try await search.search(query: query, onAttempt: onSearchAttempt)
                     try Task.checkCancellation()
                     guard !closed else { throw CancellationError() }
                     if context.query.isEmpty { context.query = found.query }

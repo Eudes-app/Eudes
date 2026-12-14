@@ -1,0 +1,895 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Eudes — Maquette Mode conversation éphémère</title>
+<style>
+  :root {
+    --font: var(--font-sans, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif);
+    --ui-fg: var(--foreground, #171717);
+    --ui-muted: var(--muted-foreground, #6B6B6B);
+    --ui-card: var(--card, #FFFFFF);
+    --ui-secondary: var(--secondary, #F4F4F5);
+    --ui-border: var(--border, #E4E4E7);
+    --ui-primary: var(--primary, #171717);
+    --ui-primary-fg: var(--primary-foreground, #FFFFFF);
+    --ui-radius: var(--radius, 12px);
+  }
+
+  /* ===== Palette Eudes — tokens de ios/Eudes/UI/DesignSystem.swift ===== */
+  .phone[data-eudes-theme="light"] {
+    --e-accent: #171717;
+    --e-on-accent: #FFFFFF;
+    --e-bg: #FFFFFF;
+    --e-bg-top: #FFFFFF;
+    --e-bg-mid: #FFFFFF;
+    --e-surface: #F7F7F7;
+    --e-history-bg: #FFFFFF;
+    --e-user-bubble: #F0F0F0;
+    --e-assistant-bubble: #FAFAFA;
+    --e-ink: #171717;
+    --e-muted: #777777;
+    --e-border: #E8E8E8;
+    --e-dash: #A3A3A3;
+    --e-warning: #B42318;
+    --e-menu-bg: rgba(250, 250, 250, 0.96);
+    --e-scrim: rgba(0, 0, 0, 0.28);
+    --e-pill-bg: #F3F3F3;
+    --e-pill-active-bg: #171717;
+    --e-pill-active-fg: #FFFFFF;
+  }
+  .phone[data-eudes-theme="dark"] {
+    --e-accent: #FFFFFF;
+    --e-on-accent: #000000;
+    --e-bg: #171717;
+    --e-bg-top: #303030;
+    --e-bg-mid: #242424;
+    --e-surface: #242424;
+    --e-history-bg: #171717;
+    --e-user-bubble: #343434;
+    --e-assistant-bubble: #252525;
+    --e-ink: #FFFFFF;
+    --e-muted: #A3A3A3;
+    --e-border: #383838;
+    --e-dash: #6E6E6E;
+    --e-warning: #FF6961;
+    --e-menu-bg: rgba(38, 38, 38, 0.96);
+    --e-scrim: rgba(0, 0, 0, 0.50);
+    --e-pill-bg: #2B2B2B;
+    --e-pill-active-bg: #FFFFFF;
+    --e-pill-active-fg: #000000;
+  }
+
+  * { box-sizing: border-box; -webkit-font-smoothing: antialiased; }
+  html, body { margin: 0; padding: 0; font-family: var(--font); color: var(--ui-fg); }
+
+  svg {
+    width: 1em; height: 1em;
+    stroke: currentColor; fill: none;
+    stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+    flex: none;
+  }
+
+  /* ===== Barre d'onglets & thème ===== */
+  .controls {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 8px; margin-bottom: 14px;
+  }
+  .tabs {
+    display: inline-flex; flex-wrap: wrap; gap: 4px;
+    background: var(--ui-secondary); border: 1px solid var(--ui-border);
+    border-radius: 10px; padding: 3px;
+  }
+  .tab-btn {
+    font: inherit; font-size: 12.5px; font-weight: 600;
+    border: 0; background: transparent; color: var(--ui-muted);
+    padding: 6px 11px; border-radius: 7px; cursor: pointer;
+    transition: background .15s, color .15s;
+  }
+  .tab-btn.on {
+    background: var(--ui-primary); color: var(--ui-primary-fg);
+  }
+  .theme-seg {
+    display: inline-flex; gap: 2px;
+    background: var(--ui-secondary); border: 1px solid var(--ui-border);
+    border-radius: 10px; padding: 3px;
+  }
+  .theme-btn {
+    font: inherit; font-size: 12px; font-weight: 600;
+    border: 0; background: transparent; color: var(--ui-muted);
+    padding: 6px 10px; border-radius: 7px; cursor: pointer;
+  }
+  .theme-btn.on {
+    background: var(--ui-card); color: var(--ui-fg);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  }
+
+  /* ===== Grille principale : téléphone + fiche ===== */
+  .stage {
+    display: grid;
+    grid-template-columns: 326px minmax(0, 1fr);
+    gap: 18px;
+    align-items: start;
+  }
+  @media (max-width: 640px) {
+    .stage { grid-template-columns: 1fr; }
+  }
+
+  /* ===== iPhone ===== */
+  .phone {
+    width: 326px; max-width: 100%; margin: 0 auto;
+    background: #0B0B0C; border-radius: 50px; padding: 10px;
+    box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.38), 0 0 0 1px rgba(128, 128, 128, 0.22);
+  }
+  .screen {
+    background: linear-gradient(180deg, var(--e-bg-top) 0%, var(--e-bg-mid) 55%, var(--e-bg) 100%);
+    border-radius: 41px; overflow: hidden; position: relative;
+    height: 660px; display: flex; flex-direction: column;
+    color: var(--e-ink);
+  }
+  .island {
+    position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+    width: 106px; height: 30px; background: #000; border-radius: 18px;
+    z-index: 20; pointer-events: none;
+  }
+  .status-bar {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 13px 22px 4px; flex: none; z-index: 5;
+  }
+  .status-bar .time { font-size: 14px; font-weight: 600; }
+  .status-bar .right { display: flex; gap: 5px; align-items: center; font-size: 11px; font-weight: 600; opacity: .9; }
+
+  /* ===== En-tête Eudes ===== */
+  .chat-head {
+    display: flex; align-items: center; gap: 8px;
+    padding: 4px 14px 6px; flex: none; position: relative; z-index: 6;
+  }
+  .round-btn {
+    width: 38px; height: 38px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--e-surface); border: 0.5px solid var(--e-border);
+    color: var(--e-ink); cursor: pointer; flex: none;
+    transition: transform .1s, background .15s;
+  }
+  .round-btn:active { transform: scale(0.95); }
+  .round-btn svg { font-size: 16px; }
+  .model-capsule {
+    flex: 1; min-width: 0; height: 38px;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 0 12px; border-radius: 999px;
+    background: var(--e-surface); border: 0.5px solid var(--e-border);
+    color: var(--e-ink); font: inherit; font-size: 13px; font-weight: 500;
+  }
+  .model-capsule span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .model-capsule svg { font-size: 11px; opacity: .7; }
+
+  /* ===== Bandeau éphémère persistant ===== */
+  .eph-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin: 2px 14px 4px; padding: 6px 10px 6px 12px;
+    border-radius: 999px;
+    background: var(--e-surface);
+    border: 1px dashed var(--e-dash);
+    font-size: 11.5px; color: var(--e-ink);
+    flex: none; z-index: 5;
+  }
+  .eph-bar .eph-label {
+    display: flex; align-items: center; gap: 6px; font-weight: 500; min-width: 0;
+  }
+  .eph-bar .eph-label span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .eph-bar .eph-label .sep { color: var(--e-muted); font-weight: 400; }
+  .eph-bar .eph-quit {
+    font: inherit; font-size: 11px; font-weight: 600;
+    border: 0; border-radius: 999px; padding: 4px 9px;
+    background: var(--e-user-bubble); color: var(--e-ink);
+    cursor: pointer; flex: none;
+  }
+  .eph-bar .eph-quit:active { opacity: .7; }
+
+  /* ===== Corps de la conversation ===== */
+  .chat-body {
+    flex: 1; min-height: 0; position: relative;
+    display: flex; flex-direction: column;
+    overflow-y: auto; padding: 8px 14px 12px;
+  }
+  .chat-body::-webkit-scrollbar { width: 0; }
+
+  /* État vide */
+  .empty-state {
+    flex: 1; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    text-align: center; padding: 12px 10px; gap: 14px;
+  }
+  .brand-mark {
+    width: 72px; height: 72px; border-radius: 18px;
+    background: var(--e-accent); color: var(--e-on-accent);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 32px; font-weight: 700; letter-spacing: -0.04em;
+    font-family: Georgia, "New York", serif;
+  }
+  .eph-medallion {
+    width: 72px; height: 72px; border-radius: 50%;
+    background: var(--e-surface);
+    border: 1.5px dashed var(--e-dash);
+    color: var(--e-ink);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .eph-medallion svg { font-size: 28px; stroke-width: 1.6; }
+  .empty-title {
+    margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.02em;
+  }
+  .empty-desc {
+    margin: 0; font-size: 12.5px; line-height: 1.48;
+    color: var(--e-muted); max-width: 244px;
+  }
+  .eph-toggle-pill {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 8px 14px; border-radius: 999px;
+    background: var(--e-pill-bg);
+    border: 1px dashed var(--e-dash);
+    color: var(--e-ink); font: inherit; font-size: 12.5px; font-weight: 600;
+    cursor: pointer; transition: transform .1s, background .15s;
+  }
+  .eph-toggle-pill:active { transform: scale(0.97); }
+  .eph-toggle-pill svg { font-size: 14px; }
+
+  .eph-facts {
+    width: 100%; max-width: 256px;
+    display: flex; flex-direction: column; gap: 6px;
+    margin-top: 2px;
+  }
+  .eph-fact {
+    display: flex; align-items: center; gap: 8px;
+    padding: 7px 10px; border-radius: 10px;
+    background: var(--e-surface); border: 0.5px solid var(--e-border);
+    font-size: 11.5px; color: var(--e-muted); text-align: left;
+  }
+  .eph-fact svg { font-size: 14px; color: var(--e-ink); }
+
+  /* Messages */
+  .messages {
+    display: flex; flex-direction: column; gap: 16px;
+    padding: 6px 2px 16px;
+  }
+  .msg-user {
+    align-self: flex-end; max-width: 84%;
+    background: var(--e-user-bubble); color: var(--e-ink);
+    padding: 10px 13px; border-radius: 16px; border-bottom-right-radius: 5px;
+    font-size: 13px; line-height: 1.45;
+  }
+  .msg-assistant {
+    align-self: flex-start; max-width: 94%;
+    color: var(--e-ink); font-size: 13px; line-height: 1.5;
+    padding: 2px 2px;
+  }
+  .msg-assistant p { margin: 0 0 8px; }
+  .msg-assistant p:last-child { margin-bottom: 0; }
+  .msg-quote {
+    margin: 6px 0; padding: 8px 10px;
+    background: var(--e-surface); border-left: 2px solid var(--e-border);
+    border-radius: 0 8px 8px 0; font-size: 12.5px;
+  }
+  .msg-meta {
+    display: flex; align-items: center; gap: 10px;
+    margin-top: 6px; font-size: 11px; color: var(--e-muted);
+  }
+  .msg-meta svg { font-size: 12px; }
+
+  /* Bouton flottant nouvelle conversation */
+  .fab-new {
+    position: absolute; right: 14px; bottom: 12px;
+    width: 38px; height: 38px; border-radius: 50%;
+    background: var(--e-surface); border: 0.5px solid var(--e-border);
+    color: var(--e-ink); display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.10);
+    cursor: pointer;
+  }
+  .fab-new svg { font-size: 16px; }
+
+  /* ===== Composeur ===== */
+  .composer-wrap {
+    flex: none; padding: 6px 14px 10px;
+    background: var(--e-bg);
+  }
+  .composer {
+    padding: 8px 8px 6px; border-radius: 20px;
+    background: var(--e-surface);
+    border: 0.5px solid var(--e-border);
+    transition: border-color .15s;
+  }
+  .composer.ephemeral {
+    border: 1.25px dashed var(--e-dash);
+  }
+  .composer .field {
+    font-size: 13.5px; color: var(--e-muted);
+    padding: 4px 8px 10px; min-height: 30px;
+  }
+  .composer .tools {
+    display: flex; align-items: center; gap: 4px;
+  }
+  .composer .tools .spacer { flex: 1; }
+  .composer .tool {
+    width: 32px; height: 32px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: transparent; border: 0; color: var(--e-ink); cursor: pointer;
+  }
+  .composer .tool.subtle {
+    background: rgba(128, 128, 128, 0.08);
+    border: 0.5px solid var(--e-border);
+  }
+  .composer .tool.send {
+    background: var(--e-accent); color: var(--e-on-accent);
+  }
+  .composer .tool svg { font-size: 15px; }
+
+  .home-indicator {
+    width: 112px; height: 4px; border-radius: 999px;
+    background: var(--e-ink); opacity: 0.22;
+    margin: 4px auto 6px; flex: none;
+  }
+
+  /* ===== Popover Menu (…) ===== */
+  .popover-scrim {
+    position: absolute; inset: 0; z-index: 12;
+  }
+  .action-menu {
+    position: absolute; top: 82px; right: 14px; z-index: 15;
+    width: 224px; border-radius: 14px; padding: 5px;
+    background: var(--e-menu-bg); border: 0.5px solid var(--e-border);
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.24);
+    backdrop-filter: blur(16px);
+  }
+  .menu-row {
+    width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 9px 10px; border: 0; border-radius: 9px;
+    background: transparent; color: var(--e-ink);
+    font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+  }
+  .menu-row:hover { background: var(--e-user-bubble); }
+  .menu-row.highlight {
+    background: var(--e-user-bubble); font-weight: 600;
+  }
+  .menu-row.destructive { color: var(--e-warning); }
+  .menu-row svg { font-size: 15px; }
+  .menu-sep { height: 0.5px; background: var(--e-border); margin: 4px 6px; }
+
+  /* ===== Tiroir Historique ===== */
+  .drawer-scrim {
+    position: absolute; inset: 0; z-index: 14;
+    background: var(--e-scrim);
+    display: flex;
+  }
+  .drawer {
+    width: 84%; height: 100%;
+    background: var(--e-history-bg);
+    border-top-right-radius: 22px; border-bottom-right-radius: 22px;
+    box-shadow: 8px 0 28px rgba(0, 0, 0, 0.25);
+    display: flex; flex-direction: column;
+    padding: 46px 14px 12px;
+    color: var(--e-ink);
+  }
+  .drawer-top {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 6px;
+  }
+  .drawer-brand { font-size: 16px; font-weight: 500; }
+  .drawer-actions { display: flex; gap: 6px; }
+  .drawer-actions .round-btn { width: 32px; height: 32px; }
+  .drawer-actions .round-btn svg { font-size: 14px; }
+  .drawer-title { font-size: 19px; font-weight: 700; margin: 0 0 10px; }
+  .drawer-notice {
+    display: flex; align-items: flex-start; gap: 8px;
+    padding: 9px 10px; border-radius: 11px; margin-bottom: 12px;
+    background: var(--e-surface); border: 1px dashed var(--e-dash);
+    font-size: 11.5px; line-height: 1.4; color: var(--e-muted);
+  }
+  .drawer-notice svg { font-size: 14px; color: var(--e-ink); margin-top: 1px; }
+  .drawer-notice b { color: var(--e-ink); font-weight: 600; }
+  .drawer-sec {
+    font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em;
+    color: var(--e-muted); margin: 6px 4px 6px;
+  }
+  .drawer-card {
+    background: var(--e-surface); border-radius: 12px; overflow: hidden;
+    border: 0.5px solid var(--e-border);
+  }
+  .drawer-item {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 12px; font-size: 12.5px; color: var(--e-ink);
+    border-bottom: 0.5px solid var(--e-border);
+    cursor: pointer;
+  }
+  .drawer-item:last-child { border-bottom: 0; }
+  .drawer-item small { font-size: 11px; color: var(--e-muted); }
+
+  /* ===== Alerte iOS de sortie ===== */
+  .alert-scrim {
+    position: absolute; inset: 0; z-index: 18;
+    background: var(--e-scrim);
+    display: flex; align-items: center; justify-content: center;
+    padding: 20px;
+  }
+  .ios-alert {
+    width: 248px; border-radius: 16px; overflow: hidden;
+    background: var(--e-menu-bg); border: 0.5px solid var(--e-border);
+    backdrop-filter: blur(18px);
+    text-align: center; color: var(--e-ink);
+    box-shadow: 0 20px 44px rgba(0, 0, 0, 0.35);
+  }
+  .ios-alert-body { padding: 16px 16px 14px; }
+  .ios-alert h4 { margin: 0 0 6px; font-size: 15px; font-weight: 700; }
+  .ios-alert p { margin: 0; font-size: 12px; line-height: 1.42; color: var(--e-muted); }
+  .ios-alert-btn {
+    width: 100%; padding: 11px 12px; border: 0; border-top: 0.5px solid var(--e-border);
+    background: transparent; font: inherit; font-size: 13.5px; color: var(--e-ink);
+    cursor: pointer;
+  }
+  .ios-alert-btn.destructive { color: var(--e-warning); font-weight: 600; }
+  .ios-alert-btn.strong { font-weight: 600; }
+  .ios-alert-btn:hover { background: var(--e-user-bubble); }
+
+  /* ===== Toast dans l'écran ===== */
+  .toast {
+    position: absolute; left: 50%; bottom: 86px; transform: translateX(-50%);
+    background: var(--e-accent); color: var(--e-on-accent);
+    padding: 7px 12px; border-radius: 999px;
+    font-size: 11.5px; font-weight: 600; white-space: nowrap;
+    z-index: 19; opacity: 0; pointer-events: none; transition: opacity .2s;
+  }
+  .toast.show { opacity: 1; }
+
+  /* ===== Panneau d'annotations à droite ===== */
+  .spec-panel {
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .spec-card {
+    background: var(--ui-card); border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius); padding: 16px;
+  }
+  .spec-eyebrow {
+    font-size: 11px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.06em; color: var(--ui-muted); margin-bottom: 4px;
+  }
+  .spec-title {
+    margin: 0 0 8px; font-size: 16px; font-weight: 700; letter-spacing: -0.015em;
+  }
+  .spec-lead {
+    margin: 0 0 12px; font-size: 13px; line-height: 1.5; color: var(--ui-muted);
+  }
+  .spec-list {
+    margin: 0; padding: 0; list-style: none;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .spec-list li {
+    display: flex; align-items: flex-start; gap: 8px;
+    font-size: 12.5px; line-height: 1.45; color: var(--ui-fg);
+  }
+  .spec-dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--ui-primary); margin-top: 6px; flex: none;
+  }
+  .spec-list b { font-weight: 600; }
+
+  .try-row {
+    display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px;
+  }
+  .try-btn {
+    font: inherit; font-size: 12px; font-weight: 600;
+    padding: 6px 10px; border-radius: 8px;
+    background: var(--ui-secondary); border: 1px solid var(--ui-border);
+    color: var(--ui-fg); cursor: pointer;
+  }
+  .try-btn:hover { filter: brightness(0.96); }
+
+  .guarantees {
+    background: var(--ui-card); border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius); padding: 14px 16px;
+  }
+  .guarantees h3 {
+    margin: 0 0 8px; font-size: 12px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.05em; color: var(--ui-muted);
+  }
+  .g-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+  }
+  .g-item {
+    background: var(--ui-secondary); border-radius: 8px; padding: 8px 10px;
+    font-size: 11.5px; line-height: 1.38; color: var(--ui-muted);
+  }
+  .g-item strong { display: block; color: var(--ui-fg); font-weight: 600; margin-bottom: 2px; }
+</style>
+</head>
+<body>
+
+<div class="controls">
+  <div class="tabs" role="tablist" aria-label="Écrans de la maquette">
+    <button class="tab-btn on" data-step="entry" role="tab" aria-selected="true">1. Accès</button>
+    <button class="tab-btn" data-step="empty" role="tab" aria-selected="false">2. Vide éphémère</button>
+    <button class="tab-btn" data-step="active" role="tab" aria-selected="false">3. Échange</button>
+    <button class="tab-btn" data-step="exit" role="tab" aria-selected="false">4. Sortie & Historique</button>
+  </div>
+  <div class="theme-seg" role="group" aria-label="Apparence iPhone">
+    <button class="theme-btn on" data-theme="light">Clair</button>
+    <button class="theme-btn" data-theme="dark">Sombre</button>
+  </div>
+</div>
+
+<div class="stage">
+  <div class="phone" id="phone" data-eudes-theme="light">
+    <div class="screen" id="screen"></div>
+  </div>
+
+  <div class="spec-panel">
+    <div class="spec-card" id="specCard"></div>
+
+    <div class="guarantees">
+      <h3>Garanties techniques (PrivateStorage.swift)</h3>
+      <div class="g-grid">
+        <div class="g-item">
+          <strong>En mémoire uniquement</strong>
+          Jamais sérialisée dans <code>workspace.json</code>.
+        </div>
+        <div class="g-item">
+          <strong>Hors historique</strong>
+          Absente de Récentes, dossiers, recherche et tri auto.
+        </div>
+        <div class="g-item">
+          <strong>Effacement immédiat</strong>
+          Purgée au changement de fil ou à la fermeture d’Eudes.
+        </div>
+        <div class="g-item">
+          <strong>Sauvegarde optionnelle</strong>
+          Basculable dans l’historique à la demande via <code>…</code>.
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const ICONS = {
+  menu: '<svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
+  chevDown: '<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>',
+  ellipsis: '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"/></svg>',
+  eyeSlash: '<svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.58 10.58a2 2 0 0 0 2.83 2.83"/><path d="M9.88 5.09A9.77 9.77 0 0 1 12 4.85c5 0 8.5 4.15 9.5 7.15a13.4 13.4 0 0 1-3.17 4.49"/><path d="M6.61 6.61A13.5 13.5 0 0 0 2.5 12c1 3 4.5 7.15 9.5 7.15 1.72 0 3.31-.48 4.68-1.28"/></svg>',
+  compose: '<svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+  trash: '<svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg>',
+  gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9c.2.6.75 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.76 0-1.31.4-1.51 1Z"/></svg>',
+  save: '<svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>',
+  plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  globe: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 0 0 18M12 3a14 14 0 0 1 0 18"/></svg>',
+  sparkles: '<svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.8L18.5 9.5l-4.7 1.7L12 16l-1.8-4.8L5.5 9.5l4.7-1.7Z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9Z"/></svg>',
+  arrowUp: '<svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
+  xmark: '<svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>',
+  shield: '<svg viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3Z"/></svg>',
+  clockOff: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  copy: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+  refresh: '<svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>'
+};
+
+const state = {
+  step: 'entry',
+  theme: 'light',
+  menuOpen: true,
+  exitOverlay: 'alert', // 'alert' | 'drawer'
+  pendingExitTarget: null,
+  toast: ''
+};
+
+let toastTimer = null;
+function showToast(msg) {
+  state.toast = msg;
+  render();
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { state.toast = ''; render(); }, 2200);
+}
+
+const SPECS = {
+  entry: {
+    eyebrow: 'Étape 1 · Points d’entrée',
+    title: 'Activer sans encombrer l’en-tête',
+    lead: 'L’en-tête d’Eudes conserve ses 3 boutons exacts (☰, Modèle, …). Le mode éphémère s’ouvre depuis trois endroits naturels :',
+    bullets: [
+      '<b>Pilule 1-tap sur l’écran vide</b> : visible uniquement avant le 1er message, puis disparaît dans une conversation classique.',
+      '<b>Menu « … » en haut à droite</b> : nouvelle action « Conversation éphémère » disponible à tout moment.',
+      '<b>Tiroir Historique</b> : bouton rapide œil barré à côté de « Nouvelle conversation ».'
+    ],
+    actions: [
+      { label: 'Basculer le menu « … »', fn: () => { state.menuOpen = !state.menuOpen; render(); } },
+      { label: 'Passer en mode éphémère →', fn: () => goStep('empty') }
+    ]
+  },
+  empty: {
+    eyebrow: 'Étape 2 · Accueil éphémère',
+    title: 'Repère monochrome clair dès l’ouverture',
+    lead: 'Fidèle à la palette monochrome de DesignSystem.swift, le mode éphémère se distingue par le trait pointillé et l’icône œil barré — sans couleur criarde.',
+    bullets: [
+      '<b>Bandeau fixe sous l’en-tête</b> : « Éphémère · Non enregistrée » + bouton « Quitter ».',
+      '<b>Médaillon & explication courte</b> : confirme que rien ne sera écrit sur l’iPhone ni dans l’historique.',
+      '<b>Composeur en pointillés</b> : bordure pointillée + texte indicatif « Message éphémère… ».'
+    ],
+    actions: [
+      { label: 'Simuler un échange →', fn: () => goStep('active') },
+      { label: 'Revenir à l’accueil normal', fn: () => goStep('entry') }
+    ]
+  },
+  active: {
+    eyebrow: 'Étape 3 · Discussion en cours',
+    title: 'Toujours identifiable, sauvegardable si besoin',
+    lead: 'Pendant l’échange, l’utilisateur garde le même confort de lecture et peut à tout moment effacer ou finalement conserver la discussion.',
+    bullets: [
+      '<b>Bandeau permanent</b> : impossible d’oublier que la conversation disparaîtra à la fermeture.',
+      '<b>Action « Enregistrer » dans « … »</b> : si la réponse s’avère utile, elle peut basculer en conversation normale dans <code>workspace.json</code>.',
+      '<b>Bouton « Quitter »</b> : efface immédiatement la mémoire (avec confirmation si des messages existent).'
+    ],
+    actions: [
+      { label: 'Ouvrir le menu « … »', fn: () => { state.menuOpen = !state.menuOpen; render(); } },
+      { label: 'Tester la sortie →', fn: () => { state.exitOverlay = 'alert'; goStep('exit'); } }
+    ]
+  },
+  exit: {
+    eyebrow: 'Étape 4 · Sortie & Historique',
+    title: 'Aucune trace, mais pas de perte accidentelle',
+    lead: 'Quitter une conversation éphémère contenant déjà des messages propose un choix clair ; une conversation vide se ferme sans alerte.',
+    bullets: [
+      '<b>Alerte de sortie</b> : « Effacer et quitter » (destructif), « Enregistrer dans l’historique » ou « Annuler ».',
+      '<b>Historique intact</b> : le tiroir ne liste jamais la session éphémère et rappelle qu’ouvrir un autre fil l’effacera.',
+      '<b>Fermeture de l’app</b> : disparition automatique et totale en mémoire.'
+    ],
+    actions: [
+      { label: 'Voir l’alerte de sortie', fn: () => { state.exitOverlay = 'alert'; render(); } },
+      { label: 'Voir le tiroir Historique', fn: () => { state.exitOverlay = 'drawer'; render(); } }
+    ]
+  }
+};
+
+function goStep(step) {
+  state.step = step;
+  state.menuOpen = (step === 'entry');
+  if (step === 'exit' && !state.exitOverlay) state.exitOverlay = 'alert';
+  render();
+}
+
+function renderStatusBar() {
+  return `<div class="island"></div>
+    <div class="status-bar">
+      <span class="time">9:41</span>
+      <span class="right"><span>5G</span><span>100 %</span></span>
+    </div>`;
+}
+
+function renderHeader(isEphemeral) {
+  return `<div class="chat-head">
+    <button class="round-btn" data-act="open-drawer" aria-label="Ouvrir les conversations">${ICONS.menu}</button>
+    <div class="model-capsule"><span>Apple Intelligence</span>${ICONS.chevDown}</div>
+    <button class="round-btn" data-act="toggle-menu" aria-label="Actions">${ICONS.ellipsis}</button>
+  </div>` + (isEphemeral ? `
+  <div class="eph-bar">
+    <div class="eph-label">${ICONS.eyeSlash}<span>Éphémère <span class="sep">· Non enregistrée</span></span></div>
+    <button class="eph-quit" data-act="quit-eph">Quitter</button>
+  </div>` : '');
+}
+
+function renderComposer(isEphemeral) {
+  return `<div class="composer-wrap">
+    <div class="composer ${isEphemeral ? 'ephemeral' : ''}">
+      <div class="field">${isEphemeral ? 'Message éphémère…' : 'Écris ton message…'}</div>
+      <div class="tools">
+        <button class="tool" aria-label="Ajouter">${ICONS.plus}</button>
+        <button class="tool subtle" aria-label="Web">${ICONS.globe}</button>
+        <div class="spacer"></div>
+        <button class="tool subtle" aria-label="Améliorer">${ICONS.sparkles}</button>
+        <button class="tool send" data-act="send-demo" aria-label="Envoyer">${ICONS.arrowUp}</button>
+      </div>
+    </div>
+  </div>
+  <div class="home-indicator"></div>`;
+}
+
+function renderMenu(isEphemeral, hasMessages) {
+  if (!state.menuOpen) return '';
+  if (!isEphemeral) {
+    return `<div class="popover-scrim" data-act="close-menu"></div>
+      <div class="action-menu">
+        <button class="menu-row" data-act="noop"><span>Nouvelle conversation</span>${ICONS.compose}</button>
+        <button class="menu-row highlight" data-act="enter-eph"><span>Conversation éphémère</span>${ICONS.eyeSlash}</button>
+        <div class="menu-sep"></div>
+        <button class="menu-row" data-act="noop"><span>Réglages</span>${ICONS.gear}</button>
+      </div>`;
+  }
+  return `<div class="popover-scrim" data-act="close-menu"></div>
+    <div class="action-menu">
+      ${hasMessages ? `<button class="menu-row highlight" data-act="save-eph"><span>Enregistrer dans l’historique</span>${ICONS.save}</button>` : ''}
+      <button class="menu-row" data-act="reset-eph"><span>Nouvelle éphémère</span>${ICONS.eyeSlash}</button>
+      <button class="menu-row destructive" data-act="quit-eph"><span>Effacer et quitter</span>${ICONS.trash}</button>
+      <div class="menu-sep"></div>
+      <button class="menu-row" data-act="noop"><span>Réglages</span>${ICONS.gear}</button>
+    </div>`;
+}
+
+function renderBody() {
+  if (state.step === 'entry') {
+    return `<div class="chat-body">
+      <div class="empty-state">
+        <div class="brand-mark">E</div>
+        <button class="eph-toggle-pill" data-act="enter-eph">
+          ${ICONS.eyeSlash}
+          <span>Conversation éphémère</span>
+        </button>
+      </div>
+      <button class="fab-new" data-act="noop" aria-label="Nouvelle conversation">${ICONS.compose}</button>
+    </div>`;
+  }
+  if (state.step === 'empty') {
+    return `<div class="chat-body">
+      <div class="empty-state">
+        <div class="eph-medallion">${ICONS.eyeSlash}</div>
+        <h3 class="empty-title">Conversation éphémère</h3>
+        <p class="empty-desc">Cette discussion reste uniquement en mémoire et disparaît dès que tu la quittes ou fermes Eudes.</p>
+        <div class="eph-facts">
+          <div class="eph-fact">${ICONS.shield}<span>Absente de l’historique et de <code>workspace.json</code></span></div>
+          <div class="eph-fact">${ICONS.save}<span>Enregistrable à tout moment via le menu « … »</span></div>
+        </div>
+      </div>
+    </div>`;
+  }
+  return `<div class="chat-body">
+    <div class="messages">
+      <div class="msg-user">Peux-tu reformuler poliment un refus d’invitation pour jeudi soir ?</div>
+      <div class="msg-assistant">
+        <p>Voici une réponse courte et courtoise :</p>
+        <div class="msg-quote">« Merci beaucoup pour ton invitation. Je ne serai malheureusement pas disponible jeudi soir, mais j’espère qu’on pourra se voir très vite. »</div>
+        <p>Souhaites-tu une version un peu plus formelle ?</p>
+        <div class="msg-meta">${ICONS.copy}<span>Copier</span>${ICONS.refresh}<span>Régénérer</span></div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderExitOverlay() {
+  if (state.step !== 'exit') return '';
+  if (state.exitOverlay === 'drawer') {
+    return `<div class="drawer-scrim" data-act="close-drawer">
+      <div class="drawer">
+        <div class="drawer-top">
+          <span class="drawer-brand">Eudes</span>
+          <div class="drawer-actions">
+            <button class="round-btn" data-act="enter-eph" title="Conversation éphémère">${ICONS.eyeSlash}</button>
+            <button class="round-btn" data-act="noop" title="Nouvelle conversation">${ICONS.compose}</button>
+            <button class="round-btn" data-act="close-drawer" title="Fermer">${ICONS.xmark}</button>
+          </div>
+        </div>
+        <div class="drawer-title">Conversations</div>
+        <div class="drawer-notice">
+          ${ICONS.eyeSlash}
+          <span><b>Mode éphémère actif.</b> Ouvrir une autre conversation effacera l’échange en cours.</span>
+        </div>
+        <div class="drawer-sec">RÉCENTES (3)</div>
+        <div class="drawer-card">
+          <div class="drawer-item" data-act="pick-history"><span>Résumé du rapport annuel</span><small>Hier</small></div>
+          <div class="drawer-item" data-act="pick-history"><span>Idées de lectures d’été</span><small>Lun.</small></div>
+          <div class="drawer-item" data-act="pick-history"><span>Recette de pâte à crêpes</span><small>12 mars</small></div>
+        </div>
+      </div>
+    </div>`;
+  }
+  return `<div class="alert-scrim">
+    <div class="ios-alert">
+      <div class="ios-alert-body">
+        <h4>Quitter le mode éphémère ?</h4>
+        <p>Cette discussion n’est pas enregistrée. Ses messages seront définitivement effacés de la mémoire.</p>
+      </div>
+      <button class="ios-alert-btn destructive" data-act="confirm-erase">Effacer et quitter</button>
+      <button class="ios-alert-btn strong" data-act="save-eph">Enregistrer dans l’historique</button>
+      <button class="ios-alert-btn" data-act="cancel-exit">Annuler</button>
+    </div>
+  </div>`;
+}
+
+function render() {
+  const isEphemeral = state.step !== 'entry';
+  const hasMessages = state.step === 'active' || state.step === 'exit';
+
+  document.getElementById('phone').setAttribute('data-eudes-theme', state.theme);
+  document.getElementById('screen').innerHTML =
+    renderStatusBar() +
+    renderHeader(isEphemeral) +
+    renderBody() +
+    renderComposer(isEphemeral) +
+    (state.step !== 'exit' ? renderMenu(isEphemeral, hasMessages) : '') +
+    renderExitOverlay() +
+    `<div class="toast ${state.toast ? 'show' : ''}">${state.toast}</div>`;
+
+  // Update tabs & theme buttons
+  document.querySelectorAll('.tab-btn').forEach(b => {
+    const on = b.dataset.step === state.step;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  document.querySelectorAll('.theme-btn').forEach(b => {
+    b.classList.toggle('on', b.dataset.theme === state.theme);
+  });
+
+  // Update spec card
+  const spec = SPECS[state.step];
+  const specCard = document.getElementById('specCard');
+  specCard.innerHTML = `
+    <div class="spec-eyebrow">${spec.eyebrow}</div>
+    <h2 class="spec-title">${spec.title}</h2>
+    <p class="spec-lead">${spec.lead}</p>
+    <ul class="spec-list">
+      ${spec.bullets.map(b => `<li><span class="spec-dot"></span><span>${b}</span></li>`).join('')}
+    </ul>
+    <div class="try-row">
+      ${spec.actions.map((a, i) => `<button class="try-btn" data-try="${i}">${a.label}</button>`).join('')}
+    </div>
+  `;
+  specCard.querySelectorAll('.try-btn').forEach(btn => {
+    btn.addEventListener('click', () => spec.actions[Number(btn.dataset.try)].fn());
+  });
+}
+
+document.querySelectorAll('.tab-btn').forEach(b => {
+  b.addEventListener('click', () => goStep(b.dataset.step));
+});
+document.querySelectorAll('.theme-btn').forEach(b => {
+  b.addEventListener('click', () => { state.theme = b.dataset.theme; render(); });
+});
+
+document.getElementById('screen').addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  if (el.classList.contains('drawer-scrim') && e.target.closest('.drawer')) return;
+  const act = el.dataset.act;
+  if (act === 'toggle-menu') { state.menuOpen = !state.menuOpen; render(); }
+  else if (act === 'close-menu') { state.menuOpen = false; render(); }
+  else if (act === 'enter-eph') { goStep('empty'); }
+  else if (act === 'send-demo') {
+    if (state.step === 'empty') goStep('active');
+    else showToast('Démo : message envoyé');
+  }
+  else if (act === 'quit-eph') {
+    state.pendingExitTarget = null;
+    if (state.step === 'empty') { goStep('entry'); showToast('Mode éphémère fermé'); }
+    else { state.exitOverlay = 'alert'; goStep('exit'); }
+  }
+  else if (act === 'open-drawer') {
+    state.pendingExitTarget = null;
+    state.exitOverlay = 'drawer'; goStep('exit');
+  }
+  else if (act === 'close-drawer' || act === 'cancel-exit') {
+    state.pendingExitTarget = null;
+    goStep('active');
+  }
+  else if (act === 'pick-history') {
+    state.pendingExitTarget = null;
+    state.exitOverlay = 'alert'; render();
+  }
+  else if (act === 'confirm-erase') {
+    const target = state.pendingExitTarget || 'entry';
+    state.pendingExitTarget = null;
+    goStep(target); state.menuOpen = false;
+    showToast(target === 'empty' ? 'Nouvelle discussion éphémère' : 'Discussion éphémère effacée');
+  }
+  else if (act === 'save-eph') {
+    const target = state.pendingExitTarget || 'entry';
+    state.pendingExitTarget = null;
+    goStep(target); state.menuOpen = false;
+    showToast(target === 'empty' ? 'Enregistrée · Nouvelle éphémère' : 'Enregistrée dans l’historique');
+  }
+  else if (act === 'reset-eph') {
+    if (state.step === 'empty') {
+      goStep('empty'); showToast('Nouvelle discussion éphémère');
+    } else {
+      state.pendingExitTarget = 'empty';
+      state.exitOverlay = 'alert';
+      goStep('exit');
+    }
+  }
+});
+
+render();
+</script>
+</body>
+</html>

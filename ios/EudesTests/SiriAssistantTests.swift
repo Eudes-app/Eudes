@@ -1065,7 +1065,7 @@ private final class SiriWebSearch: WebSearching {
     var isWaiting: Bool { continuation != nil }
     private var continuation: CheckedContinuation<Void, Never>?
 
-    func search(query: String) async throws -> WebSearchContext {
+    func search(query: String, onAttempt: @escaping WebSearchAttemptObserver) async throws -> WebSearchContext {
         queries.append(query)
         if suspended { await withCheckedContinuation { continuation = $0 } }
         if let failure { throw failure }

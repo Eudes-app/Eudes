@@ -378,7 +378,7 @@ private actor AppleSearchFixture: WebSearching {
     let failure: WebSearchError?
     let suspend: Bool
     init(failure: WebSearchError? = nil, suspend: Bool = false) { self.failure = failure; self.suspend = suspend }
-    func search(query: String) async throws -> WebSearchContext {
+    func search(query: String, onAttempt: @escaping WebSearchAttemptObserver) async throws -> WebSearchContext {
         queries.append(query)
         started = true
         if suspend { try await Task.sleep(nanoseconds: 60_000_000_000) }
@@ -389,7 +389,7 @@ private actor AppleSearchFixture: WebSearching {
 }
 
 private struct AppleMultiSearchFixture: WebSearching {
-    func search(query: String) async throws -> WebSearchContext {
+    func search(query: String, onAttempt: @escaping WebSearchAttemptObserver) async throws -> WebSearchContext {
         WebSearchContext(query: query, fetchedAt: Date(), sources: [
             WebSource(url: URL(string: "https://example.org/un")!, title: "Un", excerpt: "Extrait un", kind: .searchSnippet),
             WebSource(url: URL(string: "https://example.org/deux")!, title: "Deux", excerpt: "Extrait deux", kind: .searchSnippet)])
@@ -398,7 +398,7 @@ private struct AppleMultiSearchFixture: WebSearching {
 
 /// Six verbose results: the executor must keep the first four and shorten them.
 private struct AppleWideSearchFixture: WebSearching {
-    func search(query: String) async throws -> WebSearchContext {
+    func search(query: String, onAttempt: @escaping WebSearchAttemptObserver) async throws -> WebSearchContext {
         WebSearchContext(query: query, fetchedAt: Date(), sources: (1...6).map { index in
             WebSource(url: URL(string: "https://example.org/\(index)")!, title: "Source \(index)",
                       excerpt: String(repeating: "Éclaircies puis averses en soirée. ", count: 50),
@@ -417,7 +417,7 @@ private struct AppleLongPageReaderFixture: WebPageReading {
 }
 
 private struct AppleRetriedSearchFixture: WebSearching {
-    func search(query: String) async throws -> WebSearchContext {
+    func search(query: String, onAttempt: @escaping WebSearchAttemptObserver) async throws -> WebSearchContext {
         WebSearchContext(query: query, fetchedAt: Date(), sources: [WebSource(
             url: URL(string: "https://example.org/retry")!, title: "Retry", excerpt: "Extrait", kind: .searchSnippet)],
             retried: true)
