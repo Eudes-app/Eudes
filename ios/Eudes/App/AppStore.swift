@@ -325,7 +325,12 @@ final class AppStore: ObservableObject {
         personaMissingModelID = nil
         personaModelOverridden = false
         data.selectedPersonaID = id
-        if let index = currentIndex {
+        if isEphemeralMode {
+            if var conversation = ephemeralConversation {
+                conversation.personaID = id
+                ephemeralConversation = conversation
+            }
+        } else if let index = currentIndex {
             data.conversations[index].personaID = id
         }
         guard let id, let chosen = personas.first(where: { $0.id == id }) else {
@@ -365,7 +370,14 @@ final class AppStore: ObservableObject {
         let profileID = model.supportsImages ? ServerProfile.lfmVisionID : ServerProfile.lfmTextID
         data.localModelID = model.id
         data.selectedServerID = profileID
-        if let index = currentIndex {
+        if isEphemeralMode {
+            if var conversation = ephemeralConversation {
+                stampLegacyReasoningSources(in: &conversation)
+                conversation.serverID = profileID
+                conversation.model = model.id
+                ephemeralConversation = conversation
+            }
+        } else if let index = currentIndex {
             stampLegacyReasoningSources(at: index)
             data.conversations[index].serverID = profileID
             data.conversations[index].model = model.id
@@ -388,7 +400,14 @@ final class AppStore: ObservableObject {
             if data.draftModels == nil { data.draftModels = [:] }
             data.draftModels?[id.uuidString] = model
         }
-        if let index = currentIndex {
+        if isEphemeralMode {
+            if var conversation = ephemeralConversation {
+                stampLegacyReasoningSources(in: &conversation)
+                conversation.serverID = id
+                conversation.model = resolvedModel
+                ephemeralConversation = conversation
+            }
+        } else if let index = currentIndex {
             stampLegacyReasoningSources(at: index)
             data.conversations[index].serverID = id
             data.conversations[index].model = resolvedModel
@@ -447,7 +466,12 @@ final class AppStore: ObservableObject {
             personaMissingModelID = nil
             personaModelOverridden = false
         }
-        if let index = currentIndex, data.conversations[index].personaID == id {
+        if isEphemeralMode {
+            if var conversation = ephemeralConversation, conversation.personaID == id {
+                conversation.personaID = nil
+                ephemeralConversation = conversation
+            }
+        } else if let index = currentIndex, data.conversations[index].personaID == id {
             data.conversations[index].personaID = nil
         }
         _ = persist()
@@ -478,12 +502,18 @@ final class AppStore: ObservableObject {
         // conversation a changé le modèle local global entre-temps.
         if let conversation = current,
            conversation.serverID == ServerProfile.lfmTextID || conversation.serverID == ServerProfile.lfmVisionID,
-           let model = LocalModelCatalog.models.first(where: { $0.id == conversation.model }) {
+           let model = installedLocalModel(withID: conversation.model) {
             return model
         }
         let stored = data.localModelID.flatMap { id in LocalModelCatalog.models.first { $0.id == id } }
         guard let stored else { return LocalModelCatalog.text }
         return stored
+    }
+
+    private func installedLocalModel(withID id: String) -> LocalModelCatalog.Model? {
+        guard let model = LocalModelCatalog.models.first(where: { $0.id == id }),
+              isLocalModelInstalled(model) else { return nil }
+        return model
     }
 
     private var localModelIdentifier: String? {
@@ -1505,6 +1535,7 @@ final class AppStore: ObservableObject {
     /// Libère le moteur local quand l'app quitte le premier plan. Injecté pour que les
     /// tests vérifient le déchargement sans toucher au vrai moteur llama.cpp.
     private let releaseLocalModel: @Sendable () async -> Void
+    private let isLocalModelInstalled: (LocalModelCatalog.Model) -> Bool
     /// Absence tolérée en arrière-plan avant de rendre la mémoire du modèle au système.
     private let backgroundGrace: TimeInterval
     private var backgroundedAt: Date?
@@ -1531,7 +1562,10 @@ final class AppStore: ObservableObject {
              try? await LocalModelRuntime.shared.unload()
          },
          backgroundGrace: TimeInterval = 120,
-         biometricAuthenticator: any BiometricAuthenticating = LAContextAuthenticator()) {
+         biometricAuthenticator: any BiometricAuthenticating = LAContextAuthenticator(),
+         isLocalModelInstalled: @escaping (LocalModelCatalog.Model) -> Bool = {
+             LocalModelDownloads.isInstalled($0)
+         }) {
         if let responseContinuation { self.responseContinuation = responseContinuation }
         else if #available(iOS 26.0, *) { self.responseContinuation = SystemResponseContinuation() }
         else { self.responseContinuation = NoResponseContinuation() }
@@ -1556,6 +1590,7 @@ final class AppStore: ObservableObject {
         self.storageDirectory = storageDirectory
         self.defaults = defaults
         self.releaseLocalModel = releaseLocalModel
+        self.isLocalModelInstalled = isLocalModelInstalled
         self.backgroundGrace = backgroundGrace
         voiceResponseInstruction = VoiceResponseInstruction.selected(defaults: defaults)
         chatWebSearchMode = ChatWebSearchMode(rawValue: defaults.string(forKey: "chatWebSearchMode") ?? "") ?? .perConversation
@@ -1679,7 +1714,11 @@ final class AppStore: ObservableObject {
         return data.servers.first { $0.id == id }
     }
     var currentModel: String {
-        current?.model ?? selectedServer.flatMap { data.draftModels?[$0.id.uuidString] ?? $0.model } ?? ""
+        if let current,
+           current.serverID == ServerProfile.lfmTextID || current.serverID == ServerProfile.lfmVisionID {
+            return localModel.id
+        }
+        return current?.model ?? selectedServer.flatMap { data.draftModels?[$0.id.uuidString] ?? $0.model } ?? ""
     }
 
     /// Le nom que montre la pilule du chat : le libellé du catalogue pour un modèle
@@ -1783,8 +1822,8 @@ final class AppStore: ObservableObject {
             }
             if let selected = loaded.conversations.first(where: { $0.id == loaded.selectedConversationID }),
                selected.serverID == ServerProfile.lfmTextID || selected.serverID == ServerProfile.lfmVisionID,
-               LocalModelCatalog.models.contains(where: { $0.id == selected.model }) {
-                loaded.localModelID = selected.model
+               let model = installedLocalModel(withID: selected.model) {
+                loaded.localModelID = model.id
             }
             migrateAutomaticContextIfNeeded()
             for index in loaded.conversations.indices {
@@ -2234,8 +2273,8 @@ final class AppStore: ObservableObject {
         data.selectedServerID = conversation.serverID
         data.selectedPersonaID = conversation.personaID
         if conversation.serverID == ServerProfile.lfmTextID || conversation.serverID == ServerProfile.lfmVisionID,
-           LocalModelCatalog.models.contains(where: { $0.id == conversation.model }) {
-            data.localModelID = conversation.model
+           let model = installedLocalModel(withID: conversation.model) {
+            data.localModelID = model.id
         }
         personaFallbackNotice = nil
         personaMissingModelID = nil
@@ -2571,7 +2610,8 @@ final class AppStore: ObservableObject {
         } catch { notice = error.localizedDescription; return false }
         if ephemeral {
             var conversation = ephemeralConversation ?? Conversation(serverID: server.id, model: currentModel,
-                                                                     webSearchEnabled: draftWebSearchEnabled ? true : nil)
+                                                                     webSearchEnabled: draftWebSearchEnabled ? true : nil,
+                                                                     personaID: data.selectedPersonaID)
             if autoCompactAlreadyAttempted {
                 autoCompactAttempted.insert(conversation.id)
             } else {
