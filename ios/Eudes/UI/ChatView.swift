@@ -298,7 +298,6 @@ struct ChatView: View {
                                       activePersona: store.activePersona,
                                       isModelOverridden: store.personaModelOverridden,
                                       onCreatePersona: { showCreatePersona = true },
-                                      onOpenModels: openModels,
                                       onStartEphemeral: {
                                           store.startEphemeralConversation()
                                       },
@@ -546,6 +545,12 @@ struct ChatView: View {
 
     private var composer: some View {
         VStack(spacing: 9) {
+            if let fallback = store.personaFallbackNotice {
+                PersonaFallbackBanner(message: fallback,
+                                      missingModelID: store.personaMissingModelID,
+                                      onOpenModels: openModels)
+                    .padding(.horizontal, 18)
+            }
             if let status = store.contextStatusNotice {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "checkmark.circle").font(.caption)
@@ -1358,7 +1363,6 @@ private struct EmptyConversationView: View {
     let activePersona: Persona?
     let isModelOverridden: Bool
     let onCreatePersona: () -> Void
-    let onOpenModels: () -> Void
     let onStartEphemeral: () -> Void
     let onSuggestion: (String) -> Void
     let refreshConnection: @MainActor () async -> Void
@@ -1449,7 +1453,7 @@ private struct EmptyConversationView: View {
                                 .accessibilityHint("Ouvre une discussion temporaire en mémoire, sans sauvegarde dans l’historique")
                                 .accessibilityIdentifier("conversation.startEphemeral")
                             }
-                            PersonaPickerStrip(onCreatePersona: onCreatePersona, onOpenModels: onOpenModels)
+                            PersonaPickerStrip(onCreatePersona: onCreatePersona)
                         } else {
                             documentReady
                         }

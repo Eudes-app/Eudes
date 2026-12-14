@@ -147,6 +147,10 @@ final class PersonaTests: XCTestCase {
             processAvailableMemory: 6 * 1024 * 1024 * 1024
         )
 
+        // Enregistré avant la sélection du persona pour que selectServer soit un vrai changement manuel.
+        let remote = ServerProfile(name: "Serveur test", baseURL: "http://192.168.1.20:11434/v1", model: "vision-local", allowsHTTP: true)
+        try store.saveServer(remote, key: "")
+
         // Sélection du persona Réflexion -> route vers Qwen3.5 4B
         store.selectPersona(
             PersonaDefaults.reflexionID,
@@ -164,11 +168,88 @@ final class PersonaTests: XCTestCase {
         XCTAssertNotEqual(profile.effectiveInstruction, PersonaDefaults.reflexion.systemInstruction)
 
         // Changement manuel vers un serveur (ou modèle vision) : conserve le persona actif !
-        let remote = ServerProfile(name: "Serveur test", baseURL: "http://192.168.1.20:11434/v1", model: "vision-local", allowsHTTP: true)
-        try store.saveServer(remote, key: "")
         store.selectServer(remote.id)
         XCTAssertEqual(store.activePersona?.id, PersonaDefaults.reflexionID)
         XCTAssertTrue(store.personaModelOverridden)
         XCTAssertEqual(store.selectedServer?.id, remote.id)
+    }
+
+    @MainActor
+    func testReopeningLocalConversationsRestoresEachConversationModel() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-local-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let suite = "eudes.persona.local.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        var reflexionConversation = Conversation(serverID: ServerProfile.lfmTextID, model: LocalModelCatalog.qwen35_4b.id)
+        reflexionConversation.personaID = PersonaDefaults.reflexionID
+        var quotidienConversation = Conversation(serverID: ServerProfile.lfmTextID, model: LocalModelCatalog.qwen35_2b.id)
+        quotidienConversation.personaID = PersonaDefaults.quotidienID
+
+        var data = AppData()
+        data.personas = PersonaDefaults.all
+        data.conversations = [reflexionConversation, quotidienConversation]
+        data.selectedConversationID = quotidienConversation.id
+        data.selectedServerID = ServerProfile.lfmTextID
+        data.localModelID = LocalModelCatalog.qwen35_2b.id
+        try PrivateStorage(directory: dir).save(data)
+
+        let store = AppStore(storageDirectory: dir, defaults: defaults)
+        XCTAssertEqual(store.currentModel, LocalModelCatalog.qwen35_2b.id)
+        XCTAssertEqual(store.selectedServer?.model, LocalModelCatalog.qwen35_2b.id)
+
+        store.selectConversation(reflexionConversation)
+        XCTAssertEqual(store.activePersona?.id, PersonaDefaults.reflexionID)
+        XCTAssertEqual(store.currentModel, LocalModelCatalog.qwen35_4b.id)
+        XCTAssertEqual(store.selectedServer?.model, LocalModelCatalog.qwen35_4b.id)
+        XCTAssertEqual(store.data.localModelID, LocalModelCatalog.qwen35_4b.id)
+
+        store.selectConversation(quotidienConversation)
+        XCTAssertEqual(store.activePersona?.id, PersonaDefaults.quotidienID)
+        XCTAssertEqual(store.currentModel, LocalModelCatalog.qwen35_2b.id)
+        XCTAssertEqual(store.selectedServer?.model, LocalModelCatalog.qwen35_2b.id)
+        XCTAssertEqual(store.data.localModelID, LocalModelCatalog.qwen35_2b.id)
+    }
+
+    @MainActor
+    func testSavingAppearanceOnlyEditKeepsManualModelOverride() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-appearance-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let suite = "eudes.persona.appearance.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let store = AppStore(storageDirectory: dir, defaults: defaults)
+        let largeDevice = DeviceProfile(
+            machineIdentifier: "iPhone17,1",
+            physicalMemory: 8 * 1024 * 1024 * 1024,
+            processAvailableMemory: 6 * 1024 * 1024 * 1024
+        )
+        let remote = ServerProfile(name: "Serveur test", baseURL: "http://192.168.1.20:11434/v1", model: "vision-local", allowsHTTP: true)
+        try store.saveServer(remote, key: "")
+        store.selectPersona(
+            PersonaDefaults.reflexionID,
+            installedLocalModelIDs: [LocalModelCatalog.qwen35_2b.id, LocalModelCatalog.qwen35_4b.id],
+            device: largeDevice
+        )
+        store.selectServer(remote.id)
+        XCTAssertTrue(store.personaModelOverridden)
+        XCTAssertEqual(store.selectedServer?.id, remote.id)
+
+        var edited = try XCTUnwrap(store.activePersona)
+        edited.avatar.tint = .coral
+        edited.avatar.shape = .cat
+        store.savePersona(edited)
+        XCTAssertEqual(store.activePersona?.avatar.tint, .coral)
+        XCTAssertEqual(store.activePersona?.avatar.shape, .cat)
+        XCTAssertTrue(store.personaModelOverridden)
+        XCTAssertEqual(store.selectedServer?.id, remote.id)
+
+        edited.modelTarget = .server(serverID: remote.id, model: "other-model")
+        store.savePersona(edited)
+        XCTAssertFalse(store.personaModelOverridden)
+        XCTAssertEqual(store.selectedServer?.id, remote.id)
+        XCTAssertEqual(store.currentModel, "other-model")
     }
 }
