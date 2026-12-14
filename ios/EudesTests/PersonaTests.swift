@@ -195,7 +195,9 @@ final class PersonaTests: XCTestCase {
         data.localModelID = LocalModelCatalog.qwen35_2b.id
         try PrivateStorage(directory: dir).save(data)
 
-        let store = AppStore(storageDirectory: dir, defaults: defaults)
+        let installed: Set<String> = [LocalModelCatalog.qwen35_2b.id, LocalModelCatalog.qwen35_4b.id]
+        let store = AppStore(storageDirectory: dir, defaults: defaults,
+                             isLocalModelInstalled: { installed.contains($0.id) })
         XCTAssertEqual(store.currentModel, LocalModelCatalog.qwen35_2b.id)
         XCTAssertEqual(store.selectedServer?.model, LocalModelCatalog.qwen35_2b.id)
 
@@ -251,5 +253,78 @@ final class PersonaTests: XCTestCase {
         XCTAssertFalse(store.personaModelOverridden)
         XCTAssertEqual(store.selectedServer?.id, remote.id)
         XCTAssertEqual(store.currentModel, "other-model")
+    }
+
+    @MainActor
+    func testDeletedLocalModelDoesNotReplaceInstalledGlobalModel() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-deleted-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let suite = "eudes.persona.deleted.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let deletedConversation = Conversation(serverID: ServerProfile.lfmTextID, model: LocalModelCatalog.qwen35_4b.id)
+        let installedConversation = Conversation(serverID: ServerProfile.lfmTextID, model: LocalModelCatalog.qwen35_2b.id)
+        var data = AppData()
+        data.personas = PersonaDefaults.all
+        data.conversations = [deletedConversation, installedConversation]
+        data.selectedConversationID = deletedConversation.id
+        data.selectedServerID = ServerProfile.lfmTextID
+        data.localModelID = LocalModelCatalog.qwen35_2b.id
+        try PrivateStorage(directory: dir).save(data)
+
+        let store = AppStore(storageDirectory: dir, defaults: defaults,
+                             isLocalModelInstalled: { $0.id == LocalModelCatalog.qwen35_2b.id })
+        XCTAssertEqual(store.data.localModelID, LocalModelCatalog.qwen35_2b.id)
+        XCTAssertEqual(store.currentModel, LocalModelCatalog.qwen35_2b.id)
+        XCTAssertEqual(store.selectedServer?.model, LocalModelCatalog.qwen35_2b.id)
+        XCTAssertEqual(store.current?.model, LocalModelCatalog.qwen35_4b.id)
+
+        store.selectConversation(installedConversation)
+        store.selectConversation(deletedConversation)
+        XCTAssertEqual(store.data.localModelID, LocalModelCatalog.qwen35_2b.id)
+        XCTAssertEqual(store.currentModel, LocalModelCatalog.qwen35_2b.id)
+        XCTAssertEqual(store.current?.model, LocalModelCatalog.qwen35_4b.id)
+    }
+
+    @MainActor
+    func testSelectingPersonaInEphemeralChatLeavesSavedConversationUntouched() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-ephemeral-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let suite = "eudes.persona.ephemeral.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let remote = ServerProfile(name: "Serveur test", baseURL: "http://192.168.1.20:11434/v1", model: "vision-local", allowsHTTP: true)
+        let saved = Conversation(serverID: remote.id, model: "vision-local", personaID: PersonaDefaults.quotidienID)
+        var data = AppData()
+        data.personas = PersonaDefaults.all
+        data.servers = [remote]
+        data.conversations = [saved]
+        data.selectedConversationID = saved.id
+        data.selectedServerID = remote.id
+        data.selectedPersonaID = PersonaDefaults.quotidienID
+        try PrivateStorage(directory: dir).save(data)
+
+        let store = AppStore(storageDirectory: dir, defaults: defaults)
+        let largeDevice = DeviceProfile(
+            machineIdentifier: "iPhone17,1",
+            physicalMemory: 8 * 1024 * 1024 * 1024,
+            processAvailableMemory: 6 * 1024 * 1024 * 1024
+        )
+        store.startEphemeralConversation()
+        store.selectPersona(
+            PersonaDefaults.reflexionID,
+            installedLocalModelIDs: [LocalModelCatalog.qwen35_4b.id],
+            device: largeDevice
+        )
+
+        let savedAfter = try XCTUnwrap(store.data.conversations.first)
+        XCTAssertEqual(savedAfter.id, saved.id)
+        XCTAssertEqual(savedAfter.serverID, remote.id)
+        XCTAssertEqual(savedAfter.model, "vision-local")
+        XCTAssertEqual(savedAfter.personaID, PersonaDefaults.quotidienID)
+        XCTAssertEqual(store.data.selectedPersonaID, PersonaDefaults.reflexionID)
+        XCTAssertEqual(store.data.localModelID, LocalModelCatalog.qwen35_4b.id)
     }
 }
