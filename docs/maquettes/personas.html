@@ -399,6 +399,21 @@
     opacity:0; transition:opacity .2s; pointer-events:none;
   }
   .toast.show{opacity:1;}
+
+  @media (prefers-reduced-motion: reduce){
+    *, *::before, *::after{
+      animation-duration:.01ms !important;
+      animation-iteration-count:1 !important;
+      transition-duration:.01ms !important;
+      scroll-behavior:auto !important;
+    }
+    .av-body, .av-eyes, .av-pupils, .av-mouth,
+    .av-dot-1, .av-dot-2, .av-dot-3, .av-wave-1, .av-wave-2,
+    .av-fx-search, .cursor-blink{
+      animation:none !important;
+    }
+    .cursor-blink{opacity:1;}
+  }
 </style>
 </head>
 <body>
@@ -430,7 +445,7 @@
             <button class="round-btn" aria-label="Conversations">
               <svg class="ui-ico" viewBox="0 0 24 24"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
             </button>
-            <button class="model-capsule" onclick="toggleMenu()">
+            <button class="model-capsule" id="modelCapsule" aria-haspopup="dialog" aria-controls="modelMenu" aria-expanded="false" onclick="toggleMenu()">
               <span class="cap-av" id="capAv"></span>
               <span class="cap-name" id="capName">Qwen3.5 4B</span>
               <svg class="ui-ico cap-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
@@ -442,7 +457,7 @@
 
           <div class="chat-body">
             <div class="menu-scrim" id="menuScrim" onclick="closeMenu()"></div>
-            <div class="model-menu" id="modelMenu"></div>
+            <div class="model-menu" id="modelMenu" role="dialog" aria-label="Choisir un modèle ou un persona"></div>
             <div id="leftMain" style="display:flex; flex-direction:column; flex:1; min-height:0;"></div>
             <div class="toast" id="leftToast"></div>
           </div>
@@ -714,13 +729,11 @@ function selectPersona(id, fromMenu=false){
   state.manualOverride = false;
   if (id) {
     const p = state.personas.find(x => x.id === id);
-    if (p) {
-      state.activeModelId = p.target;
-      state.draft = clone(p);
-    }
+    if (p) state.activeModelId = p.target;
   }
   if (fromMenu) state.menuOpen = false;
   render();
+  if (fromMenu) document.getElementById('modelCapsule')?.focus();
 }
 
 function selectModelManually(modelId){
@@ -732,10 +745,28 @@ function selectModelManually(modelId){
     ? `${getModel(modelId).title} · « ${activeP.name} » conservé`
     : `Modèle : ${getModel(modelId).title}`);
   render();
+  document.getElementById('modelCapsule')?.focus();
 }
 
-function toggleMenu(){ state.menuOpen = !state.menuOpen; renderLeft(); }
-function closeMenu(){ state.menuOpen = false; renderLeft(); }
+function toggleMenu(){
+  state.menuOpen = !state.menuOpen;
+  renderLeft();
+  if (state.menuOpen) document.querySelector('#modelMenu button')?.focus();
+}
+
+function closeMenu(restoreFocus=true){
+  const wasOpen = state.menuOpen;
+  state.menuOpen = false;
+  renderLeft();
+  if (wasOpen && restoreFocus) document.getElementById('modelCapsule')?.focus();
+}
+
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && state.menuOpen) {
+    event.preventDefault();
+    closeMenu();
+  }
+});
 
 function applyScenario(name){
   state.scenario = name;
@@ -795,11 +826,12 @@ function renderLeft(){
     : tagMap[chatAnim];
 
   // Popover rapide
+  document.getElementById('modelCapsule').setAttribute('aria-expanded', String(state.menuOpen));
   document.getElementById('menuScrim').classList.toggle('show', state.menuOpen);
   const menu = document.getElementById('modelMenu');
   menu.classList.toggle('show', state.menuOpen);
   const personaChips = state.personas.map(p =>
-    `<button class="m-chip ${activeP.id===p.id?'on':''}" onclick="selectPersona('${p.id}',true)">${renderAvatar(p,18,'idle')}<span>${p.name}</span></button>`
+    `<button class="m-chip ${activeP.id===p.id?'on':''}" onclick="selectPersona('${p.id}',true)">${renderAvatar(p,18,'idle')}<span>${escapeHtml(p.name)}</span></button>`
   ).join('');
   const modelRows = MODELS.map(m => {
     const sel = m.id === activeM.id;
@@ -823,8 +855,8 @@ function renderLeft(){
       <button class="p-card ${activeP.id===p.id?'on':''}" onclick="selectPersona('${p.id}')">
         ${renderAvatar(p, 36, activeP.id===p.id ? 'idle' : 'idle')}
         <span class="p-meta">
-          <span class="p-name">${p.name}</span>
-          <span class="p-model">${getModel(p.target).title}</span>
+          <span class="p-name">${escapeHtml(p.name)}</span>
+          <span class="p-model">${escapeHtml(getModel(p.target).title)}</span>
         </span>
       </button>
     `).join('');
@@ -832,8 +864,8 @@ function renderLeft(){
       <div class="empty-area">
         ${renderAvatar(activeP, 86, 'idle')}
         <div>
-          <p class="hero-title">${activeP.name}</p>
-          <p class="hero-sub">${activeP.subtitle}</p>
+          <p class="hero-title">${escapeHtml(activeP.name)}</p>
+          <p class="hero-sub">${escapeHtml(activeP.subtitle)}</p>
         </div>
         <div class="route-pill ${state.manualOverride?'override':''}">
           <span>${state.manualOverride ? 'Modèle ponctuel :' : 'Modèle par défaut :'}</span>
@@ -862,7 +894,7 @@ function renderLeft(){
           ${renderAvatar(activeP, 42, chatAnim)}
           <div class="msg-ai-col">
             <div class="msg-ai-meta">
-              <span class="msg-ai-name">${activeP.name}</span>
+              <span class="msg-ai-name">${escapeHtml(activeP.name)}</span>
               <span class="msg-ai-state">${stateBadge}</span>
             </div>
             ${aiContent}
@@ -874,6 +906,16 @@ function renderLeft(){
   document.getElementById('composerPlaceholder').textContent = `Écrire à ${activeP.name}…`;
 }
 
+function rerenderRightPreservingFocus(){
+  const focused = document.activeElement;
+  const key = focused && focused.dataset ? focused.dataset.focusKey : null;
+  renderRight();
+  if (key) {
+    const next = document.querySelector(`#rightBody [data-focus-key="${key}"]`);
+    if (next) next.focus({preventScroll:true});
+  }
+}
+
 function renderRight(){
   const body = document.getElementById('rightBody');
   if (state.rightTab === 'list') {
@@ -882,9 +924,9 @@ function renderRight(){
         <div class="list-item" onclick="editPersona('${p.id}')">
           ${renderAvatar(p, 42, 'idle')}
           <div class="grow">
-            <div class="ln">${p.name}</div>
-            <div class="ls">${p.subtitle}</div>
-            <div class="lt">Modèle : ${getModel(p.target).title}</div>
+            <div class="ln">${escapeHtml(p.name)}</div>
+            <div class="ls">${escapeHtml(p.subtitle)}</div>
+            <div class="lt">Modèle : ${escapeHtml(getModel(p.target).title)}</div>
           </div>
           <button class="ghost-btn" onclick="event.stopPropagation(); editPersona('${p.id}')">Modifier</button>
         </div>
@@ -901,7 +943,7 @@ function renderRight(){
   ];
   const swatches = TINTS.map(t => {
     const col = state.theme === 'dark' ? t.bodyD : t.bodyL;
-    return `<button class="swatch ${d.tint===t.id?'on':''}" style="background:${col};" title="${t.label}" onclick="updateDraft('tint','${t.id}')"></button>`;
+    return `<button class="swatch ${d.tint===t.id?'on':''}" data-focus-key="tint-${t.id}" style="background:${col};" title="${t.label}" aria-label="${t.label}" onclick="updateDraft('tint','${t.id}')"></button>`;
   }).join('');
 
   body.innerHTML = `
@@ -912,7 +954,7 @@ function renderRight(){
         <div class="ps">${escapeHtml(d.subtitle || 'Rôle en une ligne')}</div>
       </div>
       <div class="state-pills">
-        ${pStates.map(([k,lbl]) => `<button class="${state.previewState===k?'on':''}" onclick="setPreviewState('${k}')">${lbl}</button>`).join('')}
+        ${pStates.map(([k,lbl]) => `<button class="${state.previewState===k?'on':''}" data-focus-key="preview-${k}" onclick="setPreviewState('${k}')">${lbl}</button>`).join('')}
       </div>
     </div>
 
@@ -920,38 +962,39 @@ function renderRight(){
       <span class="field-lbl">Silhouette & regard</span>
       <div class="vis-card">
         <div class="opt-row">
-          ${SHAPES.map(s => `<button class="opt-btn ${d.shape===s.id?'on':''}" onclick="updateDraft('shape','${s.id}')">${s.label}</button>`).join('')}
+          ${SHAPES.map(s => `<button class="opt-btn ${d.shape===s.id?'on':''}" data-focus-key="shape-${s.id}" onclick="updateDraft('shape','${s.id}')">${s.label}</button>`).join('')}
         </div>
         <div class="opt-row">
-          ${EXPRESSIONS.map(e => `<button class="opt-btn ${d.expression===e.id?'on':''}" onclick="updateDraft('expression','${e.id}')">${e.label}</button>`).join('')}
+          ${EXPRESSIONS.map(e => `<button class="opt-btn ${d.expression===e.id?'on':''}" data-focus-key="expression-${e.id}" onclick="updateDraft('expression','${e.id}')">${e.label}</button>`).join('')}
         </div>
         <div class="opt-row">
-          ${ACCESSORIES.map(a => `<button class="opt-btn ${d.accessory===a.id?'on':''}" onclick="updateDraft('accessory','${a.id}')">${a.label}</button>`).join('')}
+          ${ACCESSORIES.map(a => `<button class="opt-btn ${d.accessory===a.id?'on':''}" data-focus-key="accessory-${a.id}" onclick="updateDraft('accessory','${a.id}')">${a.label}</button>`).join('')}
         </div>
         <div class="swatch-row">${swatches}</div>
       </div>
     </div>
 
     <div class="field-grp">
-      <span class="field-lbl">Nom & modèle par défaut</span>
-      <input class="input" value="${escapeAttr(d.name)}" placeholder="Nom du persona" oninput="updateDraftText('name', this.value)">
-      <select class="select" onchange="updateDraft('target', this.value)">
+      <label class="field-lbl" for="personaName">Nom du persona</label>
+      <input class="input" id="personaName" data-focus-key="name" value="${escapeAttr(d.name)}" placeholder="Nom du persona" oninput="updateDraftText('name', this.value)">
+      <label class="field-lbl" for="personaTarget">Modèle par défaut</label>
+      <select class="select" id="personaTarget" data-focus-key="target" onchange="updateDraft('target', this.value)">
         ${MODELS.map(m => `<option value="${m.id}" ${d.target===m.id?'selected':''}>${m.title}${m.vision?' · Vision':''}</option>`).join('')}
       </select>
     </div>
 
     <div class="field-grp">
-      <span class="field-lbl">Personnalité</span>
-      <textarea class="textarea" oninput="updateDraftText('instruction', this.value)">${escapeHtml(d.instruction)}</textarea>
+      <label class="field-lbl" for="personaInstruction">Personnalité</label>
+      <textarea class="textarea" id="personaInstruction" data-focus-key="instruction" oninput="updateDraftText('instruction', this.value)">${escapeHtml(d.instruction)}</textarea>
     </div>
 
     <button class="primary-btn" onclick="saveDraft()">Enregistrer et utiliser</button>
   `;
 }
 
-function setPreviewState(s){ state.previewState = s; renderRight(); }
+function setPreviewState(s){ state.previewState = s; rerenderRightPreservingFocus(); }
 function editPersona(id){ const p = state.personas.find(x => x.id === id); if (p){ state.draft = clone(p); setRightTab('editor'); } }
-function updateDraft(k, v){ state.draft[k] = v; renderRight(); }
+function updateDraft(k, v){ state.draft[k] = v; rerenderRightPreservingFocus(); }
 function updateDraftText(k, v){
   state.draft[k] = v;
   const pn = document.querySelector('.preview-meta .pn');
