@@ -498,9 +498,13 @@ final class AppStore: ObservableObject {
     /// Modèle local sélectionné dans le catalogue. Lu SANS construire de profil :
     /// `selectedServer` l'utilise, donc l'appeler ici provoquerait une récursion infinie.
     var localModel: LocalModelCatalog.Model {
+        resolvedLocalModel(for: current)
+    }
+
+    private func resolvedLocalModel(for conversation: Conversation?) -> LocalModelCatalog.Model {
         // Une conversation locale conserve son propre modèle, même si une autre
         // conversation a changé le modèle local global entre-temps.
-        if let conversation = current,
+        if let conversation,
            conversation.serverID == ServerProfile.lfmTextID || conversation.serverID == ServerProfile.lfmVisionID,
            let model = installedLocalModel(withID: conversation.model) {
             return model
@@ -508,6 +512,12 @@ final class AppStore: ObservableObject {
         let stored = data.localModelID.flatMap { id in LocalModelCatalog.models.first { $0.id == id } }
         guard let stored else { return LocalModelCatalog.text }
         return stored
+    }
+
+    private func effectiveModel(for conversation: Conversation) -> String {
+        guard conversation.serverID == ServerProfile.lfmTextID ||
+              conversation.serverID == ServerProfile.lfmVisionID else { return conversation.model }
+        return resolvedLocalModel(for: conversation).id
     }
 
     private func installedLocalModel(withID id: String) -> LocalModelCatalog.Model? {
@@ -2817,7 +2827,7 @@ final class AppStore: ObservableObject {
             }
         }
         guard let updatedActive = (ephemeral ? ephemeralConversation : data.conversations.first { $0.id == conversationID }) else { return }
-        let model = updatedActive.model
+        let model = effectiveModel(for: updatedActive)
         let history = updatedActive.modelMessages
         let searchQuestion = history.last(where: { $0.role == .user })
         let needsWeb = searchQuestion?.webSearchRequested == true && (resumed == nil || resumed?.webContext == nil)
@@ -3128,6 +3138,7 @@ final class AppStore: ObservableObject {
     func compactContext(conversationID: UUID, retry: Bool, silentOnRejection: Bool = false) async -> Bool {
         guard !isGenerating, !isPreparingSend, !hasPendingRemoteResponse, let profile = selectedServer,
               let original = current, original.id == conversationID, !profile.isApple else { return false }
+        let generationModel = effectiveModel(for: original)
         let instructions = effectiveContextInstructions(for: original, profile: profile)
         let plan: ContextCompactionPlan
         switch ContextCompactionPlan.evaluate(
@@ -3135,7 +3146,7 @@ final class AppStore: ObservableObject {
             isApple: profile.isApple,
             retry: retry,
             profile: profile,
-            model: original.model,
+            model: generationModel,
             instructions: instructions,
             requestedOutput: data.requestedMaxTokens
         ) {
@@ -3168,7 +3179,7 @@ final class AppStore: ObservableObject {
         do {
             let key = try credential(for: profile)
             let initialSummary = original.contextSummary ?? ""
-            let model = original.model
+            let model = generationModel
             let streamEngine = engine(for: profile)
             let toSummarize = plan.toSummarize
             let task = Task<String, Error> {
@@ -3208,12 +3219,12 @@ final class AppStore: ObservableObject {
             let beforeMessages = original.modelMessages.filter { $0.state == .complete }
             let afterMessages = proposed.modelMessages.filter { $0.state == .complete }
             let beforeAssessment = ContextAssessment.make(
-                profile: profile, model: original.model,
+                profile: profile, model: generationModel,
                 messages: beforeMessages,
                 instructions: instructions, requestedOutput: data.requestedMaxTokens
             )
             let afterAssessment = ContextAssessment.make(
-                profile: profile, model: original.model,
+                profile: profile, model: generationModel,
                 messages: afterMessages,
                 instructions: instructions, requestedOutput: data.requestedMaxTokens
             )
@@ -3221,11 +3232,11 @@ final class AppStore: ObservableObject {
             var afterTokens = afterAssessment.estimatedInput
             if profile.isLocalLFM, let local = localModelClient as? LocalModelClient,
                let measuredBefore = try? await local.countIfLoaded(
-                   model: original.model, messages: beforeMessages,
+                   model: generationModel, messages: beforeMessages,
                    instructions: instructions, contextTokens: localContextTokens
                ),
                let measuredAfter = try? await local.countIfLoaded(
-                   model: original.model, messages: afterMessages,
+                   model: generationModel, messages: afterMessages,
                    instructions: instructions, contextTokens: localContextTokens
                ) {
                 beforeTokens = measuredBefore

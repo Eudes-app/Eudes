@@ -327,4 +327,63 @@ final class PersonaTests: XCTestCase {
         XCTAssertEqual(store.data.selectedPersonaID, PersonaDefaults.reflexionID)
         XCTAssertEqual(store.data.localModelID, LocalModelCatalog.qwen35_4b.id)
     }
+
+    @MainActor
+    func testGenerationAndRetryUseInstalledFallbackModel() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-generation-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let suite = "eudes.persona.generation.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let conversation = Conversation(serverID: ServerProfile.lfmTextID, model: LocalModelCatalog.qwen35_4b.id)
+        var data = AppData()
+        data.personas = PersonaDefaults.all
+        data.conversations = [conversation]
+        data.selectedConversationID = conversation.id
+        data.selectedServerID = ServerProfile.lfmTextID
+        data.localModelID = LocalModelCatalog.qwen35_2b.id
+        try PrivateStorage(directory: dir).save(data)
+
+        let local = PersonaModelRecordingClient()
+        let store = AppStore(storageDirectory: dir, defaults: defaults,
+                             localModelClient: local,
+                             appleAvailability: { .unsupportedOS },
+                             readKey: { _ in XCTFail("Local generation must not read an API key"); return "" },
+                             isLocalModelInstalled: { $0.id == LocalModelCatalog.qwen35_2b.id })
+        let sent = await store.sendChecked("Bonjour")
+        XCTAssertTrue(sent)
+        for _ in 0..<1000 {
+            if !store.isGenerating { break }
+            await Task.yield()
+        }
+        XCTAssertFalse(store.isGenerating)
+        XCTAssertEqual(local.seenModels, [LocalModelCatalog.qwen35_2b.id])
+        XCTAssertEqual(store.current?.model, LocalModelCatalog.qwen35_4b.id)
+
+        await store.retryChecked()
+        for _ in 0..<1000 {
+            if !store.isGenerating { break }
+            await Task.yield()
+        }
+        XCTAssertFalse(store.isGenerating)
+        XCTAssertEqual(local.seenModels, [LocalModelCatalog.qwen35_2b.id, LocalModelCatalog.qwen35_2b.id])
+        XCTAssertEqual(store.current?.model, LocalModelCatalog.qwen35_4b.id)
+    }
+}
+
+private final class PersonaModelRecordingClient: EudesAPIClient {
+    @MainActor var seenModels: [String] = []
+
+    func models(profile: ServerProfile, key: String) async throws -> [String] { [profile.model] }
+
+    func stream(profile: ServerProfile, key: String, model: String, messages: [ChatMessage], systemPrompt: String,
+                temperature: Double, maxTokens: Int?, onText: @escaping @MainActor (String) -> Void) async throws {
+        await record(model)
+        await onText("Réponse locale")
+    }
+
+    @MainActor private func record(_ model: String) {
+        seenModels.append(model)
+    }
 }
