@@ -296,15 +296,17 @@ final class PersonaTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
 
         let remote = ServerProfile(name: "Serveur test", baseURL: "http://192.168.1.20:11434/v1", model: "vision-local", allowsHTTP: true)
-        let saved = Conversation(serverID: remote.id, model: "vision-local", personaID: PersonaDefaults.quotidienID)
+        let saved = Conversation(serverID: remote.id, model: "vision-local")
         var data = AppData()
         data.personas = PersonaDefaults.all
         data.servers = [remote]
         data.conversations = [saved]
         data.selectedConversationID = saved.id
         data.selectedServerID = remote.id
-        data.selectedPersonaID = PersonaDefaults.quotidienID
+        data.localModelID = LocalModelCatalog.qwen35_2b.id
         try PrivateStorage(directory: dir).save(data)
+        let workspaceURL = dir.appendingPathComponent("workspace.json")
+        let workspaceBefore = try Data(contentsOf: workspaceURL)
 
         let store = AppStore(storageDirectory: dir, defaults: defaults)
         let largeDevice = DeviceProfile(
@@ -319,13 +321,91 @@ final class PersonaTests: XCTestCase {
             device: largeDevice
         )
 
+        // Le choix et le routage restent en mémoire pour la session éphémère.
+        XCTAssertEqual(store.activePersona?.id, PersonaDefaults.reflexionID)
+        XCTAssertEqual(store.selectedServer?.id, ServerProfile.lfmTextID)
+        XCTAssertEqual(store.currentModel, LocalModelCatalog.qwen35_4b.id)
+        let profile = try XCTUnwrap(store.selectedServer)
+        XCTAssertEqual(store.resolvedInstruction(for: store.current, profile: profile), PersonaDefaults.reflexion.systemInstruction)
+
+        // Le fichier et la conversation enregistrée sans persona explicite restent intacts.
+        XCTAssertEqual(try Data(contentsOf: workspaceURL), workspaceBefore)
         let savedAfter = try XCTUnwrap(store.data.conversations.first)
         XCTAssertEqual(savedAfter.id, saved.id)
         XCTAssertEqual(savedAfter.serverID, remote.id)
         XCTAssertEqual(savedAfter.model, "vision-local")
-        XCTAssertEqual(savedAfter.personaID, PersonaDefaults.quotidienID)
-        XCTAssertEqual(store.data.selectedPersonaID, PersonaDefaults.reflexionID)
-        XCTAssertEqual(store.data.localModelID, LocalModelCatalog.qwen35_4b.id)
+        XCTAssertNil(savedAfter.personaID)
+        XCTAssertNil(store.data.selectedPersonaID)
+        XCTAssertEqual(store.data.selectedServerID, remote.id)
+        XCTAssertEqual(store.data.localModelID, LocalModelCatalog.qwen35_2b.id)
+
+        // Après relance, le chat sans persona explicite n'hérite pas du choix éphémère.
+        let reopened = AppStore(storageDirectory: dir, defaults: defaults)
+        XCTAssertNil(reopened.activePersona)
+        XCTAssertNil(reopened.current?.personaID)
+        XCTAssertEqual(reopened.resolvedInstruction(for: reopened.current, profile: remote), remote.effectiveInstruction)
+    }
+
+    @MainActor
+    func testSavingSharedPersonaReroutesAllLinkedConversations() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-shared-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let suite = "eudes.persona.shared.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let oldServer = ServerProfile(name: "Ancien serveur", baseURL: "https://example.invalid/v1", model: "alpha")
+        let newServer = ServerProfile(name: "Nouveau serveur", baseURL: "https://example.invalid/v2", model: "beta")
+        let shared = Persona(
+            name: "Partagé",
+            subtitle: "Utilisé dans plusieurs chats",
+            avatar: PersonaAvatar(shape: .round, expression: .happy, accessory: .none, tint: .indigo),
+            systemInstruction: "Consigne partagée.",
+            creativity: 0.5,
+            modelTarget: .server(serverID: oldServer.id, model: "alpha")
+        )
+        var active = Conversation(serverID: oldServer.id, model: "alpha")
+        active.personaID = shared.id
+        var background = Conversation(serverID: oldServer.id, model: "alpha")
+        background.personaID = shared.id
+        let unlinked = Conversation(serverID: oldServer.id, model: "alpha")
+
+        var data = AppData()
+        data.personas = PersonaDefaults.all + [shared]
+        data.servers = [oldServer, newServer]
+        data.conversations = [active, background, unlinked]
+        data.selectedConversationID = active.id
+        data.selectedServerID = oldServer.id
+        data.selectedPersonaID = shared.id
+        try PrivateStorage(directory: dir).save(data)
+
+        let store = AppStore(storageDirectory: dir, defaults: defaults)
+        var edited = try XCTUnwrap(store.personas.first { $0.id == shared.id })
+        edited.modelTarget = .server(serverID: newServer.id, model: "beta")
+        edited.systemInstruction = "Nouvelle consigne partagée."
+        store.savePersona(edited)
+
+        for conversationID in [active.id, background.id] {
+            let stored = try XCTUnwrap(store.data.conversations.first { $0.id == conversationID })
+            XCTAssertEqual(stored.serverID, newServer.id)
+            XCTAssertEqual(stored.model, "beta")
+        }
+        let storedUnlinked = try XCTUnwrap(store.data.conversations.first { $0.id == unlinked.id })
+        XCTAssertEqual(storedUnlinked.serverID, oldServer.id)
+        XCTAssertEqual(storedUnlinked.model, "alpha")
+        XCTAssertEqual(store.selectedServer?.id, newServer.id)
+        XCTAssertEqual(store.currentModel, "beta")
+        XCTAssertEqual(store.activePersona?.systemInstruction, "Nouvelle consigne partagée.")
+
+        let persisted = try PrivateStorage(directory: dir).load()
+        for conversationID in [active.id, background.id] {
+            let stored = try XCTUnwrap(persisted.conversations.first { $0.id == conversationID })
+            XCTAssertEqual(stored.serverID, newServer.id)
+            XCTAssertEqual(stored.model, "beta")
+        }
+        let persistedUnlinked = try XCTUnwrap(persisted.conversations.first { $0.id == unlinked.id })
+        XCTAssertEqual(persistedUnlinked.serverID, oldServer.id)
+        XCTAssertEqual(persistedUnlinked.model, "alpha")
     }
 
     @MainActor
