@@ -6,6 +6,9 @@ struct PrivateStorage {
     private var file: URL { directory.appendingPathComponent("workspace.json") }
     // Separate from workspace.json so an older version that rewrites the workspace cannot erase personas.
     private var personaFile: URL { directory.appendingPathComponent("personas.json") }
+    private var workspaceStagingFile: URL { directory.appendingPathComponent(".workspace.json.next") }
+    private var personaStagingFile: URL { directory.appendingPathComponent(".personas.json.next") }
+    private var transactionFile: URL { directory.appendingPathComponent(".storage-transaction") }
 
     private struct PersonaState: Codable {
         var schemaVersion = 1
@@ -44,21 +47,23 @@ struct PrivateStorage {
     }
 
     func load() throws -> AppData {
+        try recoverPendingSaveIfNeeded()
         guard FileManager.default.fileExists(atPath: file.path) else { return AppData() }
         try protect(file)
         var data = try JSONDecoder().decode(AppData.self, from: Data(contentsOf: file))
         guard data.schemaVersion == 1 else { throw EudesError.storage("Version de données non prise en charge.") }
-        if let state = try loadPersonaState() {
+        if let state = loadPersonaState() {
             state.apply(to: &data)
         } else if hasLegacyPersonaData(data) {
             // Transparent migration from a v1 workspace that still carries persona fields.
-            try savePersonaState(PersonaState(data: data))
+            // A migration write failure must not block readable history.
+            try? savePersonaState(PersonaState(data: data))
         }
         return data
     }
 
     func save(_ data: AppData) throws {
-        // A temporary write followed by an atomic rename; protected from creation.
+        try recoverPendingSaveIfNeeded()
         // Persona fields live only in personas.json; older versions keep reading the workspace safely.
         var workspace = data
         workspace.personas = nil
@@ -66,10 +71,83 @@ struct PrivateStorage {
         for index in workspace.conversations.indices {
             workspace.conversations[index].personaID = nil
         }
-        let encoded = try JSONEncoder().encode(workspace)
-        try encoded.write(to: file, options: [.atomic, .completeFileProtection])
-        try protect(file)
-        try savePersonaState(PersonaState(data: data))
+        let workspaceData = try JSONEncoder().encode(workspace)
+        let personaData = try JSONEncoder().encode(PersonaState(data: data))
+        let hadWorkspace = FileManager.default.fileExists(atPath: file.path)
+        let hadPersona = FileManager.default.fileExists(atPath: personaFile.path)
+        let oldWorkspace = hadWorkspace ? (try? Data(contentsOf: file)) : nil
+        let oldPersona = hadPersona ? (try? Data(contentsOf: personaFile)) : nil
+
+        // Stage both files completely before publishing the commit marker. Recovery
+        // completes every staged file, so a crash never exposes a mixed snapshot.
+        do {
+            try writeProtected(workspaceData, to: workspaceStagingFile)
+            try writeProtected(personaData, to: personaStagingFile)
+            try writeProtected(Data("eudes-storage-transaction-v1".utf8), to: transactionFile)
+        } catch {
+            cleanupTransactionFiles()
+            throw error
+        }
+        do {
+            try finalizePendingTransaction()
+        } catch {
+            restoreAfterFailedCommit(workspace: oldWorkspace, hadWorkspace: hadWorkspace,
+                                     persona: oldPersona, hadPersona: hadPersona)
+            throw error
+        }
+    }
+
+    private func recoverPendingSaveIfNeeded() throws {
+        if FileManager.default.fileExists(atPath: transactionFile.path) {
+            try finalizePendingTransaction()
+        } else {
+            try? FileManager.default.removeItem(at: workspaceStagingFile)
+            try? FileManager.default.removeItem(at: personaStagingFile)
+        }
+    }
+
+    private func finalizePendingTransaction() throws {
+        try protect(transactionFile)
+        if FileManager.default.fileExists(atPath: workspaceStagingFile.path) {
+            try protect(workspaceStagingFile)
+            try writeProtected(Data(contentsOf: workspaceStagingFile), to: file)
+        }
+        if FileManager.default.fileExists(atPath: personaStagingFile.path) {
+            try protect(personaStagingFile)
+            try writeProtected(Data(contentsOf: personaStagingFile), to: personaFile)
+        }
+        cleanupTransactionFiles()
+    }
+
+    private func restoreAfterFailedCommit(workspace: Data?, hadWorkspace: Bool,
+                                          persona: Data?, hadPersona: Bool) {
+        var complete = true
+        do {
+            if let workspace {
+                try writeProtected(workspace, to: file)
+            } else if !hadWorkspace {
+                try? FileManager.default.removeItem(at: file)
+            }
+            if let persona {
+                try writeProtected(persona, to: personaFile)
+            } else if !hadPersona {
+                try? FileManager.default.removeItem(at: personaFile)
+            }
+        } catch {
+            complete = false
+        }
+        if complete { cleanupTransactionFiles() }
+    }
+
+    private func cleanupTransactionFiles() {
+        try? FileManager.default.removeItem(at: transactionFile)
+        try? FileManager.default.removeItem(at: workspaceStagingFile)
+        try? FileManager.default.removeItem(at: personaStagingFile)
+    }
+
+    private func writeProtected(_ data: Data, to url: URL) throws {
+        try data.write(to: url, options: [.atomic, .completeFileProtection])
+        try protect(url)
     }
 
     private func hasLegacyPersonaData(_ data: AppData) -> Bool {
@@ -77,18 +155,34 @@ struct PrivateStorage {
             || data.conversations.contains { $0.personaID != nil }
     }
 
-    private func loadPersonaState() throws -> PersonaState? {
+    private func loadPersonaState() -> PersonaState? {
         guard FileManager.default.fileExists(atPath: personaFile.path) else { return nil }
-        try protect(personaFile)
-        let state = try JSONDecoder().decode(PersonaState.self, from: Data(contentsOf: personaFile))
-        guard state.schemaVersion == 1 else { throw EudesError.storage("Version de données non prise en charge.") }
-        return state
+        do {
+            try protect(personaFile)
+            let state = try JSONDecoder().decode(PersonaState.self, from: Data(contentsOf: personaFile))
+            guard state.schemaVersion == 1 else { throw EudesError.storage("Version de données non prise en charge.") }
+            return state
+        } catch {
+            quarantinePersonaFile()
+            return nil
+        }
+    }
+
+    private func quarantinePersonaFile() {
+        guard FileManager.default.fileExists(atPath: personaFile.path) else { return }
+        let backup = directory.appendingPathComponent("personas.corrupt-\(UUID().uuidString).json")
+        do {
+            try FileManager.default.moveItem(at: personaFile, to: backup)
+            try? protect(backup)
+        } catch {
+            if (try? FileManager.default.copyItem(at: personaFile, to: backup)) != nil {
+                try? protect(backup)
+            }
+        }
     }
 
     private func savePersonaState(_ state: PersonaState) throws {
-        let encoded = try JSONEncoder().encode(state)
-        try encoded.write(to: personaFile, options: [.atomic, .completeFileProtection])
-        try protect(personaFile)
+        try writeProtected(JSONEncoder().encode(state), to: personaFile)
     }
 
     private func protect(_ value: URL) throws {

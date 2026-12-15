@@ -47,7 +47,7 @@ flowchart LR
 | Clés d'API | trousseau | `synchronizable=false`, `WhenUnlockedThisDeviceOnly` |
 | Modèles GGUF | dossier applicatif, hors sauvegarde | vérification SHA-256 à l'installation, cache d'empreintes en mémoire |
 
-`PrivateStorage` centralise les chemins et les écritures ; `KeychainStore` les clés. Aucun journal de prompts n'est écrit sur disque.
+`PrivateStorage` centralise les chemins et les écritures ; `KeychainStore` les clés. Les deux fichiers sont préparés dans des fichiers temporaires puis validés par un marqueur de transaction : au chargement, une transaction interrompue est terminée avant d'exposer les données. Un `personas.json` illisible ou d'une version inconnue est conservé sous `personas.corrupt-<identifiant>.json` sans bloquer l'historique. Aucun journal de prompts n'est écrit sur disque.
 
 ## Réseau
 
