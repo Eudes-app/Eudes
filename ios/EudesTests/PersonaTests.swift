@@ -1,5 +1,4 @@
 import XCTest
-import CryptoKit
 @testable import Eudes
 
 final class PersonaTests: XCTestCase {
@@ -471,21 +470,112 @@ final class PersonaTests: XCTestCase {
         XCTAssertNil(reopened.data.conversations.first(where: { $0.title == "Conversation ancienne version" })?.personaID)
     }
 
+    func testPersonaWriteFailureKeepsWorkspaceChangesDurableAndRetriesPersonaSave() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-decoupled-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let server = ServerProfile(name: "Serveur test", baseURL: "http://192.168.1.20:11434/v1",
+                                   model: "vision-local", allowsHTTP: true)
+        let oldPersona = PersonaDefaults.quotidien
+        let oldConversation = Conversation(title: "Suivi", serverID: server.id, model: server.model,
+                                           personaID: oldPersona.id)
+        var oldData = AppData()
+        oldData.servers = [server]
+        oldData.personas = [oldPersona]
+        oldData.selectedPersonaID = oldPersona.id
+        oldData.conversations = [oldConversation]
+        oldData.selectedConversationID = oldConversation.id
+        let storage = try PrivateStorage(directory: dir)
+        XCTAssertEqual(try storage.save(oldData), .complete)
+        let personaURL = dir.appendingPathComponent("personas.json")
+        let oldPersonasData = try Data(contentsOf: personaURL)
+
+        let newPersona = Persona(
+            name: "Coach cuisine",
+            subtitle: "Recettes simples",
+            avatar: PersonaAvatar(shape: .cat, expression: .happy, accessory: .leaf, tint: .sage),
+            systemInstruction: "Propose des recettes en 5 étapes.",
+            creativity: PersonaStyle.creative.temperature,
+            modelTarget: .automatic(role: .conversation)
+        )
+        let newConversation = Conversation(serverID: server.id, model: server.model, personaID: newPersona.id)
+        var tracked = oldConversation
+        var message = ChatMessage(role: .assistant, text: "")
+        message.remoteResponse = RemoteResponseReference(responseID: "resp-1", serverID: server.id,
+                                                         baseURL: server.baseURL, cancelRequested: true)
+        tracked.messages = [message]
+        var updated = oldData
+        updated.personas = [oldPersona, newPersona]
+        updated.selectedPersonaID = newPersona.id
+        updated.conversations = [tracked, newConversation]
+
+        let failing = try PrivateStorage(directory: dir, writePersonaData: { _, _ in
+            throw EudesError.storage("fixture")
+        })
+        XCTAssertEqual(try failing.save(updated), .personasNotSaved)
+
+        // L'historique et l'arrêt demandé sont durables même si personas.json n'a pas été écrit.
+        let afterFailure = try storage.load()
+        let trackedAfterFailure = afterFailure.conversations.first { $0.id == tracked.id }
+        XCTAssertEqual(trackedAfterFailure?.messages.first?.remoteResponse?.cancelRequested, true)
+        XCTAssertEqual(afterFailure.conversations.first { $0.id == tracked.id }?.personaID, oldPersona.id)
+        XCTAssertNil(afterFailure.conversations.first { $0.id == newConversation.id }?.personaID)
+        XCTAssertEqual(afterFailure.personas, [oldPersona])
+        XCTAssertEqual(afterFailure.selectedPersonaID, oldPersona.id)
+        XCTAssertEqual(try Data(contentsOf: personaURL), oldPersonasData)
+
+        // Une sauvegarde ultérieure complète publie les personas et leurs liens.
+        XCTAssertEqual(try storage.save(updated), .complete)
+        let retried = try storage.load()
+        XCTAssertEqual(retried.personas, updated.personas)
+        XCTAssertEqual(retried.selectedPersonaID, newPersona.id)
+        XCTAssertEqual(retried.conversations.first { $0.id == newConversation.id }?.personaID, newPersona.id)
+    }
+
+    func testStaleStagedPersonaIsNotPublishedWithoutMatchingWorkspace() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-stale-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let conversation = Conversation(title: "Conservée", serverID: ServerProfile.lfmTextID,
+                                        model: LocalModelCatalog.text.id, personaID: PersonaDefaults.quotidienID)
+        var data = AppData()
+        data.personas = [PersonaDefaults.quotidien]
+        data.selectedPersonaID = PersonaDefaults.quotidienID
+        data.conversations = [conversation]
+        data.selectedConversationID = conversation.id
+        let storage = try PrivateStorage(directory: dir)
+        XCTAssertEqual(try storage.save(data), .complete)
+
+        let stagedPersona = Data("""
+        {"schemaVersion":1,"selectedPersonaID":"\(PersonaDefaults.visionID.uuidString)","conversationPersonaIDs":{}}
+        """.utf8)
+        try stagedPersona.write(to: dir.appendingPathComponent(".personas.json.next"), options: .atomic)
+        try Data("{\"schemaVersion\":1,\"previousWorkspaceDigest\":\"conflit\"}".utf8)
+            .write(to: dir.appendingPathComponent(".storage-transaction"), options: .atomic)
+
+        let loaded = try storage.load()
+        XCTAssertEqual(loaded.personas, [PersonaDefaults.quotidien])
+        XCTAssertEqual(loaded.selectedPersonaID, PersonaDefaults.quotidienID)
+        XCTAssertEqual(loaded.conversations.first?.personaID, PersonaDefaults.quotidienID)
+        XCTAssertEqual(try storage.save(data), .complete)
+    }
+
     @MainActor
-    func testInterruptedTwoFileSaveRecoversCompleteSnapshot() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-transaction-\(UUID().uuidString)")
-        let stagedDir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-staged-\(UUID().uuidString)")
+    func testRecoveryConflictDoesNotPublishStagedPersonaWithoutAppliedWorkspace() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-recovery-conflict-\(UUID().uuidString)")
+        let stagedDir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-recovery-staged-\(UUID().uuidString)")
         defer {
             try? FileManager.default.removeItem(at: dir)
             try? FileManager.default.removeItem(at: stagedDir)
         }
         let oldPersona = PersonaDefaults.quotidien
+        let conversation = Conversation(title: "Liée", serverID: ServerProfile.lfmTextID,
+                                        model: LocalModelCatalog.text.id, personaID: oldPersona.id)
         var oldData = AppData()
         oldData.personas = [oldPersona]
         oldData.selectedPersonaID = oldPersona.id
+        oldData.conversations = [conversation]
+        oldData.selectedConversationID = conversation.id
         let storage = try PrivateStorage(directory: dir)
-        try storage.save(oldData)
-        let oldWorkspace = try Data(contentsOf: dir.appendingPathComponent("workspace.json"))
+        XCTAssertEqual(try storage.save(oldData), .complete)
 
         let newPersona = Persona(
             name: "Coach cuisine",
@@ -495,74 +585,24 @@ final class PersonaTests: XCTestCase {
             creativity: PersonaStyle.creative.temperature,
             modelTarget: .automatic(role: .conversation)
         )
-        let newConversation = Conversation(serverID: ServerProfile.lfmTextID, model: LocalModelCatalog.text.id,
-                                           personaID: newPersona.id)
+        var newConversation = conversation
+        newConversation.personaID = newPersona.id
         var newData = AppData()
-        newData.personas = PersonaDefaults.all + [newPersona]
+        newData.personas = [newPersona]
         newData.selectedPersonaID = newPersona.id
         newData.conversations = [newConversation]
         newData.selectedConversationID = newConversation.id
-        try PrivateStorage(directory: stagedDir).save(newData)
+        XCTAssertEqual(try PrivateStorage(directory: stagedDir).save(newData), .complete)
         let newWorkspace = try Data(contentsOf: stagedDir.appendingPathComponent("workspace.json"))
         let newPersonas = try Data(contentsOf: stagedDir.appendingPathComponent("personas.json"))
 
-        // Simule une coupure après le remplacement de workspace.json mais avant personas.json.
+        // Simule une coupure après publication du marqueur, puis une version antérieure
+        // qui ajoute un nouvel historique avant le retour sur cette version.
         try newWorkspace.write(to: dir.appendingPathComponent("workspace.json"), options: .atomic)
-        try writeTransactionMarker(in: dir, previousWorkspace: oldWorkspace)
         try newWorkspace.write(to: dir.appendingPathComponent(".workspace.json.next"), options: .atomic)
         try newPersonas.write(to: dir.appendingPathComponent(".personas.json.next"), options: .atomic)
-
-        let recovered = try storage.load()
-        XCTAssertEqual(recovered.personas, newData.personas)
-        XCTAssertEqual(recovered.selectedPersonaID, newPersona.id)
-        XCTAssertEqual(recovered.conversations.map(\.id), [newConversation.id])
-        XCTAssertEqual(recovered.conversations.first?.personaID, newPersona.id)
-        XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent("personas.json")), newPersonas)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent(".storage-transaction").path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent(".workspace.json.next").path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent(".personas.json.next").path))
-    }
-
-    @MainActor
-    func testInterruptedSavePreservesOlderVersionWorkspaceChangesDuringRecovery() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-conflict-\(UUID().uuidString)")
-        let stagedDir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-conflict-staged-\(UUID().uuidString)")
-        defer {
-            try? FileManager.default.removeItem(at: dir)
-            try? FileManager.default.removeItem(at: stagedDir)
-        }
-        var oldData = AppData()
-        oldData.personas = [PersonaDefaults.quotidien]
-        oldData.selectedPersonaID = PersonaDefaults.quotidienID
-        let storage = try PrivateStorage(directory: dir)
-        try storage.save(oldData)
-        let oldWorkspace = try Data(contentsOf: dir.appendingPathComponent("workspace.json"))
-
-        let newPersona = Persona(
-            name: "Coach cuisine",
-            subtitle: "Recettes simples",
-            avatar: PersonaAvatar(shape: .cat, expression: .happy, accessory: .leaf, tint: .sage),
-            systemInstruction: "Propose des recettes en 5 étapes.",
-            creativity: PersonaStyle.creative.temperature,
-            modelTarget: .automatic(role: .conversation)
-        )
-        let newConversation = Conversation(serverID: ServerProfile.lfmTextID, model: LocalModelCatalog.text.id,
-                                           personaID: newPersona.id)
-        var newData = AppData()
-        newData.personas = PersonaDefaults.all + [newPersona]
-        newData.selectedPersonaID = newPersona.id
-        newData.conversations = [newConversation]
-        newData.selectedConversationID = newConversation.id
-        try PrivateStorage(directory: stagedDir).save(newData)
-        let newWorkspace = try Data(contentsOf: stagedDir.appendingPathComponent("workspace.json"))
-        let newPersonas = try Data(contentsOf: stagedDir.appendingPathComponent("personas.json"))
-
-        try newWorkspace.write(to: dir.appendingPathComponent("workspace.json"), options: .atomic)
-        try writeTransactionMarker(in: dir, previousWorkspace: oldWorkspace)
-        try newWorkspace.write(to: dir.appendingPathComponent(".workspace.json.next"), options: .atomic)
-        try newPersonas.write(to: dir.appendingPathComponent(".personas.json.next"), options: .atomic)
-
-        // Une version antérieure enregistre son propre historique pendant la transaction restée en attente.
+        try Data("{\"schemaVersion\":1,\"previousWorkspaceDigest\":\"ancien\"}".utf8)
+            .write(to: dir.appendingPathComponent(".storage-transaction"), options: .atomic)
         let added = Conversation(title: "Conversation ancienne version", serverID: ServerProfile.lfmTextID,
                                  model: LocalModelCatalog.text.id)
         try simulateOlderVersionSave(in: dir) { workspace in
@@ -579,11 +619,11 @@ final class PersonaTests: XCTestCase {
         }
 
         let recovered = try storage.load()
-        XCTAssertEqual(Set(recovered.conversations.map(\.id)), Set([newConversation.id, added.id]))
-        XCTAssertEqual(recovered.conversations.first { $0.id == newConversation.id }?.personaID, newPersona.id)
+        XCTAssertEqual(Set(recovered.conversations.map(\.id)), Set([conversation.id, added.id]))
+        XCTAssertEqual(recovered.conversations.first { $0.id == conversation.id }?.personaID, oldPersona.id)
         XCTAssertNil(recovered.conversations.first { $0.id == added.id }?.personaID)
-        XCTAssertEqual(recovered.personas, newData.personas)
-        XCTAssertEqual(recovered.selectedPersonaID, newPersona.id)
+        XCTAssertEqual(recovered.personas, [oldPersona])
+        XCTAssertEqual(recovered.selectedPersonaID, oldPersona.id)
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent(".storage-transaction").path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent(".workspace.json.next").path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent(".personas.json.next").path))
@@ -637,7 +677,7 @@ final class PersonaTests: XCTestCase {
         XCTAssertNil(store.startupError)
         XCTAssertEqual(store.data.conversations.map(\.id), [conversation.id])
         XCTAssertEqual(store.personas, PersonaDefaults.all)
-        try storage.save(data)
+        XCTAssertEqual(try storage.save(data), .complete)
         let reloaded = try storage.load()
         XCTAssertEqual(reloaded.personas, data.personas)
         XCTAssertEqual(reloaded.conversations.first?.personaID, custom.id)
@@ -653,29 +693,77 @@ final class PersonaTests: XCTestCase {
         XCTAssertEqual(futureFiles.filter { $0.lastPathComponent.hasPrefix("personas.corrupt-") }.count, 1)
 
         // L'historique reste enregistrable sans écraser le fichier personas inconnu.
-        try storage.save(data)
+        XCTAssertEqual(try storage.save(data), .personasNotSaved)
         XCTAssertEqual(try Data(contentsOf: personaURL), future)
         let afterSave = try storage.load()
         XCTAssertEqual(afterSave.conversations.map(\.id), [conversation.id])
         XCTAssertNil(afterSave.personas)
     }
 
+    @MainActor
+    func testAppStoreReportsUnsavedPersonaChangesInHistoryOnlyMode() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-history-only-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let suite = "eudes.persona.historyOnly.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let conversation = Conversation(title: "Historique conservé", serverID: ServerProfile.lfmTextID,
+                                        model: LocalModelCatalog.text.id, personaID: PersonaDefaults.quotidienID)
+        var data = AppData()
+        data.personas = PersonaDefaults.all
+        data.selectedPersonaID = PersonaDefaults.quotidienID
+        data.conversations = [conversation]
+        data.selectedConversationID = conversation.id
+        let storage = try PrivateStorage(directory: dir)
+        XCTAssertEqual(try storage.save(data), .complete)
+        let personaURL = dir.appendingPathComponent("personas.json")
+        let future = Data("{\"schemaVersion\":2,\"conversationPersonaIDs\":{}}".utf8)
+        try future.write(to: personaURL, options: .atomic)
+
+        let store = AppStore(storageDirectory: dir, defaults: defaults, appleAvailability: { .unsupportedOS })
+        XCTAssertNil(store.startupError)
+        XCTAssertEqual(store.data.conversations.map(\.id), [conversation.id])
+
+        let custom = Persona(
+            name: "Coach cuisine",
+            subtitle: "Recettes simples",
+            avatar: PersonaAvatar(shape: .cat, expression: .happy, accessory: .leaf, tint: .sage),
+            systemInstruction: "Propose des recettes en 5 étapes.",
+            creativity: PersonaStyle.creative.temperature,
+            modelTarget: .automatic(role: .conversation)
+        )
+        XCTAssertFalse(store.savePersona(custom))
+        XCTAssertFalse(store.personas.contains(where: { $0.id == custom.id }))
+        XCTAssertTrue(store.personaSaveFailed)
+        XCTAssertEqual(store.notice, AppStore.personaSaveFailureMessage)
+        XCTAssertEqual(try Data(contentsOf: personaURL), future)
+
+        // L'historique et les autres réglages restent enregistrables sans alerte persona parasite.
+        store.notice = nil
+        store.saveSettings(prompt: "Consigne", temperature: 0.5, maxTokens: 1024)
+        XCTAssertNil(store.notice)
+        XCTAssertEqual(try PrivateStorage(directory: dir).load().systemPrompt, "Consigne")
+
+        // Le changement de sélection n'est pas accepté silencieusement.
+        let beforeSelected = store.data.selectedPersonaID
+        XCTAssertFalse(store.selectPersona(PersonaDefaults.reflexionID, installedLocalModelIDs: []))
+        XCTAssertEqual(store.data.selectedPersonaID, beforeSelected)
+        XCTAssertEqual(store.notice, AppStore.personaSaveFailureMessage)
+
+        // Une restauration qui n'enregistre pas les personas est refusée.
+        var imported = AppData()
+        imported.personas = PersonaDefaults.all + [custom]
+        imported.conversations = [conversation]
+        imported.selectedConversationID = conversation.id
+        XCTAssertFalse(store.replaceAllData(imported))
+        XCTAssertEqual(store.data.conversations.map(\.id), [conversation.id])
+        XCTAssertEqual(store.notice, "La restauration a été annulée : les personas n’ont pas pu être enregistrés.")
+    }
+
     private func jsonObject(at url: URL) throws -> [String: Any] {
         let data = try Data(contentsOf: url)
         return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-    }
-
-    private func writeTransactionMarker(in directory: URL, previousWorkspace: Data?) throws {
-        let marker: [String: Any] = [
-            "schemaVersion": 1,
-            "previousWorkspaceDigest": previousWorkspace.map { sha256Hex($0) } ?? NSNull()
-        ]
-        try JSONSerialization.data(withJSONObject: marker)
-            .write(to: directory.appendingPathComponent(".storage-transaction"), options: .atomic)
-    }
-
-    private func sha256Hex(_ data: Data) -> String {
-        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
     private func simulateOlderVersionSave(in directory: URL,
