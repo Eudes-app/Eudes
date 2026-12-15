@@ -390,7 +390,16 @@ final class AppStore: ObservableObject {
         installedLocalModelIDs: Set<String>? = nil,
         device: DeviceProfile = .current
     ) {
-        guard !isGenerating, !isPreparingSend else { return }
+        _ = applyPersonaSelection(id, installedLocalModelIDs: installedLocalModelIDs, device: device)
+    }
+
+    @discardableResult
+    private func applyPersonaSelection(
+        _ id: UUID?,
+        installedLocalModelIDs: Set<String>? = nil,
+        device: DeviceProfile = .current
+    ) -> Bool {
+        guard !isGenerating, !isPreparingSend else { return false }
         personaFallbackNotice = nil
         personaMissingModelID = nil
         personaModelOverridden = false
@@ -407,8 +416,7 @@ final class AppStore: ObservableObject {
             }
         }
         guard let id, let chosen = personas.first(where: { $0.id == id }) else {
-            if !isEphemeralMode { _ = persist() }
-            return
+            return isEphemeralMode || persist()
         }
         let resolution = resolvePersonaRoute(
             for: chosen,
@@ -419,20 +427,20 @@ final class AppStore: ObservableObject {
         personaMissingModelID = resolution.missingLocalModelID
         switch resolution.destination {
         case .localModel(let modelID):
-            applyRoutedLocalModel(modelID)
+            return applyRoutedLocalModel(modelID)
         case .appleIntelligence:
-            applyRoutedServer(ServerProfile.appleID, model: nil)
+            return applyRoutedServer(ServerProfile.appleID, model: nil)
         case .server(let serverID, let model):
-            applyRoutedServer(serverID, model: model)
+            return applyRoutedServer(serverID, model: model)
         case .unchanged:
-            if !isEphemeralMode { _ = persist() }
+            return isEphemeralMode || persist()
         }
     }
 
-    private func applyRoutedLocalModel(_ id: String) {
+    @discardableResult
+    private func applyRoutedLocalModel(_ id: String) -> Bool {
         guard let model = LocalModelCatalog.models.first(where: { $0.id == id }) else {
-            if !isEphemeralMode { _ = persist() }
-            return
+            return isEphemeralMode || persist()
         }
         resetModelLoading()
         let profileID = model.supportsImages ? ServerProfile.lfmVisionID : ServerProfile.lfmTextID
@@ -446,7 +454,7 @@ final class AppStore: ObservableObject {
                 ephemeralConversation = conversation
             }
             warmAutomaticContext()
-            return
+            return true
         }
         data.localModelID = model.id
         data.selectedServerID = profileID
@@ -455,14 +463,15 @@ final class AppStore: ObservableObject {
             data.conversations[index].serverID = profileID
             data.conversations[index].model = model.id
         }
-        _ = persist()
+        let saved = persist()
         warmAutomaticContext()
+        return saved
     }
 
-    private func applyRoutedServer(_ id: UUID, model: String?) {
+    @discardableResult
+    private func applyRoutedServer(_ id: UUID, model: String?) -> Bool {
         guard let server = connectionChoices.first(where: { $0.id == id }) else {
-            if !isEphemeralMode { _ = persist() }
-            return
+            return isEphemeralMode || persist()
         }
         resetModelLoading()
         let resolvedModel = model.flatMap { $0.isEmpty ? nil : $0 }
@@ -480,7 +489,7 @@ final class AppStore: ObservableObject {
                 conversation.model = resolvedModel
                 ephemeralConversation = conversation
             }
-            return
+            return true
         }
         data.selectedServerID = id
         if let model, !model.isEmpty {
@@ -492,7 +501,7 @@ final class AppStore: ObservableObject {
             data.conversations[index].serverID = id
             data.conversations[index].model = resolvedModel
         }
-        _ = persist()
+        return persist()
     }
 
     func savePersona(_ persona: Persona, activate: Bool = false) {
@@ -505,6 +514,12 @@ final class AppStore: ObservableObject {
         let previous = personas.first(where: { $0.id == normalized.id })
         let wasActive = activePersona?.id == normalized.id
         let modelTargetChanged = previous.map { $0.modelTarget != normalized.modelTarget } ?? false
+        let previousData = data
+        let previousRoute = ephemeralRoute
+        let previousEphemeralConversation = ephemeralConversation
+        let previousFallbackNotice = personaFallbackNotice
+        let previousMissingModelID = personaMissingModelID
+        let previousOverridden = personaModelOverridden
         var list = personas
         if let index = list.firstIndex(where: { $0.id == normalized.id }) {
             list[index] = normalized
@@ -516,13 +531,22 @@ final class AppStore: ObservableObject {
             let resolution = resolvePersonaRoute(for: normalized)
             rerouteConversationsLinked(to: normalized.id, using: resolution)
         }
+        var saved: Bool
         if activate || (wasActive && modelTargetChanged) {
-            selectPersona(normalized.id)
+            saved = applyPersonaSelection(normalized.id)
             // En éphémère, la sélection reste en mémoire : on enregistre seulement
             // la définition du persona et le re-routage des chats enregistrés liés.
-            if isEphemeralMode { _ = persist() }
+            if saved && isEphemeralMode { saved = persist() }
         } else {
-            _ = persist()
+            saved = persist()
+        }
+        if !saved {
+            data = previousData
+            ephemeralRoute = previousRoute
+            ephemeralConversation = previousEphemeralConversation
+            personaFallbackNotice = previousFallbackNotice
+            personaMissingModelID = previousMissingModelID
+            personaModelOverridden = previousOverridden
         }
     }
 
@@ -631,8 +655,6 @@ final class AppStore: ObservableObject {
               LocalModelDownloads.isInstalled(model) else { return }
         resetModelLoading()
         let profileID = model.supportsImages ? ServerProfile.lfmVisionID : ServerProfile.lfmTextID
-        data.localModelID = model.id
-        data.selectedServerID = profileID
         if isEphemeralMode {
             ephemeralRoute.localModelID = model.id
             ephemeralRoute.serverID = profileID
@@ -642,15 +664,19 @@ final class AppStore: ObservableObject {
                 conversation.model = model.id
                 ephemeralConversation = conversation
             }
-        } else if let index = currentIndex {
-            stampLegacyReasoningSources(at: index)
-            data.conversations[index].serverID = profileID
-            data.conversations[index].model = model.id
+        } else {
+            data.localModelID = model.id
+            data.selectedServerID = profileID
+            if let index = currentIndex {
+                stampLegacyReasoningSources(at: index)
+                data.conversations[index].serverID = profileID
+                data.conversations[index].model = model.id
+            }
         }
         personaFallbackNotice = nil
         personaMissingModelID = nil
         if activePersona != nil { personaModelOverridden = true }
-        _ = persist()
+        if !isEphemeralMode { _ = persist() }
         warmAutomaticContext()
     }
 
@@ -663,7 +689,7 @@ final class AppStore: ObservableObject {
         guard let model = LocalModelCatalog.models.first(where: { $0.id == id }) else { return }
         let installed = Set(LocalModelCatalog.models.filter { LocalModelDownloads.isInstalled($0) }.map(\.id))
         let replacement = LocalModelCatalog.replacement(afterRemoving: id, installed: installed)
-        let wasStored = data.localModelID == id
+        let wasStored = effectiveLocalModelID == id
         // Le refus ne vaut que si Eudes tourne sur le profil local : avec Apple ou un
         // serveur sélectionné, le modèle local n'est pas utilisé et peut disparaître.
         let inUse = selectedServer?.isLocalLFM == true
@@ -681,27 +707,33 @@ final class AppStore: ObservableObject {
             resetModelLoading()
             let profileID = replacement.supportsImages ? ServerProfile.lfmVisionID : ServerProfile.lfmTextID
             data.localModelID = replacement.id
+            if isEphemeralMode { ephemeralRoute.localModelID = replacement.id }
             // Le profil local suit la capacité du remplaçant : un profil « texte » ne doit
             // pas se retrouver avec un modèle de vision, et inversement.
-            if data.selectedServerID == ServerProfile.lfmTextID || data.selectedServerID == ServerProfile.lfmVisionID {
-                data.selectedServerID = profileID
+            let selectedServerID = isEphemeralMode ? ephemeralRoute.serverID : data.selectedServerID
+            if selectedServerID == ServerProfile.lfmTextID || selectedServerID == ServerProfile.lfmVisionID {
                 if isEphemeralMode {
+                    ephemeralRoute.serverID = profileID
                     if var conversation = ephemeralConversation {
                         stampLegacyReasoningSources(in: &conversation)
                         conversation.serverID = profileID
                         conversation.model = replacement.id
                         ephemeralConversation = conversation
                     }
-                } else if let index = currentIndex {
-                    stampLegacyReasoningSources(at: index)
-                    data.conversations[index].serverID = profileID
-                    data.conversations[index].model = replacement.id
+                } else {
+                    data.selectedServerID = profileID
+                    if let index = currentIndex {
+                        stampLegacyReasoningSources(at: index)
+                        data.conversations[index].serverID = profileID
+                        data.conversations[index].model = replacement.id
+                    }
                 }
             }
         } else if wasStored {
             // Aucun remplaçant et le profil local n'est pas utilisé : on oublie le modèle
             // au lieu de laisser un identifiant qui ne correspond plus à aucun fichier.
             data.localModelID = nil
+            if isEphemeralMode { ephemeralRoute.localModelID = nil }
         }
         _ = persist()
     }
@@ -1872,21 +1904,21 @@ final class AppStore: ObservableObject {
                 conversation.model = model
                 ephemeralConversation = conversation
             }
-        } else if let index = currentIndex {
-            stampLegacyReasoningSources(at: index)
-            data.conversations[index].model = model
-        }
-        if data.draftModels == nil { data.draftModels = [:] }
-        resetModelLoading()
-        data.draftModels?[server.id.uuidString] = model
-        if isEphemeralMode {
             if ephemeralRoute.draftModels == nil { ephemeralRoute.draftModels = [:] }
             ephemeralRoute.draftModels?[server.id.uuidString] = model
+        } else {
+            if let index = currentIndex {
+                stampLegacyReasoningSources(at: index)
+                data.conversations[index].model = model
+            }
+            if data.draftModels == nil { data.draftModels = [:] }
+            data.draftModels?[server.id.uuidString] = model
         }
+        resetModelLoading()
         personaFallbackNotice = nil
         personaMissingModelID = nil
         if activePersona != nil { personaModelOverridden = true }
-        _ = persist()
+        if !isEphemeralMode { _ = persist() }
     }
     func loadModels() async {
         guard !loadingModels, let profile = selectedServer, !profile.isOnDevice else { return }
@@ -2270,6 +2302,9 @@ final class AppStore: ObservableObject {
         if data.draftModels == nil { data.draftModels = [:] }
         data.draftModels?[profile.id.uuidString] = profile.model
         if isEphemeralMode {
+            ephemeralRoute.serverID = profile.id
+            if ephemeralRoute.draftModels == nil { ephemeralRoute.draftModels = [:] }
+            ephemeralRoute.draftModels?[profile.id.uuidString] = profile.model
             if var conversation = ephemeralConversation {
                 stampLegacyReasoningSources(in: &conversation)
                 conversation.serverID = profile.id
@@ -2312,6 +2347,7 @@ final class AppStore: ObservableObject {
         }
         data.servers.removeAll { $0.id == profile.id }
         if data.selectedServerID == profile.id { data.selectedServerID = data.servers.first?.id }
+        if ephemeralRoute.serverID == profile.id { ephemeralRoute.serverID = data.servers.first?.id }
         // History remains readable; a deleted endpoint is never replaced silently.
         selectAvailableDefaultIfNeeded()
         _ = persist()
@@ -2330,11 +2366,9 @@ final class AppStore: ObservableObject {
                let replacement = LocalModelCatalog.models.first(where: {
                    $0.supportsImages == wantsImages && $0.compatibility().isSupported
                }) {
-                data.localModelID = replacement.id
-                if isEphemeralMode { ephemeralRoute.localModelID = replacement.id }
+                if isEphemeralMode { ephemeralRoute.localModelID = replacement.id } else { data.localModelID = replacement.id }
             }
         }
-        data.selectedServerID = id
         if isEphemeralMode {
             ephemeralRoute.serverID = id
             if var conversation = ephemeralConversation {
@@ -2343,15 +2377,18 @@ final class AppStore: ObservableObject {
                 conversation.model = draftModel(for: id) ?? server.model
                 ephemeralConversation = conversation
             }
-        } else if let index = currentIndex {
-            stampLegacyReasoningSources(at: index)
-            data.conversations[index].serverID = id
-            data.conversations[index].model = data.draftModels?[id.uuidString] ?? server.model
+        } else {
+            data.selectedServerID = id
+            if let index = currentIndex {
+                stampLegacyReasoningSources(at: index)
+                data.conversations[index].serverID = id
+                data.conversations[index].model = data.draftModels?[id.uuidString] ?? server.model
+            }
         }
         personaFallbackNotice = nil
         personaMissingModelID = nil
         if activePersona != nil { personaModelOverridden = true }
-        _ = persist()
+        if !isEphemeralMode { _ = persist() }
     }
 
     func newConversation() {
