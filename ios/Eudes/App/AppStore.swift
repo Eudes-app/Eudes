@@ -706,13 +706,11 @@ final class AppStore: ObservableObject {
         if wasStored, let replacement {
             resetModelLoading()
             let profileID = replacement.supportsImages ? ServerProfile.lfmVisionID : ServerProfile.lfmTextID
-            data.localModelID = replacement.id
-            if isEphemeralMode { ephemeralRoute.localModelID = replacement.id }
             // Le profil local suit la capacité du remplaçant : un profil « texte » ne doit
             // pas se retrouver avec un modèle de vision, et inversement.
-            let selectedServerID = isEphemeralMode ? ephemeralRoute.serverID : data.selectedServerID
-            if selectedServerID == ServerProfile.lfmTextID || selectedServerID == ServerProfile.lfmVisionID {
-                if isEphemeralMode {
+            if isEphemeralMode {
+                ephemeralRoute.localModelID = replacement.id
+                if ephemeralRoute.serverID == ServerProfile.lfmTextID || ephemeralRoute.serverID == ServerProfile.lfmVisionID {
                     ephemeralRoute.serverID = profileID
                     if var conversation = ephemeralConversation {
                         stampLegacyReasoningSources(in: &conversation)
@@ -720,7 +718,10 @@ final class AppStore: ObservableObject {
                         conversation.model = replacement.id
                         ephemeralConversation = conversation
                     }
-                } else {
+                }
+            } else {
+                data.localModelID = replacement.id
+                if data.selectedServerID == ServerProfile.lfmTextID || data.selectedServerID == ServerProfile.lfmVisionID {
                     data.selectedServerID = profileID
                     if let index = currentIndex {
                         stampLegacyReasoningSources(at: index)
@@ -732,10 +733,13 @@ final class AppStore: ObservableObject {
         } else if wasStored {
             // Aucun remplaçant et le profil local n'est pas utilisé : on oublie le modèle
             // au lieu de laisser un identifiant qui ne correspond plus à aucun fichier.
-            data.localModelID = nil
-            if isEphemeralMode { ephemeralRoute.localModelID = nil }
+            if isEphemeralMode {
+                ephemeralRoute.localModelID = nil
+            } else {
+                data.localModelID = nil
+            }
         }
-        _ = persist()
+        if !isEphemeralMode { _ = persist() }
     }
 
     var localContextTokens: Int {
@@ -2298,9 +2302,6 @@ final class AppStore: ObservableObject {
         try keys.write(key, for: profile.id)
         if let index = data.servers.firstIndex(where: { $0.id == profile.id }) { data.servers[index] = profile }
         else { data.servers.append(profile) }
-        data.selectedServerID = profile.id
-        if data.draftModels == nil { data.draftModels = [:] }
-        data.draftModels?[profile.id.uuidString] = profile.model
         if isEphemeralMode {
             ephemeralRoute.serverID = profile.id
             if ephemeralRoute.draftModels == nil { ephemeralRoute.draftModels = [:] }
@@ -2311,10 +2312,15 @@ final class AppStore: ObservableObject {
                 conversation.model = profile.model
                 ephemeralConversation = conversation
             }
-        } else if let index = currentIndex {
-            stampLegacyReasoningSources(at: index)
-            data.conversations[index].serverID = profile.id
-            data.conversations[index].model = profile.model
+        } else {
+            data.selectedServerID = profile.id
+            if data.draftModels == nil { data.draftModels = [:] }
+            data.draftModels?[profile.id.uuidString] = profile.model
+            if let index = currentIndex {
+                stampLegacyReasoningSources(at: index)
+                data.conversations[index].serverID = profile.id
+                data.conversations[index].model = profile.model
+            }
         }
         if !persist() { throw EudesError.storage("Le profil n’a pas pu être enregistré.") }
     }
@@ -2861,7 +2867,7 @@ final class AppStore: ObservableObject {
            let existing = data.conversations.first(where: { $0.id == conversationID && $0.serverID == profile.id && $0.model == currentModel }) {
             conversation = existing
         } else {
-            conversation = Conversation(serverID: profile.id, model: currentModel)
+            conversation = Conversation(serverID: profile.id, model: currentModel, personaID: activePersona?.id)
             data.conversations.append(conversation)
         }
         data.selectedConversationID = conversation.id
