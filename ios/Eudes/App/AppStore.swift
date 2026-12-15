@@ -967,10 +967,14 @@ final class AppStore: ObservableObject {
         (appleStatus == .available ? [ServerProfile.apple] : []) + [ServerProfile.lfmText, ServerProfile.lfmVision] + data.servers
     }
     private func selectAvailableDefaultIfNeeded() {
-        guard startupError == nil, current == nil, data.selectedServerID == nil,
+        guard startupError == nil, current == nil, effectiveSelectedServerID == nil,
               data.servers.isEmpty, appleStatus == .available else { return }
-        data.selectedServerID = ServerProfile.appleID
         invalidateConnection()
+        if isEphemeralMode {
+            ephemeralRoute.serverID = ServerProfile.appleID
+            return
+        }
+        data.selectedServerID = ServerProfile.appleID
         _ = persist()
     }
     private func engine(for profile: ServerProfile) -> any EudesAPIClient {
@@ -2867,7 +2871,10 @@ final class AppStore: ObservableObject {
            let existing = data.conversations.first(where: { $0.id == conversationID && $0.serverID == profile.id && $0.model == currentModel }) {
             conversation = existing
         } else {
-            conversation = Conversation(serverID: profile.id, model: currentModel, personaID: activePersona?.id)
+            // En éphémère, le persona actif n'est que temporaire : la conversation vocale
+            // conservée dans l'historique ne doit pas garder de lien persona durable.
+            let personaID: UUID? = isEphemeralMode ? nil : activePersona?.id
+            conversation = Conversation(serverID: profile.id, model: currentModel, personaID: personaID)
             data.conversations.append(conversation)
         }
         data.selectedConversationID = conversation.id
