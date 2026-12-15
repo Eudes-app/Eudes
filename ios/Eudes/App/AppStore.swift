@@ -276,6 +276,33 @@ final class AppStore: ObservableObject {
     @Published private(set) var personaFallbackNotice: String?
     @Published private(set) var personaMissingModelID: String?
     @Published private(set) var personaModelOverridden = false
+    @Published private(set) var personaSaveFailed = false
+    static let personaSaveFailureMessage = "Les modifications de personas n’ont pas pu être enregistrées. L’historique et les autres réglages restent conservés."
+
+    private enum PersistOutcome {
+        case complete, personasNotSaved, failed
+    }
+
+    private struct PersonaStorageSnapshot: Equatable {
+        private let personas: [Persona]?
+        private let selectedPersonaID: UUID?
+        private let links: [UUID: UUID]
+
+        init(_ data: AppData) {
+            personas = data.personas
+            selectedPersonaID = data.selectedPersonaID
+            var links: [UUID: UUID] = [:]
+            for conversation in data.conversations {
+                if let personaID = conversation.personaID {
+                    links[conversation.id] = personaID
+                }
+            }
+            self.links = links
+        }
+    }
+
+    private var lastObservedPersonaSnapshot = PersonaStorageSnapshot(AppData())
+    private var lastPersistOutcome: PersistOutcome = .failed
 
     // MARK: - Personas
 
@@ -315,12 +342,15 @@ final class AppStore: ObservableObject {
         personaMissingModelID = nil
     }
 
+    @discardableResult
     func selectPersona(
         _ id: UUID?,
         installedLocalModelIDs: Set<String>? = nil,
         device: DeviceProfile = .current
-    ) {
-        guard !isGenerating, !isPreparingSend else { return }
+    ) -> Bool {
+        guard !isGenerating, !isPreparingSend else { return false }
+        let previousData = data
+        let previousEphemeral = ephemeralConversation
         personaFallbackNotice = nil
         personaMissingModelID = nil
         personaModelOverridden = false
@@ -333,39 +363,35 @@ final class AppStore: ObservableObject {
         } else if let index = currentIndex {
             data.conversations[index].personaID = id
         }
-        guard let id, let chosen = personas.first(where: { $0.id == id }) else {
-            _ = persist()
-            return
+        if let id, let chosen = personas.first(where: { $0.id == id }) {
+            let installed = installedLocalModelIDs ?? Set(
+                LocalModelCatalog.models.filter { LocalModelDownloads.isInstalled($0) }.map(\.id)
+            )
+            let resolution = PersonaModelRouter.resolve(
+                target: chosen.modelTarget,
+                installedLocalModelIDs: installed,
+                appleAvailable: appleStatus == .available,
+                servers: data.servers,
+                device: device
+            )
+            personaFallbackNotice = resolution.fallbackNotice
+            personaMissingModelID = resolution.missingLocalModelID
+            switch resolution.destination {
+            case .localModel(let modelID):
+                applyRoutedLocalModel(modelID)
+            case .appleIntelligence:
+                applyRoutedServer(ServerProfile.appleID, model: nil)
+            case .server(let serverID, let model):
+                applyRoutedServer(serverID, model: model)
+            case .unchanged:
+                break
+            }
         }
-        let installed = installedLocalModelIDs ?? Set(
-            LocalModelCatalog.models.filter { LocalModelDownloads.isInstalled($0) }.map(\.id)
-        )
-        let resolution = PersonaModelRouter.resolve(
-            target: chosen.modelTarget,
-            installedLocalModelIDs: installed,
-            appleAvailable: appleStatus == .available,
-            servers: data.servers,
-            device: device
-        )
-        personaFallbackNotice = resolution.fallbackNotice
-        personaMissingModelID = resolution.missingLocalModelID
-        switch resolution.destination {
-        case .localModel(let modelID):
-            applyRoutedLocalModel(modelID)
-        case .appleIntelligence:
-            applyRoutedServer(ServerProfile.appleID, model: nil)
-        case .server(let serverID, let model):
-            applyRoutedServer(serverID, model: model)
-        case .unchanged:
-            _ = persist()
-        }
+        return persistPersonaChange(previousData: previousData, previousEphemeral: previousEphemeral)
     }
 
     private func applyRoutedLocalModel(_ id: String) {
-        guard let model = LocalModelCatalog.models.first(where: { $0.id == id }) else {
-            _ = persist()
-            return
-        }
+        guard let model = LocalModelCatalog.models.first(where: { $0.id == id }) else { return }
         resetModelLoading()
         let profileID = model.supportsImages ? ServerProfile.lfmVisionID : ServerProfile.lfmTextID
         data.localModelID = model.id
@@ -382,15 +408,11 @@ final class AppStore: ObservableObject {
             data.conversations[index].serverID = profileID
             data.conversations[index].model = model.id
         }
-        _ = persist()
         warmAutomaticContext()
     }
 
     private func applyRoutedServer(_ id: UUID, model: String?) {
-        guard let server = connectionChoices.first(where: { $0.id == id }) else {
-            _ = persist()
-            return
-        }
+        guard let server = connectionChoices.first(where: { $0.id == id }) else { return }
         resetModelLoading()
         data.selectedServerID = id
         let resolvedModel = model.flatMap { $0.isEmpty ? nil : $0 }
@@ -412,11 +434,12 @@ final class AppStore: ObservableObject {
             data.conversations[index].serverID = id
             data.conversations[index].model = resolvedModel
         }
-        _ = persist()
     }
 
-    func savePersona(_ persona: Persona, activate: Bool = false) {
-        guard !isGenerating, !isPreparingSend else { return }
+    @discardableResult
+    func savePersona(_ persona: Persona, activate: Bool = false) -> Bool {
+        guard !isGenerating, !isPreparingSend else { return false }
+        let previousData = data
         var normalized = persona
         normalized.name = normalized.name.trimmingCharacters(in: .whitespacesAndNewlines)
         if normalized.name.isEmpty { normalized.name = "Mon assistant" }
@@ -433,16 +456,25 @@ final class AppStore: ObservableObject {
         }
         data.personas = list
         if activate || (wasActive && modelTargetChanged) {
-            selectPersona(normalized.id)
-        } else {
-            _ = persist()
+            if !selectPersona(normalized.id) {
+                data = previousData
+                lastObservedPersonaSnapshot = PersonaStorageSnapshot(previousData)
+                if lastPersistOutcome == .personasNotSaved {
+                    notice = Self.personaSaveFailureMessage
+                    personaSaveFailed = true
+                }
+                return false
+            }
+            return true
         }
+        return persistPersonaChange(previousData: previousData)
     }
 
     @discardableResult
     func duplicatePersona(_ id: UUID) -> Persona? {
         guard !isGenerating, !isPreparingSend,
               let source = personas.first(where: { $0.id == id }) else { return nil }
+        let previousData = data
         let copy = source.duplicated()
         var list = personas
         if let index = list.firstIndex(where: { $0.id == id }) {
@@ -451,12 +483,15 @@ final class AppStore: ObservableObject {
             list.append(copy)
         }
         data.personas = list
-        _ = persist()
+        guard persistPersonaChange(previousData: previousData) else { return nil }
         return copy
     }
 
-    func deletePersona(_ id: UUID) {
-        guard !isGenerating, !isPreparingSend else { return }
+    @discardableResult
+    func deletePersona(_ id: UUID) -> Bool {
+        guard !isGenerating, !isPreparingSend else { return false }
+        let previousData = data
+        let previousEphemeral = ephemeralConversation
         var list = personas
         list.removeAll { $0.id == id }
         data.personas = list
@@ -474,18 +509,20 @@ final class AppStore: ObservableObject {
         } else if let index = currentIndex, data.conversations[index].personaID == id {
             data.conversations[index].personaID = nil
         }
-        _ = persist()
+        return persistPersonaChange(previousData: previousData, previousEphemeral: previousEphemeral)
     }
 
-    func restoreDefaultPersonas() {
-        guard !isGenerating, !isPreparingSend else { return }
+    @discardableResult
+    func restoreDefaultPersonas() -> Bool {
+        guard !isGenerating, !isPreparingSend else { return false }
         var list = personas
         let existingIDs = Set(list.map(\.id))
         let missing = PersonaDefaults.all.filter { !existingIDs.contains($0.id) }
-        guard !missing.isEmpty else { return }
+        guard !missing.isEmpty else { return false }
+        let previousData = data
         list.insert(contentsOf: missing, at: 0)
         data.personas = list
-        _ = persist()
+        return persistPersonaChange(previousData: previousData)
     }
     var localReasoningTokens: Int { LocalModelCatalog.reasoningSize(data.lfmReasoningTokens) }
     func setLocalReasoningTokens(_ value: Int) {
@@ -946,8 +983,11 @@ final class AppStore: ObservableObject {
             var existingIDs = Set(data.conversations.map(\.id))
             var updated = data
             updated.conversations.append(contentsOf: pending.filter { existingIDs.insert($0.id).inserted })
-            try storage.save(updated)
+            let outcome = try storage.save(updated)
             data = updated
+            if outcome == .complete {
+                lastObservedPersonaSnapshot = PersonaStorageSnapshot(updated)
+            }
             try siriAssistant.acknowledge(Set(pending.map(\.id)))
         } catch {
             siriConfigurationError = "Les réponses de Siri n’ont pas encore pu être ajoutées à l’historique. Elles restent en attente ; réessaie en rouvrant Eudes."
@@ -1852,6 +1892,8 @@ final class AppStore: ObservableObject {
             }
             self.storage = storage
             data = loaded
+            lastObservedPersonaSnapshot = PersonaStorageSnapshot(loaded)
+            personaSaveFailed = false
             startupError = nil
             reloadAfterUnlock = false
             if protectedDataAvailable() { siriWhileLockedEnabled = siriAssistant?.isEnabled ?? false }
@@ -2054,17 +2096,62 @@ final class AppStore: ObservableObject {
         else { recoverPendingResponses() }
     }
 
+    /// Returns true when the workspace was saved, even if the separate persona
+    /// file could not be written: history and response tracking stay durable.
     @discardableResult private func persist() -> Bool {
-        guard let storage, startupError == nil else { return false }
+        persistOutcome() != .failed
+    }
+
+    @discardableResult private func persistOutcome() -> PersistOutcome {
+        guard let storage, startupError == nil else {
+            lastPersistOutcome = .failed
+            return .failed
+        }
         do {
-            try storage.save(data)
+            let outcome = try storage.save(data)
             syncSiriConfiguration()
-            return true
+            switch outcome {
+            case .complete:
+                lastObservedPersonaSnapshot = PersonaStorageSnapshot(data)
+                personaSaveFailed = false
+                lastPersistOutcome = .complete
+                return .complete
+            case .personasNotSaved:
+                let snapshot = PersonaStorageSnapshot(data)
+                if snapshot != lastObservedPersonaSnapshot {
+                    lastObservedPersonaSnapshot = snapshot
+                    personaSaveFailed = true
+                    notice = Self.personaSaveFailureMessage
+                }
+                lastPersistOutcome = .personasNotSaved
+                return .personasNotSaved
+            }
         } catch {
             if siriWhileLockedEnabled, applicationIsActive(), protectedDataAvailable() {
                 revokeSiriAccess(message: "L’accès de Siri a été désactivé car les nouveaux réglages n’ont pas pu être enregistrés. Réactive-le après avoir réessayé.")
             }
             notice = "L’enregistrement local a échoué. Les changements restent en mémoire : réessaie avant de fermer l’app."
+            lastPersistOutcome = .failed
+            return .failed
+        }
+    }
+
+    /// Persona edits are only accepted once their sidecar is durable; on failure
+    /// the in-memory change is undone and the workspace is restored to match.
+    private func persistPersonaChange(previousData: AppData, previousEphemeral: Conversation? = nil) -> Bool {
+        switch persistOutcome() {
+        case .complete:
+            return true
+        case .personasNotSaved:
+            data = previousData
+            if let previousEphemeral { ephemeralConversation = previousEphemeral }
+            _ = persistOutcome()
+            notice = Self.personaSaveFailureMessage
+            personaSaveFailed = true
+            return false
+        case .failed:
+            data = previousData
+            if let previousEphemeral { ephemeralConversation = previousEphemeral }
             return false
         }
     }
@@ -2554,7 +2641,15 @@ final class AppStore: ObservableObject {
         }
         data = imported
         draftWebSearchEnabled = false
-        guard persist() else { data = previous; return false }
+        let outcome = persistOutcome()
+        guard outcome == .complete else {
+            data = previous
+            if outcome == .personasNotSaved {
+                _ = persistOutcome()
+                notice = "La restauration a été annulée : les personas n’ont pas pu être enregistrés."
+            }
+            return false
+        }
         return true
     }
 
