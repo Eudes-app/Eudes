@@ -88,8 +88,10 @@ final class PrivateStorage {
         let personaData = try JSONEncoder().encode(PersonaState(data: data))
         let hadWorkspace = FileManager.default.fileExists(atPath: file.path)
         let hadPersona = FileManager.default.fileExists(atPath: personaFile.path)
-        let oldWorkspace = hadWorkspace ? (try? Data(contentsOf: file)) : nil
-        let oldPersona = hadPersona ? (try? Data(contentsOf: personaFile)) : nil
+        // A failed snapshot read must abort before staging: treating it as an absent
+        // workspace would make conflict detection skip the requested workspace write.
+        let oldWorkspace = hadWorkspace ? try Data(contentsOf: file) : nil
+        let oldPersona = hadPersona ? try Data(contentsOf: personaFile) : nil
 
         // Stage both files completely before publishing the commit marker. Recovery
         // completes every staged file, so a crash never exposes a mixed snapshot.
