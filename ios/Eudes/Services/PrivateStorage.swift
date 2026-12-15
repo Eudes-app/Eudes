@@ -19,6 +19,7 @@ final class PrivateStorage {
     private var personaStagingFile: URL { directory.appendingPathComponent(".personas.json.next") }
     private var transactionFile: URL { directory.appendingPathComponent(".storage-transaction") }
     private var preservePersonaFile = false
+    private(set) var personaMigrationFailed = false
     private let writePersonaData: ((Data, URL) throws -> Void)?
 
     private struct TransactionMarker: Codable {
@@ -65,6 +66,7 @@ final class PrivateStorage {
 
     func load() throws -> AppData {
         preservePersonaFile = false
+        personaMigrationFailed = false
         recoverPendingSaveIfNeeded()
         guard FileManager.default.fileExists(atPath: file.path) else { return AppData() }
         try protect(file)
@@ -72,10 +74,19 @@ final class PrivateStorage {
         guard data.schemaVersion == 1 else { throw EudesError.storage("Version de données non prises en charge.") }
         if let state = loadPersonaState() {
             state.apply(to: &data)
-        } else if !preservePersonaFile, hasLegacyPersonaData(data) {
+        } else if preservePersonaFile {
+            // An unreadable or unsupported sidecar stays authoritative; stale legacy
+            // fields that a fallback workspace may carry must not override it.
+            clearLegacyPersonaData(&data)
+        } else if hasLegacyPersonaData(data) {
             // Transparent migration from a v1 workspace that still carries persona fields.
-            // A migration write failure must not block readable history.
-            try? savePersonaState(PersonaState(data: data))
+            // A migration write failure must not block readable history, and the
+            // legacy fields stay in the workspace until the sidecar can be written.
+            do {
+                try savePersonaState(PersonaState(data: data))
+            } catch {
+                personaMigrationFailed = true
+            }
         }
         return data
     }
@@ -83,14 +94,12 @@ final class PrivateStorage {
     @discardableResult
     func save(_ data: AppData) throws -> SaveOutcome {
         clearOldTransactionIfNeeded()
-        // Persona fields live only in personas.json; older versions keep reading the workspace safely.
-        var workspace = data
-        workspace.personas = nil
-        workspace.selectedPersonaID = nil
-        for index in workspace.conversations.indices {
-            workspace.conversations[index].personaID = nil
-        }
-        let workspaceData = try JSONEncoder().encode(workspace)
+        let strippedWorkspace = try strippedWorkspaceData(data)
+        let hasValidPersonaFile = hasValidSchema1PersonaFile()
+        // Persona fields live only in personas.json; older versions keep reading
+        // the workspace safely. Until a valid sidecar exists, a workspace-only
+        // fallback must keep legacy fields so a failed save cannot erase them.
+        let workspaceData = hasValidPersonaFile ? strippedWorkspace : try JSONEncoder().encode(data)
         guard !preservePersonaFile, canReplacePersonaFile() else {
             // Keep an unsupported or unquarantined persona file intact; tell callers
             // that persona changes were not saved instead of reporting silent success.
@@ -116,6 +125,7 @@ final class PrivateStorage {
             try writeProtected(workspaceData, to: file)
             do {
                 try writePersona(personaData)
+                if !hasValidPersonaFile { try? writeProtected(strippedWorkspace, to: file) }
                 return .complete
             } catch {
                 return .personasNotSaved
@@ -146,6 +156,7 @@ final class PrivateStorage {
             try writeProtected(workspaceData, to: file)
             do {
                 try writePersona(personaData)
+                if !hasValidPersonaFile { try? writeProtected(strippedWorkspace, to: file) }
                 return .complete
             } catch {
                 return .personasNotSaved
@@ -197,6 +208,7 @@ final class PrivateStorage {
             return .complete
         }
         var workspaceApplied = false
+        var appliedWorkspaceData: Data?
         if FileManager.default.fileExists(atPath: workspaceStagingFile.path) {
             try protect(workspaceStagingFile)
             let staged = try Data(contentsOf: workspaceStagingFile)
@@ -208,21 +220,19 @@ final class PrivateStorage {
             if shouldApply {
                 try writeProtected(staged, to: file)
                 workspaceApplied = true
+                appliedWorkspaceData = staged
             }
         }
         var outcome: SaveOutcome = .complete
+        var personaPublished = false
         if FileManager.default.fileExists(atPath: personaStagingFile.path) {
             // Never publish staged personas without their workspace: PersonaState.apply
             // clears links absent from that snapshot, which would drop newer links.
             if workspaceApplied {
                 do {
                     try protect(personaStagingFile)
-                    let personaData = try Data(contentsOf: personaStagingFile)
-                    if let writePersonaData {
-                        try writePersonaData(personaData, personaFile)
-                    } else {
-                        try writeProtected(personaData, to: personaFile)
-                    }
+                    try writePersona(try Data(contentsOf: personaStagingFile))
+                    personaPublished = true
                 } catch {
                     // The workspace is already durable; keep it and drop the persona
                     // staging so a later launch cannot replay it unexpectedly.
@@ -231,6 +241,13 @@ final class PrivateStorage {
             } else {
                 outcome = .personasNotSaved
             }
+        }
+        if personaPublished, let appliedWorkspaceData,
+           let decoded = try? JSONDecoder().decode(AppData.self, from: appliedWorkspaceData),
+           hasLegacyPersonaData(decoded),
+           let stripped = try? strippedWorkspaceData(decoded) {
+            // The sidecar now owns persona state; keep the workspace free of it.
+            try? writeProtected(stripped, to: file)
         }
         cleanupTransactionFiles()
         return outcome
@@ -242,9 +259,31 @@ final class PrivateStorage {
 
     private func canReplacePersonaFile() -> Bool {
         guard FileManager.default.fileExists(atPath: personaFile.path) else { return true }
+        return hasValidSchema1PersonaFile()
+    }
+
+    private func hasValidSchema1PersonaFile() -> Bool {
         guard let data = try? Data(contentsOf: personaFile),
               let state = try? JSONDecoder().decode(PersonaState.self, from: data) else { return false }
         return state.schemaVersion == 1
+    }
+
+    private func strippedWorkspaceData(_ data: AppData) throws -> Data {
+        var workspace = data
+        workspace.personas = nil
+        workspace.selectedPersonaID = nil
+        for index in workspace.conversations.indices {
+            workspace.conversations[index].personaID = nil
+        }
+        return try JSONEncoder().encode(workspace)
+    }
+
+    private func clearLegacyPersonaData(_ data: inout AppData) {
+        data.personas = nil
+        data.selectedPersonaID = nil
+        for index in data.conversations.indices {
+            data.conversations[index].personaID = nil
+        }
     }
 
     private func cleanupTransactionFiles() {
@@ -259,6 +298,7 @@ final class PrivateStorage {
         } else {
             try writeProtected(personaData, to: personaFile)
         }
+        personaMigrationFailed = false
     }
 
     private func writeProtected(_ data: Data, to url: URL) throws {
@@ -315,7 +355,7 @@ final class PrivateStorage {
     }
 
     private func savePersonaState(_ state: PersonaState) throws {
-        try writeProtected(JSONEncoder().encode(state), to: personaFile)
+        try writePersona(try JSONEncoder().encode(state))
     }
 
     private func protect(_ value: URL) throws {

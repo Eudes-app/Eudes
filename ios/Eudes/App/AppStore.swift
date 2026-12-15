@@ -278,6 +278,7 @@ final class AppStore: ObservableObject {
     @Published private(set) var personaModelOverridden = false
     @Published private(set) var personaSaveFailed = false
     static let personaSaveFailureMessage = "Les modifications de personas n’ont pas pu être enregistrées. L’historique et les autres réglages restent conservés."
+    static let personaMigrationFailureMessage = "Les personas n’ont pas encore pu être séparés de l’historique. Ils restent conservés ; la migration sera réessayée."
 
     private enum PersistOutcome {
         case complete, personasNotSaved, failed
@@ -1579,6 +1580,7 @@ final class AppStore: ObservableObject {
     private let menuModeKey = "conversationMenuMode"
     private let menuIntroductionKey = "conversationMenuIntroductionV1Completed"
     private let storageDirectory: URL?
+    private let makeStorage: (URL?) throws -> PrivateStorage
     private let defaults: UserDefaults
     /// Case « Charger à l'ouverture d'Eudes », partagée avec l'écran Réglages.
     static let loadAtStartupKey = "lfm.loadAtStartup"
@@ -1601,6 +1603,7 @@ final class AppStore: ObservableObject {
          appleClient: any EudesAPIClient = AppleModelClient(),
          localModelClient: any EudesAPIClient = LocalModelClient(),
          appleAvailability: @escaping () -> AppleModelAvailability = AppleModelClient.availability,
+         storageFactory: ((URL?) throws -> PrivateStorage)? = nil,
          appleContextLimits: @escaping () -> ModelLimits = AppleModelClient.contextLimits,
          readKey: @escaping (UUID) throws -> String = { try KeychainStore().read($0) },
          responseContinuation: (any ResponseContinuationScheduling)? = nil,
@@ -1638,6 +1641,7 @@ final class AppStore: ObservableObject {
         self.protectedDataAvailable = protectedDataAvailable
         siriWhileLockedEnabled = self.siriAssistant?.isEnabled ?? false
         self.storageDirectory = storageDirectory
+        self.makeStorage = storageFactory ?? { try PrivateStorage(directory: $0) }
         self.defaults = defaults
         self.releaseLocalModel = releaseLocalModel
         self.isLocalModelInstalled = isLocalModelInstalled
@@ -1864,7 +1868,7 @@ final class AppStore: ObservableObject {
 
     func reload() {
         do {
-            let storage = try PrivateStorage(directory: storageDirectory)
+            let storage = try makeStorage(storageDirectory)
             var loaded = try storage.load()
             loaded.migrateServerResponseSettings()
             if loaded.personas == nil {
@@ -1893,7 +1897,10 @@ final class AppStore: ObservableObject {
             self.storage = storage
             data = loaded
             lastObservedPersonaSnapshot = PersonaStorageSnapshot(loaded)
-            personaSaveFailed = false
+            personaSaveFailed = storage.personaMigrationFailed
+            if storage.personaMigrationFailed {
+                notice = Self.personaMigrationFailureMessage
+            }
             startupError = nil
             reloadAfterUnlock = false
             if protectedDataAvailable() { siriWhileLockedEnabled = siriAssistant?.isEnabled ?? false }
