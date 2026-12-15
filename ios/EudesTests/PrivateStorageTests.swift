@@ -1864,6 +1864,8 @@ final class PrivateStorageTests: XCTestCase {
         XCTAssertEqual(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
         let file = directory.appendingPathComponent("workspace.json")
         XCTAssertEqual(try file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        let personaFile = directory.appendingPathComponent("personas.json")
+        XCTAssertEqual(try personaFile.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
         let json = try String(contentsOf: file, encoding: .utf8)
         XCTAssertFalse(json.contains("apiKey"))
     }

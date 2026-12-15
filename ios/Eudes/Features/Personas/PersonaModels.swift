@@ -235,7 +235,7 @@ enum PersonaAvatarState: Equatable, Sendable {
     case searching
 }
 
-/// Persona (agent personnalisé) stocké localement dans `workspace.json`.
+/// Persona (agent personnalisé) stocké localement dans `personas.json`, avec la sélection active et les liens des conversations.
 struct Persona: Identifiable, Codable, Equatable, Hashable, Sendable {
     var id = UUID()
     var name: String
