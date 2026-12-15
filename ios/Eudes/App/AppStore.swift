@@ -184,6 +184,7 @@ final class AppStore: ObservableObject {
     @Published private(set) var ephemeralSessionID: UUID?
     @Published private var ephemeralConversation: Conversation?
     @Published private var ephemeralRoute = EphemeralRoute()
+    private var ephemeralSavedConversationID: UUID?
     @Published private var ephemeralDraftImages: [ImageAttachment] = []
     @Published private var ephemeralDraftDocuments: [DocumentAttachment] = []
     @Published var pendingEphemeralExit: PendingEphemeralExitAction?
@@ -303,6 +304,28 @@ final class AppStore: ObservableObject {
     private func draftModel(for serverID: UUID) -> String? {
         let drafts = isEphemeralMode ? ephemeralRoute.draftModels : data.draftModels
         return drafts?[serverID.uuidString]
+    }
+
+    private struct SelectionContext {
+        let conversation: Conversation?
+        let serverID: UUID?
+        let localModelID: String?
+        let draftModels: [String: String]?
+    }
+
+    private var liveSelection: SelectionContext {
+        SelectionContext(conversation: current, serverID: effectiveSelectedServerID,
+                         localModelID: effectiveLocalModelID,
+                         draftModels: isEphemeralMode ? ephemeralRoute.draftModels : data.draftModels)
+    }
+
+    /// Siri is governed only by the saved selection. Temporary ephemeral selections
+    /// are never published to its Keychain snapshot; refreshes and expiration read here.
+    private var savedSelectionForSiri: SelectionContext {
+        let conversationID = isEphemeralMode ? ephemeralSavedConversationID : data.selectedConversationID
+        return SelectionContext(conversation: data.conversations.first { $0.id == conversationID },
+                                serverID: data.selectedServerID, localModelID: data.localModelID,
+                                draftModels: data.draftModels)
     }
 
     private func resolvePersonaRoute(
@@ -504,8 +527,9 @@ final class AppStore: ObservableObject {
         return persist()
     }
 
-    func savePersona(_ persona: Persona, activate: Bool = false) {
-        guard !isGenerating, !isPreparingSend else { return }
+    @discardableResult
+    func savePersona(_ persona: Persona, activate: Bool = false) -> Bool {
+        guard !isGenerating, !isPreparingSend else { return false }
         var normalized = persona
         normalized.name = normalized.name.trimmingCharacters(in: .whitespacesAndNewlines)
         if normalized.name.isEmpty { normalized.name = "Mon assistant" }
@@ -547,7 +571,9 @@ final class AppStore: ObservableObject {
             personaFallbackNotice = previousFallbackNotice
             personaMissingModelID = previousMissingModelID
             personaModelOverridden = previousOverridden
+            notice = "L’enregistrement du persona a échoué. Les modifications n’ont pas été conservées ; réessaie."
         }
+        return saved
     }
 
     @discardableResult
@@ -611,20 +637,30 @@ final class AppStore: ObservableObject {
     /// Modèle local sélectionné dans le catalogue. Lu SANS construire de profil :
     /// `selectedServer` l'utilise, donc l'appeler ici provoquerait une récursion infinie.
     var localModel: LocalModelCatalog.Model {
-        resolvedLocalModel(for: current)
+        selectedLocalModel(for: liveSelection)
     }
 
-    private func resolvedLocalModel(for conversation: Conversation?) -> LocalModelCatalog.Model {
+    private func selectedLocalModel(for selection: SelectionContext) -> LocalModelCatalog.Model {
         // Une conversation locale conserve son propre modèle, même si une autre
         // conversation a changé le modèle local global entre-temps.
-        if let conversation,
+        if let conversation = selection.conversation,
            conversation.serverID == ServerProfile.lfmTextID || conversation.serverID == ServerProfile.lfmVisionID,
            let model = installedLocalModel(withID: conversation.model) {
             return model
         }
-        let stored = effectiveLocalModelID.flatMap { id in LocalModelCatalog.models.first { $0.id == id } }
+        let stored = selection.localModelID.flatMap { id in LocalModelCatalog.models.first { $0.id == id } }
         guard let stored else { return LocalModelCatalog.text }
         return stored
+    }
+
+    private func resolvedLocalModel(for conversation: Conversation?) -> LocalModelCatalog.Model {
+        let selection = SelectionContext(
+            conversation: conversation,
+            serverID: effectiveSelectedServerID,
+            localModelID: effectiveLocalModelID,
+            draftModels: isEphemeralMode ? ephemeralRoute.draftModels : data.draftModels
+        )
+        return selectedLocalModel(for: selection)
     }
 
     private func effectiveModel(for conversation: Conversation) -> String {
@@ -689,7 +725,8 @@ final class AppStore: ObservableObject {
         guard let model = LocalModelCatalog.models.first(where: { $0.id == id }) else { return }
         let installed = Set(LocalModelCatalog.models.filter { LocalModelDownloads.isInstalled($0) }.map(\.id))
         let replacement = LocalModelCatalog.replacement(afterRemoving: id, installed: installed)
-        let wasStored = effectiveLocalModelID == id
+        let savedUsesDeleted = data.localModelID == id
+        let ephemeralUsesDeleted = isEphemeralMode && ephemeralRoute.localModelID == id
         // Le refus ne vaut que si Eudes tourne sur le profil local : avec Apple ou un
         // serveur sélectionné, le modèle local n'est pas utilisé et peut disparaître.
         let inUse = selectedServer?.isLocalLFM == true
@@ -703,12 +740,30 @@ final class AppStore: ObservableObject {
             catch { throw LocalModelRemovalError.failed(error.localizedDescription) }
         }
 
-        if wasStored, let replacement {
+        let replacementProfileID = replacement.map {
+            $0.supportsImages ? ServerProfile.lfmVisionID : ServerProfile.lfmTextID
+        }
+        // Sauvegardé et éphémère peuvent pointer sur des modèles différents : chaque
+        // sélection est réparée indépendamment, sans publier la route temporaire.
+        if savedUsesDeleted {
             resetModelLoading()
-            let profileID = replacement.supportsImages ? ServerProfile.lfmVisionID : ServerProfile.lfmTextID
-            // Le profil local suit la capacité du remplaçant : un profil « texte » ne doit
-            // pas se retrouver avec un modèle de vision, et inversement.
-            if isEphemeralMode {
+            if let replacement, let profileID = replacementProfileID {
+                data.localModelID = replacement.id
+                if data.selectedServerID == ServerProfile.lfmTextID || data.selectedServerID == ServerProfile.lfmVisionID {
+                    data.selectedServerID = profileID
+                    if let index = currentIndex {
+                        stampLegacyReasoningSources(at: index)
+                        data.conversations[index].serverID = profileID
+                        data.conversations[index].model = replacement.id
+                    }
+                }
+            } else {
+                data.localModelID = nil
+            }
+        }
+        if ephemeralUsesDeleted {
+            resetModelLoading()
+            if let replacement, let profileID = replacementProfileID {
                 ephemeralRoute.localModelID = replacement.id
                 if ephemeralRoute.serverID == ServerProfile.lfmTextID || ephemeralRoute.serverID == ServerProfile.lfmVisionID {
                     ephemeralRoute.serverID = profileID
@@ -720,39 +775,30 @@ final class AppStore: ObservableObject {
                     }
                 }
             } else {
-                data.localModelID = replacement.id
-                if data.selectedServerID == ServerProfile.lfmTextID || data.selectedServerID == ServerProfile.lfmVisionID {
-                    data.selectedServerID = profileID
-                    if let index = currentIndex {
-                        stampLegacyReasoningSources(at: index)
-                        data.conversations[index].serverID = profileID
-                        data.conversations[index].model = replacement.id
-                    }
-                }
-            }
-        } else if wasStored {
-            // Aucun remplaçant et le profil local n'est pas utilisé : on oublie le modèle
-            // au lieu de laisser un identifiant qui ne correspond plus à aucun fichier.
-            if isEphemeralMode {
                 ephemeralRoute.localModelID = nil
-            } else {
-                data.localModelID = nil
             }
         }
-        if !isEphemeralMode { _ = persist() }
+        if !isEphemeralMode || savedUsesDeleted { _ = persist() }
     }
 
     var localContextTokens: Int {
+        localContextTokens(for: liveSelection)
+    }
+
+    private func localContextTokens(for selection: SelectionContext) -> Int {
         // `localContextStoredTokens` vaut « Automatique » quand rien n'est enregistré :
         // résoudre la valeur brute laissait la fenêtre réelle à 4 096 alors que l'écran
         // affichait « Automatique (16 384 tokens) ».
         // « Automatique » se résout en lisant l'en-tête GGUF : passer par le cache, sinon
         // chaque accès à `selectedServer` (des dizaines par frappe) relisait le fichier.
+        let id = selection.conversation?.serverID ?? selection.serverID
+        let modelID: String? = (id == ServerProfile.lfmTextID || id == ServerProfile.lfmVisionID)
+            ? selectedLocalModel(for: selection).id : nil
         let stored = localContextStoredTokens
         guard stored == LocalModelCatalog.automaticContext else {
-            return LocalModelCatalog.resolvedContextSize(stored, modelID: localModelIdentifier)
+            return LocalModelCatalog.resolvedContextSize(stored, modelID: modelID)
         }
-        return automaticContextTokens
+        return LocalModelCatalog.automaticTokens(for: LocalModelCatalog.models.first { $0.id == modelID })
     }
     /// Valeur stockée, `automaticContext` compris : ce que le sélecteur doit afficher.
     var localContextStoredTokens: Int {
@@ -1020,8 +1066,10 @@ final class AppStore: ObservableObject {
     }
 
     private func configureSiriAssistant(_ service: SiriAssistantService) throws {
-        guard let profile = selectedServer, !currentModel.isEmpty else { throw EudesShortcutError.noModel }
-        try service.configure(profile: profile, model: currentModel,
+        let selection = savedSelectionForSiri
+        let model = model(for: selection)
+        guard let profile = serverProfile(for: selection), !model.isEmpty else { throw EudesShortcutError.noModel }
+        try service.configure(profile: profile, model: model,
                               key: credential(for: profile), maxTokens: data.requestedMaxTokens,
                               voiceInstruction: VoiceResponseInstruction.selected(defaults: defaults))
     }
@@ -1829,22 +1877,22 @@ final class AppStore: ObservableObject {
         if isEphemeralMode { return ephemeralConversation }
         return data.conversations.first { $0.id == data.selectedConversationID }
     }
-    var selectedServer: ServerProfile? {
-        let id = current?.serverID ?? effectiveSelectedServerID
+    private func serverProfile(for selection: SelectionContext) -> ServerProfile? {
+        let id = selection.conversation?.serverID ?? selection.serverID
         if id == ServerProfile.lfmTextID || id == ServerProfile.lfmVisionID {
             // Le modèle vient du catalogue : le profil texte/vision ne sert plus qu'à router.
-            let selected = localModel
+            let selected = selectedLocalModel(for: selection)
             var profile = selected.supportsImages ? ServerProfile.lfmVision : ServerProfile.lfmText
             profile.model = selected.id
             profile.availableModels = [selected.id]
             profile.systemInstruction = data.systemPrompt
             profile.creativity = data.temperature
-            profile.localContextTokens = localContextTokens
+            profile.localContextTokens = localContextTokens(for: selection)
             profile.localReasoningTokens = localReasoningTokens
             return profile
         }
         if id == ServerProfile.appleID {
-            guard current != nil || appleStatus == .available else { return nil }
+            guard selection.conversation != nil || appleStatus == .available else { return nil }
             var profile = ServerProfile.apple
             profile.systemInstruction = data.systemPrompt
             profile.creativity = data.temperature
@@ -1854,12 +1902,21 @@ final class AppStore: ObservableObject {
         }
         return data.servers.first { $0.id == id }
     }
-    var currentModel: String {
-        if let current,
-           current.serverID == ServerProfile.lfmTextID || current.serverID == ServerProfile.lfmVisionID {
-            return localModel.id
+    var selectedServer: ServerProfile? {
+        serverProfile(for: liveSelection)
+    }
+    private func model(for selection: SelectionContext) -> String {
+        if let conversation = selection.conversation,
+           conversation.serverID == ServerProfile.lfmTextID || conversation.serverID == ServerProfile.lfmVisionID {
+            return selectedLocalModel(for: selection).id
         }
-        return current?.model ?? selectedServer.flatMap { draftModel(for: $0.id) ?? $0.model } ?? ""
+        if let conversation = selection.conversation { return conversation.model }
+        return serverProfile(for: selection).flatMap { profile in
+            selection.draftModels?[profile.id.uuidString] ?? profile.model
+        } ?? ""
+    }
+    var currentModel: String {
+        model(for: liveSelection)
     }
 
     /// Le nom que montre la pilule du chat : le libellé du catalogue pour un modèle
@@ -2443,6 +2500,7 @@ final class AppStore: ObservableObject {
         resetModelLoading()
         stop(reason: .conversationChanged)
         pendingEphemeralExit = nil
+        if !isEphemeralMode { ephemeralSavedConversationID = data.selectedConversationID }
         isEphemeralMode = true
         ephemeralSessionID = UUID()
         ephemeralConversation = nil
@@ -2496,6 +2554,7 @@ final class AppStore: ObservableObject {
         // Le composeur repart de zéro : un résultat d’amélioration lancé dans la
         // session éphémère ne doit pas réapparaître dans un brouillon normal.
         composerEntryID = UUID()
+        syncSiriConfiguration()
         return true
     }
 
@@ -2546,6 +2605,7 @@ final class AppStore: ObservableObject {
         isEphemeralMode = false
         ephemeralSessionID = nil
         ephemeralConversation = nil
+        ephemeralSavedConversationID = nil
         ephemeralRoute = EphemeralRoute()
         ephemeralDraftImages = []
         ephemeralDraftDocuments = []

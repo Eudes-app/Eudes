@@ -420,8 +420,9 @@ struct PersonaEditorView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Enregistrer") {
-                        store.savePersona(draft, activate: activateOnSave)
-                        dismiss()
+                        if store.savePersona(draft, activate: activateOnSave) {
+                            dismiss()
+                        }
                     }
                     .fontWeight(.semibold)
                     .disabled(draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
