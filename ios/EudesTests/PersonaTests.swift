@@ -409,6 +409,103 @@ final class PersonaTests: XCTestCase {
     }
 
     @MainActor
+    func testFailedPersonaSaveRollsBackLinkedConversationRoutes() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-rollback-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let suite = "eudes.persona.rollback.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let oldServer = ServerProfile(name: "Ancien serveur", baseURL: "https://example.invalid/v1", model: "alpha")
+        let newServer = ServerProfile(name: "Nouveau serveur", baseURL: "https://example.invalid/v2", model: "beta")
+        let shared = Persona(
+            name: "Partagé",
+            subtitle: "Utilisé dans plusieurs chats",
+            avatar: PersonaAvatar(shape: .round, expression: .happy, accessory: .none, tint: .indigo),
+            systemInstruction: "Consigne partagée.",
+            creativity: 0.5,
+            modelTarget: .server(serverID: oldServer.id, model: "alpha")
+        )
+        var active = Conversation(serverID: oldServer.id, model: "alpha")
+        active.personaID = shared.id
+        var background = Conversation(serverID: oldServer.id, model: "alpha")
+        background.personaID = shared.id
+
+        var data = AppData()
+        data.personas = PersonaDefaults.all + [shared]
+        data.servers = [oldServer, newServer]
+        data.conversations = [active, background]
+        data.selectedConversationID = active.id
+        data.selectedServerID = oldServer.id
+        data.selectedPersonaID = shared.id
+        try PrivateStorage(directory: dir).save(data)
+
+        let store = AppStore(storageDirectory: dir, defaults: defaults)
+        let workspaceURL = dir.appendingPathComponent("workspace.json")
+        try FileManager.default.removeItem(at: workspaceURL)
+        try FileManager.default.createDirectory(at: workspaceURL, withIntermediateDirectories: false)
+
+        var edited = try XCTUnwrap(store.personas.first { $0.id == shared.id })
+        edited.modelTarget = .server(serverID: newServer.id, model: "beta")
+        store.savePersona(edited)
+
+        XCTAssertNotNil(store.notice)
+        XCTAssertEqual(store.personas.first { $0.id == shared.id }?.modelTarget, .server(serverID: oldServer.id, model: "alpha"))
+        for conversationID in [active.id, background.id] {
+            let stored = try XCTUnwrap(store.data.conversations.first { $0.id == conversationID })
+            XCTAssertEqual(stored.serverID, oldServer.id)
+            XCTAssertEqual(stored.model, "alpha")
+        }
+        XCTAssertEqual(store.selectedServer?.id, oldServer.id)
+        XCTAssertEqual(store.currentModel, "alpha")
+    }
+
+    @MainActor
+    func testVoiceShortcutPersistsActivePersona() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-voice-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let suite = "eudes.persona.voice.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let remote = ServerProfile(name: "Serveur test", baseURL: "https://example.invalid/v1", model: "vision-local",
+                                   systemInstruction: "Consigne du serveur.")
+        let persona = Persona(
+            name: "Guide vocal",
+            subtitle: "Réponses courtes",
+            avatar: PersonaAvatar(shape: .round, expression: .happy, accessory: .none, tint: .sage),
+            systemInstruction: "Réponds comme un guide concis.",
+            creativity: 0.4,
+            modelTarget: .current
+        )
+        var data = AppData()
+        data.personas = PersonaDefaults.all + [persona]
+        data.servers = [remote]
+        data.selectedServerID = remote.id
+        data.selectedPersonaID = persona.id
+        try PrivateStorage(directory: dir).save(data)
+
+        let client = PersonaInstructionRecordingClient()
+        let store = AppStore(storageDirectory: dir, defaults: defaults, client: client,
+                             readKey: { _ in "" }, responseContinuation: NoResponseContinuation(),
+                             applicationIsActive: { true }, protectedDataAvailable: { true })
+        let answer = try await store.answerShortcut("Quelle heure est-il ?")
+        XCTAssertEqual(answer, "Réponse vocale fictive")
+
+        let prompts = await client.prompts
+        let expected = VoiceResponseInstruction.appending(
+            to: persona.systemInstruction,
+            voiceInstruction: VoiceResponseInstruction.selected(defaults: defaults)
+        )
+        XCTAssertEqual(prompts.last, expected)
+        XCTAssertEqual(store.current?.personaID, persona.id)
+        let persisted = try PrivateStorage(directory: dir).load()
+        XCTAssertEqual(persisted.conversations.first?.personaID, persona.id)
+        let reopened = AppStore(storageDirectory: dir, defaults: defaults, client: client, readKey: { _ in "" })
+        XCTAssertEqual(reopened.activePersona?.id, persona.id)
+    }
+
+    @MainActor
     func testGenerationAndRetryUseInstalledFallbackModel() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-generation-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -465,5 +562,17 @@ private final class PersonaModelRecordingClient: EudesAPIClient {
 
     @MainActor private func record(_ model: String) {
         seenModels.append(model)
+    }
+}
+
+private actor PersonaInstructionRecordingClient: EudesAPIClient {
+    private(set) var prompts: [String] = []
+
+    func models(profile: ServerProfile, key: String) async throws -> [String] { [profile.model] }
+
+    func stream(profile: ServerProfile, key: String, model: String, messages: [ChatMessage], systemPrompt: String,
+                temperature: Double, maxTokens: Int?, onText: @escaping @MainActor (String) -> Void) async throws {
+        prompts.append(systemPrompt)
+        await onText("Réponse vocale fictive")
     }
 }
