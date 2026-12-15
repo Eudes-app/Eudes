@@ -3050,7 +3050,14 @@ final class AppStore: ObservableObject {
             })
         }
         let conversation = updatedActive
-        let baseInstruction = resolvedInstruction(for: conversation, profile: profile)
+        // En éphémère, une conversation vocale conservée dans l'historique utilise le
+        // persona temporaire de la session pour sa génération, sans lien persona durable.
+        var personaConversation = conversation
+        if isEphemeralMode, personaConversation.personaID == nil,
+           searchQuestion?.isVoiceRequest == true {
+            personaConversation.personaID = ephemeralRoute.personaID
+        }
+        let baseInstruction = resolvedInstruction(for: personaConversation, profile: profile)
         let hasPreviousEvidence = history.contains { $0.webContext != nil } || resumed?.webContext != nil
         let voiceInstruction = searchQuestion?.isVoiceRequest == true
             ? VoiceResponseInstruction.selected(defaults: defaults) : nil
@@ -3062,7 +3069,7 @@ final class AppStore: ObservableObject {
         let prompt = voiceInstruction.map {
             VoiceResponseInstruction.appending(to: evidencePrompt, voiceInstruction: $0)
         } ?? evidencePrompt
-        let temperature = resolvedCreativity(for: conversation, profile: profile)
+        let temperature = resolvedCreativity(for: personaConversation, profile: profile)
         let maxTokens = data.requestedMaxTokens
         let maximumToolCalls = webToolCallLimit
         generation = Task { [weak self] in
