@@ -1,4 +1,5 @@
 import XCTest
+import CryptoKit
 @testable import Eudes
 
 final class PersonaTests: XCTestCase {
@@ -484,6 +485,7 @@ final class PersonaTests: XCTestCase {
         oldData.selectedPersonaID = oldPersona.id
         let storage = try PrivateStorage(directory: dir)
         try storage.save(oldData)
+        let oldWorkspace = try Data(contentsOf: dir.appendingPathComponent("workspace.json"))
 
         let newPersona = Persona(
             name: "Coach cuisine",
@@ -506,10 +508,9 @@ final class PersonaTests: XCTestCase {
 
         // Simule une coupure après le remplacement de workspace.json mais avant personas.json.
         try newWorkspace.write(to: dir.appendingPathComponent("workspace.json"), options: .atomic)
+        try writeTransactionMarker(in: dir, previousWorkspace: oldWorkspace)
         try newWorkspace.write(to: dir.appendingPathComponent(".workspace.json.next"), options: .atomic)
         try newPersonas.write(to: dir.appendingPathComponent(".personas.json.next"), options: .atomic)
-        try Data("eudes-storage-transaction-v1".utf8)
-            .write(to: dir.appendingPathComponent(".storage-transaction"), options: .atomic)
 
         let recovered = try storage.load()
         XCTAssertEqual(recovered.personas, newData.personas)
@@ -517,6 +518,72 @@ final class PersonaTests: XCTestCase {
         XCTAssertEqual(recovered.conversations.map(\.id), [newConversation.id])
         XCTAssertEqual(recovered.conversations.first?.personaID, newPersona.id)
         XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent("personas.json")), newPersonas)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent(".storage-transaction").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent(".workspace.json.next").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent(".personas.json.next").path))
+    }
+
+    @MainActor
+    func testInterruptedSavePreservesOlderVersionWorkspaceChangesDuringRecovery() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-conflict-\(UUID().uuidString)")
+        let stagedDir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-conflict-staged-\(UUID().uuidString)")
+        defer {
+            try? FileManager.default.removeItem(at: dir)
+            try? FileManager.default.removeItem(at: stagedDir)
+        }
+        var oldData = AppData()
+        oldData.personas = [PersonaDefaults.quotidien]
+        oldData.selectedPersonaID = PersonaDefaults.quotidienID
+        let storage = try PrivateStorage(directory: dir)
+        try storage.save(oldData)
+        let oldWorkspace = try Data(contentsOf: dir.appendingPathComponent("workspace.json"))
+
+        let newPersona = Persona(
+            name: "Coach cuisine",
+            subtitle: "Recettes simples",
+            avatar: PersonaAvatar(shape: .cat, expression: .happy, accessory: .leaf, tint: .sage),
+            systemInstruction: "Propose des recettes en 5 étapes.",
+            creativity: PersonaStyle.creative.temperature,
+            modelTarget: .automatic(role: .conversation)
+        )
+        let newConversation = Conversation(serverID: ServerProfile.lfmTextID, model: LocalModelCatalog.text.id,
+                                           personaID: newPersona.id)
+        var newData = AppData()
+        newData.personas = PersonaDefaults.all + [newPersona]
+        newData.selectedPersonaID = newPersona.id
+        newData.conversations = [newConversation]
+        newData.selectedConversationID = newConversation.id
+        try PrivateStorage(directory: stagedDir).save(newData)
+        let newWorkspace = try Data(contentsOf: stagedDir.appendingPathComponent("workspace.json"))
+        let newPersonas = try Data(contentsOf: stagedDir.appendingPathComponent("personas.json"))
+
+        try newWorkspace.write(to: dir.appendingPathComponent("workspace.json"), options: .atomic)
+        try writeTransactionMarker(in: dir, previousWorkspace: oldWorkspace)
+        try newWorkspace.write(to: dir.appendingPathComponent(".workspace.json.next"), options: .atomic)
+        try newPersonas.write(to: dir.appendingPathComponent(".personas.json.next"), options: .atomic)
+
+        // Une version antérieure enregistre son propre historique pendant la transaction restée en attente.
+        let added = Conversation(title: "Conversation ancienne version", serverID: ServerProfile.lfmTextID,
+                                 model: LocalModelCatalog.text.id)
+        try simulateOlderVersionSave(in: dir) { workspace in
+            var conversations = workspace["conversations"] as? [[String: Any]] ?? []
+            conversations.append([
+                "id": added.id.uuidString,
+                "title": added.title,
+                "serverID": added.serverID.uuidString,
+                "model": added.model,
+                "messages": [],
+                "updatedAt": 0
+            ])
+            workspace["conversations"] = conversations
+        }
+
+        let recovered = try storage.load()
+        XCTAssertEqual(Set(recovered.conversations.map(\.id)), Set([newConversation.id, added.id]))
+        XCTAssertEqual(recovered.conversations.first { $0.id == newConversation.id }?.personaID, newPersona.id)
+        XCTAssertNil(recovered.conversations.first { $0.id == added.id }?.personaID)
+        XCTAssertEqual(recovered.personas, newData.personas)
+        XCTAssertEqual(recovered.selectedPersonaID, newPersona.id)
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent(".storage-transaction").path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent(".workspace.json.next").path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent(".personas.json.next").path))
@@ -575,21 +642,40 @@ final class PersonaTests: XCTestCase {
         XCTAssertEqual(reloaded.personas, data.personas)
         XCTAssertEqual(reloaded.conversations.first?.personaID, custom.id)
 
+        // Un schéma inconnu reste en place et n'est jamais remplacé par un état par défaut.
         let future = Data("{\"schemaVersion\":2,\"conversationPersonaIDs\":{}}".utf8)
         try future.write(to: personaURL, options: .atomic)
         let futureLoaded = try storage.load()
         XCTAssertEqual(futureLoaded.conversations.map(\.id), [conversation.id])
         XCTAssertNil(futureLoaded.personas)
+        XCTAssertEqual(try Data(contentsOf: personaURL), future)
         let futureFiles = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
-        let futureBackup = try XCTUnwrap(futureFiles.first {
-            $0.lastPathComponent.hasPrefix("personas.corrupt-") && $0.pathExtension == "json" && $0 != backup
-        })
-        XCTAssertEqual(try Data(contentsOf: futureBackup), future)
+        XCTAssertEqual(futureFiles.filter { $0.lastPathComponent.hasPrefix("personas.corrupt-") }.count, 1)
+
+        // L'historique reste enregistrable sans écraser le fichier personas inconnu.
+        try storage.save(data)
+        XCTAssertEqual(try Data(contentsOf: personaURL), future)
+        let afterSave = try storage.load()
+        XCTAssertEqual(afterSave.conversations.map(\.id), [conversation.id])
+        XCTAssertNil(afterSave.personas)
     }
 
     private func jsonObject(at url: URL) throws -> [String: Any] {
         let data = try Data(contentsOf: url)
         return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    private func writeTransactionMarker(in directory: URL, previousWorkspace: Data?) throws {
+        let marker: [String: Any] = [
+            "schemaVersion": 1,
+            "previousWorkspaceDigest": previousWorkspace.map { sha256Hex($0) } ?? NSNull()
+        ]
+        try JSONSerialization.data(withJSONObject: marker)
+            .write(to: directory.appendingPathComponent(".storage-transaction"), options: .atomic)
+    }
+
+    private func sha256Hex(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
     private func simulateOlderVersionSave(in directory: URL,

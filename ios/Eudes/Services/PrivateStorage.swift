@@ -1,7 +1,8 @@
 import Foundation
 import Security
+import CryptoKit
 
-struct PrivateStorage {
+final class PrivateStorage {
     private let directory: URL
     private var file: URL { directory.appendingPathComponent("workspace.json") }
     // Separate from workspace.json so an older version that rewrites the workspace cannot erase personas.
@@ -9,6 +10,12 @@ struct PrivateStorage {
     private var workspaceStagingFile: URL { directory.appendingPathComponent(".workspace.json.next") }
     private var personaStagingFile: URL { directory.appendingPathComponent(".personas.json.next") }
     private var transactionFile: URL { directory.appendingPathComponent(".storage-transaction") }
+    private var preservePersonaFile = false
+
+    private struct TransactionMarker: Codable {
+        var schemaVersion = 1
+        var previousWorkspaceDigest: String?
+    }
 
     private struct PersonaState: Codable {
         var schemaVersion = 1
@@ -47,6 +54,7 @@ struct PrivateStorage {
     }
 
     func load() throws -> AppData {
+        preservePersonaFile = false
         try recoverPendingSaveIfNeeded()
         guard FileManager.default.fileExists(atPath: file.path) else { return AppData() }
         try protect(file)
@@ -54,7 +62,7 @@ struct PrivateStorage {
         guard data.schemaVersion == 1 else { throw EudesError.storage("Version de données non prise en charge.") }
         if let state = loadPersonaState() {
             state.apply(to: &data)
-        } else if hasLegacyPersonaData(data) {
+        } else if !preservePersonaFile, hasLegacyPersonaData(data) {
             // Transparent migration from a v1 workspace that still carries persona fields.
             // A migration write failure must not block readable history.
             try? savePersonaState(PersonaState(data: data))
@@ -72,6 +80,11 @@ struct PrivateStorage {
             workspace.conversations[index].personaID = nil
         }
         let workspaceData = try JSONEncoder().encode(workspace)
+        guard !preservePersonaFile, canReplacePersonaFile() else {
+            // Keep an unsupported or unquarantined persona file intact; history stays writable.
+            try writeProtected(workspaceData, to: file)
+            return
+        }
         let personaData = try JSONEncoder().encode(PersonaState(data: data))
         let hadWorkspace = FileManager.default.fileExists(atPath: file.path)
         let hadPersona = FileManager.default.fileExists(atPath: personaFile.path)
@@ -83,7 +96,8 @@ struct PrivateStorage {
         do {
             try writeProtected(workspaceData, to: workspaceStagingFile)
             try writeProtected(personaData, to: personaStagingFile)
-            try writeProtected(Data("eudes-storage-transaction-v1".utf8), to: transactionFile)
+            let marker = TransactionMarker(previousWorkspaceDigest: oldWorkspace.map { digest($0) })
+            try writeProtected(JSONEncoder().encode(marker), to: transactionFile)
         } catch {
             cleanupTransactionFiles()
             throw error
@@ -108,15 +122,38 @@ struct PrivateStorage {
 
     private func finalizePendingTransaction() throws {
         try protect(transactionFile)
+        let marker = try? JSONDecoder().decode(TransactionMarker.self, from: Data(contentsOf: transactionFile))
         if FileManager.default.fileExists(atPath: workspaceStagingFile.path) {
             try protect(workspaceStagingFile)
-            try writeProtected(Data(contentsOf: workspaceStagingFile), to: file)
+            let staged = try Data(contentsOf: workspaceStagingFile)
+            var shouldApply = true
+            if let marker {
+                let currentDigest = (try? Data(contentsOf: file)).map { digest($0) }
+                shouldApply = currentDigest == marker.previousWorkspaceDigest
+                    || currentDigest == digest(staged)
+            }
+            // A workspace saved by an older version after the interruption is newer
+            // history than the staged snapshot and must not be overwritten.
+            if shouldApply {
+                try writeProtected(staged, to: file)
+            }
         }
         if FileManager.default.fileExists(atPath: personaStagingFile.path) {
             try protect(personaStagingFile)
             try writeProtected(Data(contentsOf: personaStagingFile), to: personaFile)
         }
         cleanupTransactionFiles()
+    }
+
+    private func digest(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func canReplacePersonaFile() -> Bool {
+        guard FileManager.default.fileExists(atPath: personaFile.path) else { return true }
+        guard let data = try? Data(contentsOf: personaFile),
+              let state = try? JSONDecoder().decode(PersonaState.self, from: data) else { return false }
+        return state.schemaVersion == 1
     }
 
     private func restoreAfterFailedCommit(workspace: Data?, hadWorkspace: Bool,
@@ -157,27 +194,44 @@ struct PrivateStorage {
 
     private func loadPersonaState() -> PersonaState? {
         guard FileManager.default.fileExists(atPath: personaFile.path) else { return nil }
+        let data: Data
         do {
             try protect(personaFile)
-            let state = try JSONDecoder().decode(PersonaState.self, from: Data(contentsOf: personaFile))
-            guard state.schemaVersion == 1 else { throw EudesError.storage("Version de données non prise en charge.") }
+            data = try Data(contentsOf: personaFile)
+        } catch {
+            // Transient read or protection error: keep the file in place and history readable.
+            preservePersonaFile = true
+            return nil
+        }
+        do {
+            let state = try JSONDecoder().decode(PersonaState.self, from: data)
+            guard state.schemaVersion == 1 else {
+                // An unknown schema is authoritative and must not be replaced by defaults.
+                preservePersonaFile = true
+                return nil
+            }
             return state
         } catch {
-            quarantinePersonaFile()
+            if !quarantinePersonaFile() {
+                preservePersonaFile = true
+            }
             return nil
         }
     }
 
-    private func quarantinePersonaFile() {
-        guard FileManager.default.fileExists(atPath: personaFile.path) else { return }
+    private func quarantinePersonaFile() -> Bool {
+        guard FileManager.default.fileExists(atPath: personaFile.path) else { return true }
         let backup = directory.appendingPathComponent("personas.corrupt-\(UUID().uuidString).json")
         do {
             try FileManager.default.moveItem(at: personaFile, to: backup)
             try? protect(backup)
+            return true
         } catch {
             if (try? FileManager.default.copyItem(at: personaFile, to: backup)) != nil {
                 try? protect(backup)
+                return true
             }
+            return false
         }
     }
 
