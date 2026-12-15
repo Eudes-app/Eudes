@@ -506,6 +506,66 @@ final class PersonaTests: XCTestCase {
     }
 
     @MainActor
+    func testVoiceShortcutDuringEphemeralSessionDoesNotPersistTemporaryPersonaLink() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-voice-ephemeral-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let suite = "eudes.persona.voice.ephemeral.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let oldServer = ServerProfile(name: "Ancien serveur", baseURL: "https://example.invalid/v1", model: "alpha")
+        let newServer = ServerProfile(name: "Nouveau serveur", baseURL: "https://example.invalid/v2", model: "beta")
+        let shared = Persona(
+            name: "Guide vocal",
+            subtitle: "Réponses courtes",
+            avatar: PersonaAvatar(shape: .round, expression: .happy, accessory: .none, tint: .sage),
+            systemInstruction: "Réponds comme un guide concis.",
+            creativity: 0.4,
+            modelTarget: .current
+        )
+        var data = AppData()
+        data.personas = PersonaDefaults.all + [shared]
+        data.servers = [oldServer, newServer]
+        data.selectedServerID = oldServer.id
+        try PrivateStorage(directory: dir).save(data)
+
+        let client = PersonaInstructionRecordingClient()
+        let store = AppStore(storageDirectory: dir, defaults: defaults, client: client,
+                             readKey: { _ in "" }, responseContinuation: NoResponseContinuation(),
+                             applicationIsActive: { true }, protectedDataAvailable: { true })
+        store.startEphemeralConversation()
+        store.selectPersona(shared.id)
+        XCTAssertEqual(store.activePersona?.id, shared.id)
+
+        let answer = try await store.answerShortcut("Quelle heure est-il ?")
+        XCTAssertEqual(answer, "Réponse vocale fictive")
+        let prompts = await client.prompts
+        let expected = VoiceResponseInstruction.appending(
+            to: shared.systemInstruction,
+            voiceInstruction: VoiceResponseInstruction.selected(defaults: defaults)
+        )
+        XCTAssertEqual(prompts.last, expected)
+        XCTAssertNil(store.data.selectedPersonaID)
+        XCTAssertTrue(store.isEphemeralMode)
+
+        let persisted = try PrivateStorage(directory: dir).load()
+        let voiceConversation = try XCTUnwrap(persisted.conversations.first)
+        XCTAssertNil(voiceConversation.personaID)
+        XCTAssertEqual(voiceConversation.serverID, oldServer.id)
+        XCTAssertEqual(voiceConversation.model, "alpha")
+
+        // Après la session éphémère, modifier la cible du persona ne re-route pas la conversation vocale.
+        store.discardEphemeralConversation()
+        var edited = try XCTUnwrap(store.personas.first { $0.id == shared.id })
+        edited.modelTarget = .server(serverID: newServer.id, model: "beta")
+        store.savePersona(edited)
+        let afterEdit = try XCTUnwrap(try PrivateStorage(directory: dir).load().conversations.first)
+        XCTAssertEqual(afterEdit.serverID, oldServer.id)
+        XCTAssertEqual(afterEdit.model, "alpha")
+        XCTAssertNil(afterEdit.personaID)
+    }
+
+    @MainActor
     func testGenerationAndRetryUseInstalledFallbackModel() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-generation-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
