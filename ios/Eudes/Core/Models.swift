@@ -480,6 +480,7 @@ struct Conversation: Identifiable, Codable, Equatable {
     // Optional so older saved conversations remain readable without a migration.
     var folderID: UUID? = nil
     var webSearchEnabled: Bool? = nil
+    var personaID: UUID? = nil
     var recordedWebSearchAttempts: Int? = nil
 
     /// Local-only transparency recap (issue #111): engines used by the assistant
@@ -540,6 +541,10 @@ struct AppData: Codable {
     var conversations: [Conversation] = []
     // Optional for backward-compatible decoding of workspaces saved before folders existed.
     var folders: [ConversationFolder]? = nil
+    // Optional for backward-compatible decoding of workspaces saved before personas existed.
+    // nil means never seeded (defaults are loaded); [] means the user deleted every persona.
+    var personas: [Persona]? = nil
+    var selectedPersonaID: UUID? = nil
     var selectedServerID: UUID?
     var selectedConversationID: UUID?
     var draftModels: [String: String]?

@@ -273,6 +273,220 @@ final class AppStore: ObservableObject {
     @Published private(set) var isSearchingWeb = false
     @Published private(set) var webResearchTrace: WebResearchTrace?
     @Published private(set) var voiceResponseInstruction = VoiceResponseInstruction.defaultText
+    @Published private(set) var personaFallbackNotice: String?
+    @Published private(set) var personaMissingModelID: String?
+    @Published private(set) var personaModelOverridden = false
+
+    // MARK: - Personas
+
+    var personas: [Persona] { data.personas ?? PersonaDefaults.all }
+
+    var activePersona: Persona? {
+        persona(for: current)
+    }
+
+    func persona(for conversation: Conversation?) -> Persona? {
+        let id = conversation?.personaID ?? data.selectedPersonaID
+        guard let id else { return nil }
+        return personas.first { $0.id == id }
+    }
+
+    func resolvedInstruction(for conversation: Conversation?, profile: ServerProfile) -> String {
+        if let persona = persona(for: conversation) {
+            return persona.systemInstruction
+        }
+        return profile.effectiveInstruction
+    }
+
+    func resolvedCreativity(for conversation: Conversation?, profile: ServerProfile) -> Double {
+        if let persona = persona(for: conversation) {
+            return persona.creativity
+        }
+        return profile.effectiveCreativity
+    }
+
+    var canRestoreDefaultPersonas: Bool {
+        let existingIDs = Set(personas.map(\.id))
+        return PersonaDefaults.all.contains { !existingIDs.contains($0.id) }
+    }
+
+    func dismissPersonaFallbackNotice() {
+        personaFallbackNotice = nil
+        personaMissingModelID = nil
+    }
+
+    func selectPersona(
+        _ id: UUID?,
+        installedLocalModelIDs: Set<String>? = nil,
+        device: DeviceProfile = .current
+    ) {
+        guard !isGenerating, !isPreparingSend else { return }
+        personaFallbackNotice = nil
+        personaMissingModelID = nil
+        personaModelOverridden = false
+        data.selectedPersonaID = id
+        if isEphemeralMode {
+            if var conversation = ephemeralConversation {
+                conversation.personaID = id
+                ephemeralConversation = conversation
+            }
+        } else if let index = currentIndex {
+            data.conversations[index].personaID = id
+        }
+        guard let id, let chosen = personas.first(where: { $0.id == id }) else {
+            _ = persist()
+            return
+        }
+        let installed = installedLocalModelIDs ?? Set(
+            LocalModelCatalog.models.filter { LocalModelDownloads.isInstalled($0) }.map(\.id)
+        )
+        let resolution = PersonaModelRouter.resolve(
+            target: chosen.modelTarget,
+            installedLocalModelIDs: installed,
+            appleAvailable: appleStatus == .available,
+            servers: data.servers,
+            device: device
+        )
+        personaFallbackNotice = resolution.fallbackNotice
+        personaMissingModelID = resolution.missingLocalModelID
+        switch resolution.destination {
+        case .localModel(let modelID):
+            applyRoutedLocalModel(modelID)
+        case .appleIntelligence:
+            applyRoutedServer(ServerProfile.appleID, model: nil)
+        case .server(let serverID, let model):
+            applyRoutedServer(serverID, model: model)
+        case .unchanged:
+            _ = persist()
+        }
+    }
+
+    private func applyRoutedLocalModel(_ id: String) {
+        guard let model = LocalModelCatalog.models.first(where: { $0.id == id }) else {
+            _ = persist()
+            return
+        }
+        resetModelLoading()
+        let profileID = model.supportsImages ? ServerProfile.lfmVisionID : ServerProfile.lfmTextID
+        data.localModelID = model.id
+        data.selectedServerID = profileID
+        if isEphemeralMode {
+            if var conversation = ephemeralConversation {
+                stampLegacyReasoningSources(in: &conversation)
+                conversation.serverID = profileID
+                conversation.model = model.id
+                ephemeralConversation = conversation
+            }
+        } else if let index = currentIndex {
+            stampLegacyReasoningSources(at: index)
+            data.conversations[index].serverID = profileID
+            data.conversations[index].model = model.id
+        }
+        _ = persist()
+        warmAutomaticContext()
+    }
+
+    private func applyRoutedServer(_ id: UUID, model: String?) {
+        guard let server = connectionChoices.first(where: { $0.id == id }) else {
+            _ = persist()
+            return
+        }
+        resetModelLoading()
+        data.selectedServerID = id
+        let resolvedModel = model.flatMap { $0.isEmpty ? nil : $0 }
+            ?? data.draftModels?[id.uuidString]
+            ?? server.model
+        if let model, !model.isEmpty {
+            if data.draftModels == nil { data.draftModels = [:] }
+            data.draftModels?[id.uuidString] = model
+        }
+        if isEphemeralMode {
+            if var conversation = ephemeralConversation {
+                stampLegacyReasoningSources(in: &conversation)
+                conversation.serverID = id
+                conversation.model = resolvedModel
+                ephemeralConversation = conversation
+            }
+        } else if let index = currentIndex {
+            stampLegacyReasoningSources(at: index)
+            data.conversations[index].serverID = id
+            data.conversations[index].model = resolvedModel
+        }
+        _ = persist()
+    }
+
+    func savePersona(_ persona: Persona, activate: Bool = false) {
+        guard !isGenerating, !isPreparingSend else { return }
+        var normalized = persona
+        normalized.name = normalized.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if normalized.name.isEmpty { normalized.name = "Mon assistant" }
+        normalized.subtitle = normalized.subtitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        normalized.systemInstruction = normalized.systemInstruction.trimmingCharacters(in: .whitespacesAndNewlines)
+        let previous = personas.first(where: { $0.id == normalized.id })
+        let wasActive = activePersona?.id == normalized.id
+        let modelTargetChanged = previous?.modelTarget != normalized.modelTarget
+        var list = personas
+        if let index = list.firstIndex(where: { $0.id == normalized.id }) {
+            list[index] = normalized
+        } else {
+            list.append(normalized)
+        }
+        data.personas = list
+        if activate || (wasActive && modelTargetChanged) {
+            selectPersona(normalized.id)
+        } else {
+            _ = persist()
+        }
+    }
+
+    @discardableResult
+    func duplicatePersona(_ id: UUID) -> Persona? {
+        guard !isGenerating, !isPreparingSend,
+              let source = personas.first(where: { $0.id == id }) else { return nil }
+        let copy = source.duplicated()
+        var list = personas
+        if let index = list.firstIndex(where: { $0.id == id }) {
+            list.insert(copy, at: index + 1)
+        } else {
+            list.append(copy)
+        }
+        data.personas = list
+        _ = persist()
+        return copy
+    }
+
+    func deletePersona(_ id: UUID) {
+        guard !isGenerating, !isPreparingSend else { return }
+        var list = personas
+        list.removeAll { $0.id == id }
+        data.personas = list
+        if data.selectedPersonaID == id {
+            data.selectedPersonaID = nil
+            personaFallbackNotice = nil
+            personaMissingModelID = nil
+            personaModelOverridden = false
+        }
+        if isEphemeralMode {
+            if var conversation = ephemeralConversation, conversation.personaID == id {
+                conversation.personaID = nil
+                ephemeralConversation = conversation
+            }
+        } else if let index = currentIndex, data.conversations[index].personaID == id {
+            data.conversations[index].personaID = nil
+        }
+        _ = persist()
+    }
+
+    func restoreDefaultPersonas() {
+        guard !isGenerating, !isPreparingSend else { return }
+        var list = personas
+        let existingIDs = Set(list.map(\.id))
+        let missing = PersonaDefaults.all.filter { !existingIDs.contains($0.id) }
+        guard !missing.isEmpty else { return }
+        list.insert(contentsOf: missing, at: 0)
+        data.personas = list
+        _ = persist()
+    }
     var localReasoningTokens: Int { LocalModelCatalog.reasoningSize(data.lfmReasoningTokens) }
     func setLocalReasoningTokens(_ value: Int) {
         guard !isGenerating, !isPreparingSend, LocalModelCatalog.reasoningOptions.contains(value), value != localReasoningTokens else { return }
@@ -284,9 +498,32 @@ final class AppStore: ObservableObject {
     /// Modèle local sélectionné dans le catalogue. Lu SANS construire de profil :
     /// `selectedServer` l'utilise, donc l'appeler ici provoquerait une récursion infinie.
     var localModel: LocalModelCatalog.Model {
+        resolvedLocalModel(for: current)
+    }
+
+    private func resolvedLocalModel(for conversation: Conversation?) -> LocalModelCatalog.Model {
+        // Une conversation locale conserve son propre modèle, même si une autre
+        // conversation a changé le modèle local global entre-temps.
+        if let conversation,
+           conversation.serverID == ServerProfile.lfmTextID || conversation.serverID == ServerProfile.lfmVisionID,
+           let model = installedLocalModel(withID: conversation.model) {
+            return model
+        }
         let stored = data.localModelID.flatMap { id in LocalModelCatalog.models.first { $0.id == id } }
         guard let stored else { return LocalModelCatalog.text }
         return stored
+    }
+
+    private func effectiveModel(for conversation: Conversation) -> String {
+        guard conversation.serverID == ServerProfile.lfmTextID ||
+              conversation.serverID == ServerProfile.lfmVisionID else { return conversation.model }
+        return resolvedLocalModel(for: conversation).id
+    }
+
+    private func installedLocalModel(withID id: String) -> LocalModelCatalog.Model? {
+        guard let model = LocalModelCatalog.models.first(where: { $0.id == id }),
+              isLocalModelInstalled(model) else { return nil }
+        return model
     }
 
     private var localModelIdentifier: String? {
@@ -319,6 +556,9 @@ final class AppStore: ObservableObject {
             data.conversations[index].serverID = profileID
             data.conversations[index].model = model.id
         }
+        personaFallbackNotice = nil
+        personaMissingModelID = nil
+        if activePersona != nil { personaModelOverridden = true }
         _ = persist()
         warmAutomaticContext()
     }
@@ -484,7 +724,7 @@ final class AppStore: ObservableObject {
     }
     func effectiveContextInstructions(for conversation: Conversation?, profile: ServerProfile) -> String {
         let hasEvidence = conversation?.messages.contains { $0.role == .assistant && $0.state == .complete && $0.webContext != nil } ?? false
-        return profile.effectiveInstruction + (webSearchEnabled || hasEvidence ? "\n\n" + HybridWebResearch.evidenceInstructions : "")
+        return resolvedInstruction(for: conversation, profile: profile) + (webSearchEnabled || hasEvidence ? "\n\n" + HybridWebResearch.evidenceInstructions : "")
     }
 
     func compactionPlan(for conversation: Conversation, retry: Bool) -> Result<ContextCompactionPlan, ContextCompactionPlan.Rejection> {
@@ -529,7 +769,7 @@ final class AppStore: ObservableObject {
         }
         return ContextAssessment.make(profile: profile, model: currentModel,
             messages: messages,
-            instructions: profile.effectiveInstruction, requestedOutput: data.requestedMaxTokens)
+            instructions: resolvedInstruction(for: current, profile: profile), requestedOutput: data.requestedMaxTokens)
     }
     func countContext(text: String) async -> Int? {
         #if DEBUG
@@ -553,7 +793,7 @@ final class AppStore: ObservableObject {
             }
             guard let local = localModelClient as? LocalModelClient else { return nil }
             let hasEvidence = current?.messages.contains { $0.role == .assistant && $0.state == .complete && $0.webContext != nil } ?? false
-            let instruction = profile.effectiveInstruction + (webSearchEnabled || hasEvidence ? "\n\n" + HybridWebResearch.evidenceInstructions : "")
+            let instruction = resolvedInstruction(for: current, profile: profile) + (webSearchEnabled || hasEvidence ? "\n\n" + HybridWebResearch.evidenceInstructions : "")
             return try? await local.countIfLoaded(model: currentModel, messages: messages, instructions: instruction,
                                                   contextTokens: localContextTokens)
         }
@@ -564,7 +804,7 @@ final class AppStore: ObservableObject {
                 messages.append(ChatMessage(role: .user, text: trimmed))
             }
             let hasEvidence = current?.messages.contains { $0.role == .assistant && $0.state == .complete && $0.webContext != nil } ?? false
-            let instruction = profile.effectiveInstruction + (webSearchEnabled || hasEvidence ? "\n\n" + HybridWebResearch.evidenceInstructions : "")
+            let instruction = resolvedInstruction(for: current, profile: profile) + (webSearchEnabled || hasEvidence ? "\n\n" + HybridWebResearch.evidenceInstructions : "")
             return await AppleModelClient.measuredContextTokens(messages: messages, instructions: instruction)
         }
         guard !profile.isOnDevice else { return nil }
@@ -1305,6 +1545,7 @@ final class AppStore: ObservableObject {
     /// Libère le moteur local quand l'app quitte le premier plan. Injecté pour que les
     /// tests vérifient le déchargement sans toucher au vrai moteur llama.cpp.
     private let releaseLocalModel: @Sendable () async -> Void
+    private let isLocalModelInstalled: (LocalModelCatalog.Model) -> Bool
     /// Absence tolérée en arrière-plan avant de rendre la mémoire du modèle au système.
     private let backgroundGrace: TimeInterval
     private var backgroundedAt: Date?
@@ -1331,7 +1572,10 @@ final class AppStore: ObservableObject {
              try? await LocalModelRuntime.shared.unload()
          },
          backgroundGrace: TimeInterval = 120,
-         biometricAuthenticator: any BiometricAuthenticating = LAContextAuthenticator()) {
+         biometricAuthenticator: any BiometricAuthenticating = LAContextAuthenticator(),
+         isLocalModelInstalled: @escaping (LocalModelCatalog.Model) -> Bool = {
+             LocalModelDownloads.isInstalled($0)
+         }) {
         if let responseContinuation { self.responseContinuation = responseContinuation }
         else if #available(iOS 26.0, *) { self.responseContinuation = SystemResponseContinuation() }
         else { self.responseContinuation = NoResponseContinuation() }
@@ -1356,6 +1600,7 @@ final class AppStore: ObservableObject {
         self.storageDirectory = storageDirectory
         self.defaults = defaults
         self.releaseLocalModel = releaseLocalModel
+        self.isLocalModelInstalled = isLocalModelInstalled
         self.backgroundGrace = backgroundGrace
         voiceResponseInstruction = VoiceResponseInstruction.selected(defaults: defaults)
         chatWebSearchMode = ChatWebSearchMode(rawValue: defaults.string(forKey: "chatWebSearchMode") ?? "") ?? .perConversation
@@ -1479,7 +1724,11 @@ final class AppStore: ObservableObject {
         return data.servers.first { $0.id == id }
     }
     var currentModel: String {
-        current?.model ?? selectedServer.flatMap { data.draftModels?[$0.id.uuidString] ?? $0.model } ?? ""
+        if let current,
+           current.serverID == ServerProfile.lfmTextID || current.serverID == ServerProfile.lfmVisionID {
+            return localModel.id
+        }
+        return current?.model ?? selectedServer.flatMap { data.draftModels?[$0.id.uuidString] ?? $0.model } ?? ""
     }
 
     /// Le nom que montre la pilule du chat : le libellé du catalogue pour un modèle
@@ -1539,6 +1788,9 @@ final class AppStore: ObservableObject {
         if data.draftModels == nil { data.draftModels = [:] }
         resetModelLoading()
         data.draftModels?[server.id.uuidString] = model
+        personaFallbackNotice = nil
+        personaMissingModelID = nil
+        if activePersona != nil { personaModelOverridden = true }
         _ = persist()
     }
     func loadModels() async {
@@ -1575,6 +1827,14 @@ final class AppStore: ObservableObject {
             let storage = try PrivateStorage(directory: storageDirectory)
             var loaded = try storage.load()
             loaded.migrateServerResponseSettings()
+            if loaded.personas == nil {
+                loaded.personas = PersonaDefaults.all
+            }
+            if let selected = loaded.conversations.first(where: { $0.id == loaded.selectedConversationID }),
+               selected.serverID == ServerProfile.lfmTextID || selected.serverID == ServerProfile.lfmVisionID,
+               let model = installedLocalModel(withID: selected.model) {
+                loaded.localModelID = model.id
+            }
             migrateAutomaticContextIfNeeded()
             for index in loaded.conversations.indices {
                 for message in loaded.conversations[index].messages.indices {
@@ -1991,6 +2251,9 @@ final class AppStore: ObservableObject {
             data.conversations[index].serverID = id
             data.conversations[index].model = data.draftModels?[id.uuidString] ?? server.model
         }
+        personaFallbackNotice = nil
+        personaMissingModelID = nil
+        if activePersona != nil { personaModelOverridden = true }
         _ = persist()
     }
 
@@ -2002,6 +2265,9 @@ final class AppStore: ObservableObject {
         clearEphemeralState()
         data.selectedConversationID = nil
         draftWebSearchEnabled = false
+        personaFallbackNotice = nil
+        personaMissingModelID = nil
+        personaModelOverridden = false
         refreshAppleAvailability()
         _ = persist()
     }
@@ -2015,6 +2281,14 @@ final class AppStore: ObservableObject {
         data.selectedConversationID = conversation.id
         draftWebSearchEnabled = false
         data.selectedServerID = conversation.serverID
+        data.selectedPersonaID = conversation.personaID
+        if conversation.serverID == ServerProfile.lfmTextID || conversation.serverID == ServerProfile.lfmVisionID,
+           let model = installedLocalModel(withID: conversation.model) {
+            data.localModelID = model.id
+        }
+        personaFallbackNotice = nil
+        personaMissingModelID = nil
+        personaModelOverridden = false
         _ = persist()
         resumeLocalAfterForegroundReturn()
     }
@@ -2315,10 +2589,11 @@ final class AppStore: ObservableObject {
         let candidate = ChatMessage(role: .user, text: text, images: images.isEmpty ? nil : images,
                                     documents: documents.isEmpty ? nil : documents,
                                     webSearchRequested: useWeb ? true : nil, isVoiceRequest: isVoiceRequest ? true : nil)
+        let baseInstruction = resolvedInstruction(for: current, profile: server)
         let instructions = isVoiceRequest
-            ? VoiceResponseInstruction.appending(to: server.effectiveInstruction,
+            ? VoiceResponseInstruction.appending(to: baseInstruction,
                 voiceInstruction: VoiceResponseInstruction.selected(defaults: defaults))
-            : server.effectiveInstruction
+            : baseInstruction
         if !isVoiceRequest,
            let overflow = Self.standaloneContextOverflowNotice(
                profile: server, model: currentModel, message: candidate,
@@ -2340,12 +2615,13 @@ final class AppStore: ObservableObject {
             } else {
             _ = try LocalAPIClient.completionRequest(profile: server, key: "", model: currentModel,
                 messages: existingMessages + [candidate], systemPrompt: instructions,
-                temperature: server.effectiveCreativity, maxTokens: data.requestedMaxTokens)
+                temperature: resolvedCreativity(for: current, profile: server), maxTokens: data.requestedMaxTokens)
             }
         } catch { notice = error.localizedDescription; return false }
         if ephemeral {
             var conversation = ephemeralConversation ?? Conversation(serverID: server.id, model: currentModel,
-                                                                     webSearchEnabled: draftWebSearchEnabled ? true : nil)
+                                                                     webSearchEnabled: draftWebSearchEnabled ? true : nil,
+                                                                     personaID: data.selectedPersonaID)
             if autoCompactAlreadyAttempted {
                 autoCompactAttempted.insert(conversation.id)
             } else {
@@ -2368,7 +2644,8 @@ final class AppStore: ObservableObject {
         }
         if currentIndex == nil {
             let conversation = Conversation(serverID: server.id, model: currentModel,
-                                            webSearchEnabled: draftWebSearchEnabled ? true : nil)
+                                            webSearchEnabled: draftWebSearchEnabled ? true : nil,
+                                            personaID: data.selectedPersonaID)
             data.conversations.append(conversation)
             data.selectedConversationID = conversation.id
         }
@@ -2550,7 +2827,7 @@ final class AppStore: ObservableObject {
             }
         }
         guard let updatedActive = (ephemeral ? ephemeralConversation : data.conversations.first { $0.id == conversationID }) else { return }
-        let model = updatedActive.model
+        let model = effectiveModel(for: updatedActive)
         let history = updatedActive.modelMessages
         let searchQuestion = history.last(where: { $0.role == .user })
         let needsWeb = searchQuestion?.webSearchRequested == true && (resumed == nil || resumed?.webContext == nil)
@@ -2613,18 +2890,20 @@ final class AppStore: ObservableObject {
                 self.expireBackgroundGeneration()
             })
         }
+        let conversation = updatedActive
+        let baseInstruction = resolvedInstruction(for: conversation, profile: profile)
         let hasPreviousEvidence = history.contains { $0.webContext != nil } || resumed?.webContext != nil
         let voiceInstruction = searchQuestion?.isVoiceRequest == true
             ? VoiceResponseInstruction.selected(defaults: defaults) : nil
         let researchPrompt = voiceInstruction.map {
-            VoiceResponseInstruction.appending(to: profile.effectiveInstruction, voiceInstruction: $0)
-        } ?? profile.effectiveInstruction
-        let evidencePrompt = profile.effectiveInstruction + (needsWeb || hasPreviousEvidence
+            VoiceResponseInstruction.appending(to: baseInstruction, voiceInstruction: $0)
+        } ?? baseInstruction
+        let evidencePrompt = baseInstruction + (needsWeb || hasPreviousEvidence
             ? "\n\n" + HybridWebResearch.evidenceInstructions : "")
         let prompt = voiceInstruction.map {
             VoiceResponseInstruction.appending(to: evidencePrompt, voiceInstruction: $0)
         } ?? evidencePrompt
-        let temperature = profile.effectiveCreativity
+        let temperature = resolvedCreativity(for: conversation, profile: profile)
         let maxTokens = data.requestedMaxTokens
         let maximumToolCalls = webToolCallLimit
         generation = Task { [weak self] in
@@ -2859,6 +3138,7 @@ final class AppStore: ObservableObject {
     func compactContext(conversationID: UUID, retry: Bool, silentOnRejection: Bool = false) async -> Bool {
         guard !isGenerating, !isPreparingSend, !hasPendingRemoteResponse, let profile = selectedServer,
               let original = current, original.id == conversationID, !profile.isApple else { return false }
+        let generationModel = effectiveModel(for: original)
         let instructions = effectiveContextInstructions(for: original, profile: profile)
         let plan: ContextCompactionPlan
         switch ContextCompactionPlan.evaluate(
@@ -2866,7 +3146,7 @@ final class AppStore: ObservableObject {
             isApple: profile.isApple,
             retry: retry,
             profile: profile,
-            model: original.model,
+            model: generationModel,
             instructions: instructions,
             requestedOutput: data.requestedMaxTokens
         ) {
@@ -2899,7 +3179,7 @@ final class AppStore: ObservableObject {
         do {
             let key = try credential(for: profile)
             let initialSummary = original.contextSummary ?? ""
-            let model = original.model
+            let model = generationModel
             let streamEngine = engine(for: profile)
             let toSummarize = plan.toSummarize
             let task = Task<String, Error> {
@@ -2939,12 +3219,12 @@ final class AppStore: ObservableObject {
             let beforeMessages = original.modelMessages.filter { $0.state == .complete }
             let afterMessages = proposed.modelMessages.filter { $0.state == .complete }
             let beforeAssessment = ContextAssessment.make(
-                profile: profile, model: original.model,
+                profile: profile, model: generationModel,
                 messages: beforeMessages,
                 instructions: instructions, requestedOutput: data.requestedMaxTokens
             )
             let afterAssessment = ContextAssessment.make(
-                profile: profile, model: original.model,
+                profile: profile, model: generationModel,
                 messages: afterMessages,
                 instructions: instructions, requestedOutput: data.requestedMaxTokens
             )
@@ -2952,11 +3232,11 @@ final class AppStore: ObservableObject {
             var afterTokens = afterAssessment.estimatedInput
             if profile.isLocalLFM, let local = localModelClient as? LocalModelClient,
                let measuredBefore = try? await local.countIfLoaded(
-                   model: original.model, messages: beforeMessages,
+                   model: generationModel, messages: beforeMessages,
                    instructions: instructions, contextTokens: localContextTokens
                ),
                let measuredAfter = try? await local.countIfLoaded(
-                   model: original.model, messages: afterMessages,
+                   model: generationModel, messages: afterMessages,
                    instructions: instructions, contextTokens: localContextTokens
                ) {
                 beforeTokens = measuredBefore
