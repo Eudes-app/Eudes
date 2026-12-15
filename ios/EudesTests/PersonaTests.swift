@@ -370,6 +370,126 @@ final class PersonaTests: XCTestCase {
         XCTAssertEqual(local.seenModels, [LocalModelCatalog.qwen35_2b.id, LocalModelCatalog.qwen35_2b.id])
         XCTAssertEqual(store.current?.model, LocalModelCatalog.qwen35_4b.id)
     }
+
+    @MainActor
+    func testLegacyV1WorkspacePersonasAreMigratedToSeparateFile() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-migration-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let suite = "eudes.persona.migration.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let custom = Persona(
+            name: "Coach cuisine",
+            subtitle: "Recettes simples",
+            avatar: PersonaAvatar(shape: .cat, expression: .happy, accessory: .leaf, tint: .sage),
+            systemInstruction: "Propose des recettes en 5 étapes.",
+            creativity: PersonaStyle.creative.temperature,
+            modelTarget: .automatic(role: .conversation)
+        )
+        let expectedPersonas = PersonaDefaults.all + [custom]
+        let linked = Conversation(serverID: ServerProfile.lfmTextID, model: LocalModelCatalog.text.id,
+                                  personaID: custom.id)
+        var legacy = AppData()
+        legacy.personas = expectedPersonas
+        legacy.selectedPersonaID = custom.id
+        legacy.conversations = [linked]
+        legacy.selectedConversationID = linked.id
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try JSONEncoder().encode(legacy).write(to: dir.appendingPathComponent("workspace.json"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("personas.json").path))
+
+        let storage = try PrivateStorage(directory: dir)
+        let migrated = try storage.load()
+        XCTAssertEqual(migrated.personas, expectedPersonas)
+        XCTAssertEqual(migrated.selectedPersonaID, custom.id)
+        XCTAssertEqual(migrated.conversations.first?.personaID, custom.id)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("personas.json").path))
+
+        // Une version antérieure rouvre l'espace de travail et l'enregistre sans les champs personas.
+        try simulateOlderVersionSave(in: dir)
+
+        let reopened = AppStore(storageDirectory: dir, defaults: defaults)
+        XCTAssertEqual(reopened.personas, expectedPersonas)
+        XCTAssertEqual(reopened.data.selectedPersonaID, custom.id)
+        XCTAssertEqual(reopened.data.conversations.first?.personaID, custom.id)
+        XCTAssertEqual(reopened.persona(for: reopened.data.conversations.first)?.id, custom.id)
+    }
+
+    @MainActor
+    func testPersonaStateStaysOutOfWorkspaceAndSurvivesOlderVersionOverwrite() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-isolated-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let suite = "eudes.persona.isolated.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let custom = Persona(
+            name: "Coach cuisine",
+            subtitle: "Recettes simples",
+            avatar: PersonaAvatar(shape: .cat, expression: .happy, accessory: .leaf, tint: .sage),
+            systemInstruction: "Propose des recettes en 5 étapes.",
+            creativity: PersonaStyle.creative.temperature,
+            modelTarget: .automatic(role: .conversation)
+        )
+        let linked = Conversation(serverID: ServerProfile.lfmTextID, model: LocalModelCatalog.text.id,
+                                  personaID: custom.id)
+        var data = AppData()
+        data.personas = PersonaDefaults.all + [custom]
+        data.selectedPersonaID = custom.id
+        data.conversations = [linked]
+        data.selectedConversationID = linked.id
+        let storage = try PrivateStorage(directory: dir)
+        try storage.save(data)
+
+        let workspace = try jsonObject(at: dir.appendingPathComponent("workspace.json"))
+        XCTAssertNil(workspace["personas"])
+        XCTAssertNil(workspace["selectedPersonaID"])
+        let conversations = try XCTUnwrap(workspace["conversations"] as? [[String: Any]])
+        XCTAssertNil(conversations.first?["personaID"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("personas.json").path))
+
+        // Une version antérieure réécrit workspace.json et y ajoute une conversation sans persona.
+        try simulateOlderVersionSave(in: dir) { workspace in
+            var conversations = workspace["conversations"] as? [[String: Any]] ?? []
+            conversations.append([
+                "id": UUID().uuidString,
+                "title": "Conversation ancienne version",
+                "serverID": ServerProfile.lfmTextID.uuidString,
+                "model": LocalModelCatalog.text.id,
+                "messages": [],
+                "updatedAt": 0
+            ])
+            workspace["conversations"] = conversations
+        }
+
+        let reopened = AppStore(storageDirectory: dir, defaults: defaults)
+        XCTAssertEqual(reopened.personas, data.personas)
+        XCTAssertEqual(reopened.data.selectedPersonaID, custom.id)
+        XCTAssertEqual(reopened.data.conversations.first(where: { $0.id == linked.id })?.personaID, custom.id)
+        XCTAssertNil(reopened.data.conversations.first(where: { $0.title == "Conversation ancienne version" })?.personaID)
+    }
+
+    private func jsonObject(at url: URL) throws -> [String: Any] {
+        let data = try Data(contentsOf: url)
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    private func simulateOlderVersionSave(in directory: URL,
+                                         mutate: (inout [String: Any]) -> Void = { _ in }) throws {
+        let url = directory.appendingPathComponent("workspace.json")
+        var workspace = try jsonObject(at: url)
+        workspace.removeValue(forKey: "personas")
+        workspace.removeValue(forKey: "selectedPersonaID")
+        if var conversations = workspace["conversations"] as? [[String: Any]] {
+            for index in conversations.indices {
+                conversations[index].removeValue(forKey: "personaID")
+            }
+            workspace["conversations"] = conversations
+        }
+        mutate(&workspace)
+        try JSONSerialization.data(withJSONObject: workspace, options: [.sortedKeys]).write(to: url, options: .atomic)
+    }
 }
 
 private final class PersonaModelRecordingClient: EudesAPIClient {

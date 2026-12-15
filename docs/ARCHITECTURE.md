@@ -43,6 +43,7 @@ flowchart LR
 | Donnée | Emplacement | Protection |
 |---|---|---|
 | Conversations, profils, réglages, texte extrait des documents | `Application Support/EudesPrivate/workspace.json` | protection de fichiers complète, dossier et fichier exclus des sauvegardes |
+| Personas, sélection active et liens des conversations avec un persona | `Application Support/EudesPrivate/personas.json` | protection de fichiers complète, dossier et fichier exclus des sauvegardes ; migré depuis `workspace.json` à l'ouverture |
 | Clés d'API | trousseau | `synchronizable=false`, `WhenUnlockedThisDeviceOnly` |
 | Modèles GGUF | dossier applicatif, hors sauvegarde | vérification SHA-256 à l'installation, cache d'empreintes en mémoire |
 
