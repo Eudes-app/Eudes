@@ -325,7 +325,7 @@ struct BackupSettingsView: View {
     private func applyImport() {
         guard let preview = importPreview else { return }
         guard store.replaceAllData(preview) else {
-            importError = "L'enregistrement local a échoué. Réessaie avant de fermer l'app."
+            importError = store.notice ?? "L'enregistrement local a échoué. Réessaie avant de fermer l'app."
             showImportConfirm = false
             return
         }
