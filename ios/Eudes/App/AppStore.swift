@@ -1981,6 +1981,15 @@ final class AppStore: ObservableObject {
         return storage.personaReadFailed
     }
 
+    /// Apply the recovered generation when a save completed an older pending
+    /// recovery before refusing the caller's stale snapshot.
+    private func reloadAfterRecoveryIfNeeded() -> Bool {
+        guard needsReloadFromRecovery else { return false }
+        notice = nil
+        reload()
+        return startupError == nil && !needsReloadFromRecovery
+    }
+
     /// Reconnect only to already acknowledged jobs. No generation request is repeated.
     private func recoverPendingResponses() {
         guard startupError == nil, UIApplication.shared.isProtectedDataAvailable else { return }
@@ -2092,16 +2101,24 @@ final class AppStore: ObservableObject {
         guard cancellationTasks[messageID] == nil else { return }
         guard let ci = data.conversations.firstIndex(where: { $0.messages.contains(where: { $0.id == messageID }) }),
               let mi = data.conversations[ci].messages.firstIndex(where: { $0.id == messageID }),
-              var reference = data.conversations[ci].messages[mi].remoteResponse else { return }
+              let existing = data.conversations[ci].messages[mi].remoteResponse else { return }
         recoveryTasks[messageID]?.cancel()
         recoveryTasks.removeValue(forKey: messageID)
         recoveryTickets.removeValue(forKey: messageID)
         let conversationID = data.conversations[ci].id
+        var reference = existing
         reference.cancelRequested = true
         data.conversations[ci].messages[mi].remoteResponse = reference
         data.conversations[ci].messages[mi].state = .interrupted
         data.conversations[ci].messages[mi].failureDetail = "Demande d’arrêt en cours…"
-        _ = persist()
+        if !persist(), needsReloadFromRecovery, reloadAfterRecoveryIfNeeded() {
+            if let recovered = markCancellationRequested(conversationID: conversationID,
+                                                         messageID: messageID,
+                                                         expected: reference) {
+                reference = recovered
+                _ = persist()
+            }
+        }
         let ticket = UUID()
         cancellationTickets[messageID] = ticket
         cancellationTasks[messageID] = Task { @MainActor [weak self] in
@@ -2132,6 +2149,21 @@ final class AppStore: ObservableObject {
         }
     }
 
+    private func markCancellationRequested(conversationID: UUID, messageID: UUID,
+                                           expected: RemoteResponseReference) -> RemoteResponseReference? {
+        guard let ci = data.conversations.firstIndex(where: { $0.id == conversationID }),
+              let mi = data.conversations[ci].messages.firstIndex(where: { $0.id == messageID }),
+              var reference = data.conversations[ci].messages[mi].remoteResponse,
+              reference.responseID == expected.responseID,
+              reference.serverID == expected.serverID,
+              reference.baseURL == expected.baseURL else { return nil }
+        reference.cancelRequested = true
+        data.conversations[ci].messages[mi].remoteResponse = reference
+        data.conversations[ci].messages[mi].state = .interrupted
+        data.conversations[ci].messages[mi].failureDetail = "Demande d’arrêt en cours…"
+        return reference
+    }
+
     private func setCancellationDetail(conversationID: UUID, messageID: UUID,
                                        reference: RemoteResponseReference, confirmed: Bool, detail: String) {
         guard let ci = data.conversations.firstIndex(where: { $0.id == conversationID }),
@@ -2148,6 +2180,8 @@ final class AppStore: ObservableObject {
         guard let ci = data.conversations.firstIndex(where: { $0.messages.contains(where: { $0.id == messageID }) }),
               let mi = data.conversations[ci].messages.firstIndex(where: { $0.id == messageID }),
               data.conversations[ci].messages[mi].remoteResponse != nil || data.conversations[ci].messages[mi].remoteSubmissionPending == true else { return }
+        let conversationID = data.conversations[ci].id
+        let previousMessage = data.conversations[ci].messages[mi]
         recoveryTasks[messageID]?.cancel(); recoveryTasks.removeValue(forKey: messageID); recoveryTickets.removeValue(forKey: messageID)
         cancellationTasks[messageID]?.cancel(); cancellationTasks.removeValue(forKey: messageID)
         cancellationTickets.removeValue(forKey: messageID)
@@ -2155,7 +2189,25 @@ final class AppStore: ObservableObject {
         data.conversations[ci].messages[mi].remoteSubmissionPending = nil
         data.conversations[ci].messages[mi].state = .interrupted
         data.conversations[ci].messages[mi].failureDetail = "Suivi abandonné. L’arrêt sur le serveur n’a pas été confirmé."
-        _ = persist()
+        if persist() { return }
+        if needsReloadFromRecovery {
+            guard reloadAfterRecoveryIfNeeded(),
+                  let newCI = data.conversations.firstIndex(where: { $0.id == conversationID }),
+                  let newMI = data.conversations[newCI].messages.firstIndex(where: { $0.id == messageID }) else { return }
+            let message = data.conversations[newCI].messages[newMI]
+            guard message.remoteResponse != nil || message.remoteSubmissionPending == true else { return }
+            data.conversations[newCI].messages[newMI].remoteResponse = nil
+            data.conversations[newCI].messages[newMI].remoteSubmissionPending = nil
+            data.conversations[newCI].messages[newMI].state = .interrupted
+            data.conversations[newCI].messages[newMI].failureDetail = "Suivi abandonné. L’arrêt sur le serveur n’a pas été confirmé."
+            if !persist() {
+                notice = "L’abandon du suivi n’a pas pu être enregistré. Le suivi est conservé ; réessaie."
+            }
+            return
+        }
+        data.conversations[ci].messages[mi] = previousMessage
+        notice = "L’abandon du suivi n’a pas pu être enregistré. Le suivi est conservé ; réessaie."
+        if applicationIsActive() { recoverPendingResponses() }
     }
 
     func retryPendingResponse(messageID: UUID) {
@@ -2745,6 +2797,23 @@ final class AppStore: ObservableObject {
         data = imported
         draftWebSearchEnabled = false
         let outcome = persistOutcome(requirePersonas: true)
+        if outcome == .personasNotSaved, let storage, storage.personaFilePreserved {
+            // The authoritative sidecar cannot be replaced by this build; restore
+            // the workspace without personas so the history remains recoverable.
+            var historyOnly = imported
+            historyOnly.personas = nil
+            historyOnly.selectedPersonaID = nil
+            for index in historyOnly.conversations.indices {
+                historyOnly.conversations[index].personaID = nil
+            }
+            data = historyOnly
+            if persistOutcome() != .failed {
+                personaSaveFailed = true
+                notice = "La restauration a conservé les personas enregistrés, illisibles dans cette version. L’historique a été restauré."
+                syncSiriConfiguration()
+                return true
+            }
+        }
         guard outcome == .complete else {
             data = previous
             let rollback = persistOutcome()
@@ -3555,6 +3624,7 @@ final class AppStore: ObservableObject {
         isGenerating = false
         isSearchingWeb = false
         var remoteToCancel: [UUID] = []
+        var stoppedMessageIDs: Set<UUID> = []
         webResearchTrace?.cancelUnfinished()
         var modifiedPersisted = false
         if var ephemeral = ephemeralConversation {
@@ -3570,6 +3640,7 @@ final class AppStore: ObservableObject {
         for ci in data.conversations.indices {
             for mi in data.conversations[ci].messages.indices where data.conversations[ci].messages[mi].state == .streaming {
                 modifiedPersisted = true
+                stoppedMessageIDs.insert(data.conversations[ci].messages[mi].id)
                 data.conversations[ci].messages[mi].webResearchTrace?.cancelUnfinished()
                 data.conversations[ci].messages[mi].state = .interrupted
                 if data.conversations[ci].messages[mi].remoteResponse != nil {
@@ -3587,7 +3658,30 @@ final class AppStore: ObservableObject {
                 }
             }
         }
-        if modifiedPersisted || !isEphemeralMode { _ = persist() }
+        if modifiedPersisted || !isEphemeralMode {
+            if !persist(), needsReloadFromRecovery, reloadAfterRecoveryIfNeeded() {
+                for ci in data.conversations.indices {
+                    for mi in data.conversations[ci].messages.indices
+                        where stoppedMessageIDs.contains(data.conversations[ci].messages[mi].id) {
+                        let hasRemote = data.conversations[ci].messages[mi].remoteResponse != nil
+                        data.conversations[ci].messages[mi].state = .interrupted
+                        if hasRemote {
+                            switch reason {
+                            case .user, .shortcutCancelled, .unknown:
+                                data.conversations[ci].messages[mi].failureDetail = "Demande d’arrêt en cours…"
+                            case .backgroundExpired, .protectedData, .conversationChanged:
+                                data.conversations[ci].messages[mi].failureDetail = "La réponse peut continuer sur le serveur. Eudes essaiera de la récupérer."
+                            }
+                        } else {
+                            data.conversations[ci].messages[mi].failureDetail = wasRemote
+                                ? "Le flux local est arrêté, mais aucun identifiant serveur n’a été reçu. L’arrêt distant ne peut pas être confirmé."
+                                : reason.detail
+                        }
+                    }
+                }
+                _ = persist()
+            }
+        }
         if let token { responseContinuation.finish(token: token, success: false) }
         endGenerationBackgroundTask()
         for id in remoteToCancel { cancelPendingResponse(messageID: id) }

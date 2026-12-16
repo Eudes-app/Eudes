@@ -933,19 +933,25 @@ final class PersonaTests: XCTestCase {
         XCTAssertEqual(store.data.selectedPersonaID, beforeSelected)
         XCTAssertEqual(store.notice, AppStore.personaSaveFailureMessage)
 
-        // Une restauration qui n'enregistre pas les personas est refusée et
-        // l’historique précédent est bien réécrit sur disque.
+        // Une restauration conserve le sidecar illisible dans cette version mais
+        // rétablit l’historique et les réglages sans personas.
         let importedConversation = Conversation(title: "Importée", serverID: ServerProfile.lfmTextID,
                                                 model: LocalModelCatalog.text.id, personaID: custom.id)
         var imported = AppData()
         imported.personas = PersonaDefaults.all + [custom]
+        imported.selectedPersonaID = custom.id
         imported.conversations = [importedConversation]
         imported.selectedConversationID = importedConversation.id
-        XCTAssertFalse(store.replaceAllData(imported))
-        XCTAssertEqual(store.data.conversations.map(\.id), [conversation.id])
-        XCTAssertEqual(store.notice, "La restauration a été annulée : les personas n’ont pas pu être enregistrés.")
+        imported.systemPrompt = "Consigne restaurée"
+        XCTAssertTrue(store.replaceAllData(imported))
+        XCTAssertEqual(store.data.conversations.map(\.id), [importedConversation.id])
+        XCTAssertNil(store.data.conversations.first?.personaID)
+        XCTAssertNil(store.data.personas)
+        XCTAssertEqual(store.notice, "La restauration a conservé les personas enregistrés, illisibles dans cette version. L’historique a été restauré.")
+        XCTAssertEqual(try Data(contentsOf: personaURL), future)
         let restored = try PrivateStorage(directory: dir).load()
-        XCTAssertEqual(restored.conversations.map(\.id), [conversation.id])
+        XCTAssertEqual(restored.conversations.map(\.id), [importedConversation.id])
+        XCTAssertEqual(restored.systemPrompt, "Consigne restaurée")
         XCTAssertNil(restored.personas)
         XCTAssertNil(restored.selectedPersonaID)
     }
@@ -1307,6 +1313,199 @@ final class PersonaTests: XCTestCase {
         XCTAssertEqual(try PrivateStorage(directory: dir).load().systemPrompt, "Consigne")
     }
 
+    func testInterruptedStrictRollbackRestoresWorkspaceAndPersonas() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-strict-rollback-\(UUID().uuidString)")
+        let stagedDir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-strict-rollback-staged-\(UUID().uuidString)")
+        defer {
+            try? FileManager.default.removeItem(at: dir)
+            try? FileManager.default.removeItem(at: stagedDir)
+        }
+        let oldPersona = PersonaDefaults.quotidien
+        let oldConversation = Conversation(title: "Ancienne", serverID: ServerProfile.lfmTextID,
+                                           model: LocalModelCatalog.text.id, personaID: oldPersona.id)
+        var oldData = AppData()
+        oldData.personas = [oldPersona]
+        oldData.selectedPersonaID = oldPersona.id
+        oldData.conversations = [oldConversation]
+        oldData.selectedConversationID = oldConversation.id
+        oldData.systemPrompt = "Ancienne consigne"
+        XCTAssertEqual(try PrivateStorage(directory: dir).save(oldData), .complete)
+
+        let newPersona = Persona(
+            name: "Nouveau",
+            subtitle: "Retour arrière",
+            avatar: PersonaAvatar(shape: .cloud, expression: .happy, accessory: .sparkle, tint: .amber),
+            systemInstruction: "Instruction du nouveau persona",
+            creativity: PersonaStyle.creative.temperature,
+            modelTarget: .current
+        )
+        let newConversation = Conversation(title: "Nouvelle", serverID: ServerProfile.lfmTextID,
+                                           model: LocalModelCatalog.text.id, personaID: newPersona.id)
+        var newData = oldData
+        newData.personas = [oldPersona, newPersona]
+        newData.selectedPersonaID = newPersona.id
+        newData.conversations = [oldConversation, newConversation]
+        newData.systemPrompt = "Nouvelle consigne"
+        XCTAssertEqual(try PrivateStorage(directory: stagedDir).save(newData), .complete)
+
+        let workspaceURL = dir.appendingPathComponent("workspace.json")
+        let personaURL = dir.appendingPathComponent("personas.json")
+        let oldWorkspace = try Data(contentsOf: workspaceURL)
+        let oldPersonas = try Data(contentsOf: personaURL)
+        let newWorkspace = try Data(contentsOf: stagedDir.appendingPathComponent("workspace.json"))
+        let newPersonas = try Data(contentsOf: stagedDir.appendingPathComponent("personas.json"))
+        try newWorkspace.write(to: workspaceURL, options: .atomic)
+        try newPersonas.write(to: personaURL, options: .atomic)
+        try newWorkspace.write(to: dir.appendingPathComponent(".workspace.json.next"), options: .atomic)
+        try newPersonas.write(to: dir.appendingPathComponent(".personas.json.next"), options: .atomic)
+        try oldWorkspace.write(to: dir.appendingPathComponent(".workspace.json.prev"), options: .atomic)
+        try oldPersonas.write(to: dir.appendingPathComponent(".personas.json.prev"), options: .atomic)
+        let marker = "{\"schemaVersion\":1,\"previousWorkspaceDigest\":\"\(digest(oldWorkspace))\",\"requiresPersonas\":true,\"restorePrevious\":true}"
+        try Data(marker.utf8).write(to: dir.appendingPathComponent(".storage-transaction"), options: .atomic)
+
+        let loaded = try PrivateStorage(directory: dir).load()
+        XCTAssertEqual(loaded.systemPrompt, "Ancienne consigne")
+        XCTAssertEqual(loaded.personas, [oldPersona])
+        XCTAssertEqual(loaded.selectedPersonaID, oldPersona.id)
+        XCTAssertEqual(loaded.conversations.map(\.id), [oldConversation.id])
+        XCTAssertEqual(loaded.conversations.first?.personaID, oldPersona.id)
+        XCTAssertEqual(try Data(contentsOf: workspaceURL), oldWorkspace)
+        XCTAssertEqual(try Data(contentsOf: personaURL), oldPersonas)
+        for name in [".storage-transaction", ".workspace.json.next", ".personas.json.next",
+                     ".workspace.json.prev", ".personas.json.prev"] {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent(name).path), name)
+        }
+    }
+
+    @MainActor
+    func testCancelRequestSurvivesDeferredRecovery() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-cancel-recovery-\(UUID().uuidString)")
+        let stagedDir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-cancel-recovery-staged-\(UUID().uuidString)")
+        defer {
+            try? FileManager.default.removeItem(at: dir)
+            try? FileManager.default.removeItem(at: stagedDir)
+        }
+        let suite = "eudes.persona.cancelRecovery.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        var profile = ServerProfile(name: "Fictif", baseURL: "https://api.openai.com/v1", model: "alpha")
+        profile.protocolKind = .responses
+        profile.openAIBackgroundResponses = true
+        let reference = RemoteResponseReference(responseID: "resp_fixture", serverID: profile.id,
+                                                baseURL: profile.baseURL)
+        var message = ChatMessage(role: .assistant, text: "Partiel", state: .interrupted)
+        message.remoteResponse = reference
+        let conversation = Conversation(title: "Suivi", serverID: profile.id, model: "alpha",
+                                        messages: [ChatMessage(role: .user, text: "Question"), message])
+        var oldData = AppData()
+        oldData.servers = [profile]
+        oldData.selectedServerID = profile.id
+        oldData.personas = [PersonaDefaults.quotidien]
+        oldData.selectedPersonaID = PersonaDefaults.quotidienID
+        oldData.conversations = [conversation]
+        oldData.selectedConversationID = conversation.id
+        oldData.systemPrompt = "Ancienne consigne"
+        XCTAssertEqual(try PrivateStorage(directory: dir).save(oldData), .complete)
+        let oldWorkspace = try Data(contentsOf: dir.appendingPathComponent("workspace.json"))
+
+        var newData = oldData
+        newData.systemPrompt = "Récupérée"
+        XCTAssertEqual(try PrivateStorage(directory: stagedDir).save(newData), .complete)
+        let newWorkspace = try Data(contentsOf: stagedDir.appendingPathComponent("workspace.json"))
+        let stagingURL = dir.appendingPathComponent(".workspace.json.next")
+        try FileManager.default.createDirectory(at: stagingURL, withIntermediateDirectories: false)
+        let marker = "{\"schemaVersion\":1,\"previousWorkspaceDigest\":\"\(digest(oldWorkspace))\"}"
+        try Data(marker.utf8).write(to: dir.appendingPathComponent(".storage-transaction"), options: .atomic)
+
+        let store = AppStore(storageDirectory: dir, defaults: defaults,
+                             client: PersonaRecoverableClient(), appleAvailability: { .unsupportedOS },
+                             readKey: { _ in "fixture-key" }, responseContinuation: NoResponseContinuation(),
+                             recoverableClient: PersonaRecoverableClient(),
+                             applicationIsActive: { false }, protectedDataAvailable: { true })
+        XCTAssertEqual(store.data.systemPrompt, "Ancienne consigne")
+        try FileManager.default.removeItem(at: stagingURL)
+        try newWorkspace.write(to: stagingURL, options: .atomic)
+
+        store.cancelPendingResponse(messageID: message.id)
+        for _ in 0..<1000 {
+            if store.current?.messages.last?.failureDetail?.contains("pas pu être confirmé") == true { break }
+            await Task.yield()
+        }
+
+        XCTAssertEqual(store.data.systemPrompt, "Récupérée")
+        XCTAssertFalse(store.needsReloadFromRecovery)
+        let persisted = try PrivateStorage(directory: dir).load()
+        XCTAssertEqual(persisted.systemPrompt, "Récupérée")
+        XCTAssertEqual(persisted.conversations.first?.messages.last?.remoteResponse?.responseID, "resp_fixture")
+        XCTAssertEqual(persisted.conversations.first?.messages.last?.remoteResponse?.cancelRequested, true)
+    }
+
+    @MainActor
+    func testAbandonSurvivesDeferredRecovery() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-abandon-recovery-\(UUID().uuidString)")
+        let stagedDir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-abandon-recovery-staged-\(UUID().uuidString)")
+        defer {
+            try? FileManager.default.removeItem(at: dir)
+            try? FileManager.default.removeItem(at: stagedDir)
+        }
+        let suite = "eudes.persona.abandonRecovery.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        var profile = ServerProfile(name: "Fictif", baseURL: "https://api.openai.com/v1", model: "alpha")
+        profile.protocolKind = .responses
+        profile.openAIBackgroundResponses = true
+        let reference = RemoteResponseReference(responseID: "resp_fixture", serverID: profile.id,
+                                                baseURL: profile.baseURL)
+        var message = ChatMessage(role: .assistant, text: "Partiel", state: .interrupted)
+        message.remoteResponse = reference
+        let conversation = Conversation(title: "Suivi", serverID: profile.id, model: "alpha",
+                                        messages: [ChatMessage(role: .user, text: "Question"), message])
+        var oldData = AppData()
+        oldData.servers = [profile]
+        oldData.selectedServerID = profile.id
+        oldData.personas = [PersonaDefaults.quotidien]
+        oldData.selectedPersonaID = PersonaDefaults.quotidienID
+        oldData.conversations = [conversation]
+        oldData.selectedConversationID = conversation.id
+        oldData.systemPrompt = "Ancienne consigne"
+        XCTAssertEqual(try PrivateStorage(directory: dir).save(oldData), .complete)
+        let oldWorkspace = try Data(contentsOf: dir.appendingPathComponent("workspace.json"))
+
+        var newData = oldData
+        newData.systemPrompt = "Récupérée"
+        XCTAssertEqual(try PrivateStorage(directory: stagedDir).save(newData), .complete)
+        let newWorkspace = try Data(contentsOf: stagedDir.appendingPathComponent("workspace.json"))
+        let stagingURL = dir.appendingPathComponent(".workspace.json.next")
+        try FileManager.default.createDirectory(at: stagingURL, withIntermediateDirectories: false)
+        let marker = "{\"schemaVersion\":1,\"previousWorkspaceDigest\":\"\(digest(oldWorkspace))\"}"
+        try Data(marker.utf8).write(to: dir.appendingPathComponent(".storage-transaction"), options: .atomic)
+
+        let store = AppStore(storageDirectory: dir, defaults: defaults,
+                             client: PersonaRecoverableClient(), appleAvailability: { .unsupportedOS },
+                             readKey: { _ in "fixture-key" }, responseContinuation: NoResponseContinuation(),
+                             recoverableClient: PersonaRecoverableClient(),
+                             applicationIsActive: { false }, protectedDataAvailable: { true })
+        XCTAssertEqual(store.data.systemPrompt, "Ancienne consigne")
+        try FileManager.default.removeItem(at: stagingURL)
+        try newWorkspace.write(to: stagingURL, options: .atomic)
+
+        store.abandonPendingResponse(messageID: message.id)
+
+        XCTAssertEqual(store.data.systemPrompt, "Récupérée")
+        XCTAssertNil(store.current?.messages.last?.remoteResponse)
+        XCTAssertNil(store.current?.messages.last?.remoteSubmissionPending)
+        XCTAssertEqual(store.current?.messages.last?.state, .interrupted)
+        XCTAssertEqual(store.current?.messages.last?.failureDetail, "Suivi abandonné. L’arrêt sur le serveur n’a pas été confirmé.")
+        XCTAssertFalse(store.needsReloadFromRecovery)
+        let persisted = try PrivateStorage(directory: dir).load()
+        XCTAssertEqual(persisted.systemPrompt, "Récupérée")
+        XCTAssertNil(persisted.conversations.first?.messages.last?.remoteResponse)
+        XCTAssertNil(persisted.conversations.first?.messages.last?.remoteSubmissionPending)
+        XCTAssertEqual(persisted.conversations.first?.messages.last?.failureDetail, "Suivi abandonné. L’arrêt sur le serveur n’a pas été confirmé.")
+    }
+
     private func digest(_ data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
@@ -1330,6 +1529,23 @@ final class PersonaTests: XCTestCase {
         }
         mutate(&workspace)
         try JSONSerialization.data(withJSONObject: workspace, options: [.sortedKeys]).write(to: url, options: .atomic)
+    }
+}
+
+private struct PersonaRecoverableClient: RecoverableResponseClient {
+    func start(profile: ServerProfile, key: String, model: String, messages: [ChatMessage],
+               systemPrompt: String, temperature: Double, maxTokens: Int?,
+               onCreated: @escaping @MainActor (String) throws -> Void,
+               onText: @escaping @MainActor (String) -> Void,
+               onReasoning: @escaping @MainActor (String) -> Void,
+               onUsage: @escaping @MainActor (TokenUsage) -> Void) async throws {}
+
+    func retrieve(profile: ServerProfile, key: String, responseID: String) async throws -> RecoverableSnapshot {
+        RecoverableSnapshot(status: .inProgress, text: nil, reasoning: nil, usage: nil)
+    }
+
+    func cancel(profile: ServerProfile, key: String, responseID: String) async throws {
+        throw URLError(.notConnectedToInternet)
     }
 }
 

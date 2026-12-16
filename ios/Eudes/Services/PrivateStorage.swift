@@ -336,8 +336,9 @@ final class PrivateStorage {
         } else {
             currentWorkspace = nil
         }
+        let personaFileExists = FileManager.default.fileExists(atPath: personaFile.path)
         var currentPersona: Data?
-        if FileManager.default.fileExists(atPath: personaFile.path) {
+        if personaFileExists {
             do {
                 try protect(personaFile)
                 currentPersona = try Data(contentsOf: personaFile)
@@ -353,6 +354,8 @@ final class PrivateStorage {
         } else {
             currentPersona = nil
         }
+        let canReplacePersona = !personaFileExists
+            || (currentPersona.map { isSchema1PersonaData($0) } ?? false)
 
         let currentDigest = currentWorkspace.map { digest($0) }
         let stagedDigest = stagedWorkspace.map { digest($0) }
@@ -375,8 +378,10 @@ final class PrivateStorage {
                     try restoreStrictWorkspaceBackup()
                 }
                 // Undo only this transaction's sidecar publication and never replace
-                // an unsupported sidecar written by another version.
-                if let stagedPersona, currentPersona == stagedPersona, canReplacePersonaFile() {
+                // an unsupported sidecar written by another version. Validate the
+                // already-read bytes so a later read failure cannot drop the backup.
+                if let stagedPersona, let currentPersona,
+                   currentPersona == stagedPersona, isSchema1PersonaData(currentPersona) {
                     try restoreStrictPersonaBackup()
                 }
             } catch {
@@ -404,7 +409,8 @@ final class PrivateStorage {
                 }
                 // Newer history written by another version must be preserved, but undo
                 // this transaction's sidecar publication so it does not alter that history.
-                if let stagedPersona, currentPersona == stagedPersona {
+                if let stagedPersona, let currentPersona,
+                   currentPersona == stagedPersona, isSchema1PersonaData(currentPersona) {
                     do {
                         try restoreStrictPersonaBackup()
                     } catch {
@@ -415,7 +421,7 @@ final class PrivateStorage {
                 return .personasNotSaved
             }
             if let stagedPersona {
-                guard canReplacePersonaFile() else {
+                guard canReplacePersona else {
                     // Keep an unsupported sidecar intact and report the recovery failure.
                     cleanupTransactionFiles()
                     return .personasNotSaved
@@ -473,7 +479,7 @@ final class PrivateStorage {
             // Never publish staged personas without their workspace: PersonaState.apply
             // clears links absent from that snapshot, which would drop newer links.
             if workspaceApplied {
-                guard canReplacePersonaFile() else {
+                guard canReplacePersona else {
                     cleanupTransactionFiles()
                     return .personasNotSaved
                 }
@@ -556,8 +562,12 @@ final class PrivateStorage {
     }
 
     private func hasValidSchema1PersonaFile() -> Bool {
-        guard let data = try? Data(contentsOf: personaFile),
-              let state = try? JSONDecoder().decode(PersonaState.self, from: data) else { return false }
+        guard let data = try? Data(contentsOf: personaFile) else { return false }
+        return isSchema1PersonaData(data)
+    }
+
+    private func isSchema1PersonaData(_ data: Data) -> Bool {
+        guard let state = try? JSONDecoder().decode(PersonaState.self, from: data) else { return false }
         return state.schemaVersion == 1
     }
 
