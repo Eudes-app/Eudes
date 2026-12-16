@@ -3234,17 +3234,15 @@ final class AppStore: ObservableObject {
                 messages: recapMessages,
                 instructions: instructions, requestedOutput: data.requestedMaxTokens
             )
+            // A recap must leave room for the next Web request's output reserve and
+            // planning overhead, not only the bare context margin. Otherwise the next
+            // generation can refuse the request while retry cannot reopen this checkpoint.
             var fits = ContextCompactionPlan.fitsBudgetAfterCompaction(
                 beforeTokens: beforeTokens, afterTokens: afterTokens,
-                budget: afterAssessment.budget, margin: afterAssessment.margin, retry: retry
+                budget: afterAssessment.budget, margin: afterAssessment.margin, retry: true,
+                outputTokens: afterAssessment.output ?? 0,
+                additionalBytes: HybridWebResearch.initialPlanningOverheadBytes
             )
-            if fits, !retry {
-                // Proactive compaction must not persist a recap that pushes the next request over budget.
-                fits = ContextCompactionPlan.fitsBudgetAfterCompaction(
-                    beforeTokens: beforeTokens, afterTokens: afterTokens,
-                    budget: afterAssessment.budget, margin: afterAssessment.margin, retry: true
-                )
-            }
             if !fits {
                 // Without enough headroom, keep the base compaction path: accept the
                 // summary alone rather than stranding recovery behind the recap budget.
