@@ -1,4 +1,5 @@
 import XCTest
+import CryptoKit
 @testable import Eudes
 
 final class PersonaTests: XCTestCase {
@@ -847,14 +848,21 @@ final class PersonaTests: XCTestCase {
         XCTAssertEqual(store.data.selectedPersonaID, beforeSelected)
         XCTAssertEqual(store.notice, AppStore.personaSaveFailureMessage)
 
-        // Une restauration qui n'enregistre pas les personas est refusée.
+        // Une restauration qui n'enregistre pas les personas est refusée et
+        // l’historique précédent est bien réécrit sur disque.
+        let importedConversation = Conversation(title: "Importée", serverID: ServerProfile.lfmTextID,
+                                                model: LocalModelCatalog.text.id, personaID: custom.id)
         var imported = AppData()
         imported.personas = PersonaDefaults.all + [custom]
-        imported.conversations = [conversation]
-        imported.selectedConversationID = conversation.id
+        imported.conversations = [importedConversation]
+        imported.selectedConversationID = importedConversation.id
         XCTAssertFalse(store.replaceAllData(imported))
         XCTAssertEqual(store.data.conversations.map(\.id), [conversation.id])
         XCTAssertEqual(store.notice, "La restauration a été annulée : les personas n’ont pas pu être enregistrés.")
+        let restored = try PrivateStorage(directory: dir).load()
+        XCTAssertEqual(restored.conversations.map(\.id), [conversation.id])
+        XCTAssertNil(restored.personas)
+        XCTAssertNil(restored.selectedPersonaID)
     }
 
     @MainActor
@@ -904,6 +912,318 @@ final class PersonaTests: XCTestCase {
         XCTAssertNotNil(workspace["personas"])
         let conversations = workspace["conversations"] as? [[String: Any]]
         XCTAssertEqual(conversations?.first?["personaID"] as? String, custom.id.uuidString)
+    }
+
+    func testFuturePersonaSchemaWithUnknownShapeIsPreservedWithoutQuarantine() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-future-shape-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let conversation = Conversation(title: "Historique conservé", serverID: ServerProfile.lfmTextID,
+                                        model: LocalModelCatalog.text.id, personaID: PersonaDefaults.quotidienID)
+        var data = AppData()
+        data.personas = PersonaDefaults.all
+        data.selectedPersonaID = PersonaDefaults.quotidienID
+        data.conversations = [conversation]
+        data.selectedConversationID = conversation.id
+        let storage = try PrivateStorage(directory: dir)
+        XCTAssertEqual(try storage.save(data), .complete)
+        let personaURL = dir.appendingPathComponent("personas.json")
+        let future = Data("{\"schemaVersion\":2,\"newPayload\":{\"items\":[]}}".utf8)
+        try future.write(to: personaURL, options: .atomic)
+
+        let loaded = try storage.load()
+        XCTAssertNil(loaded.personas)
+        XCTAssertEqual(loaded.conversations.map(\.id), [conversation.id])
+        XCTAssertTrue(storage.personaFilePreserved)
+        XCTAssertEqual(try Data(contentsOf: personaURL), future)
+        let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+        XCTAssertFalse(files.contains { $0.lastPathComponent.hasPrefix("personas.corrupt-") })
+
+        XCTAssertEqual(try storage.save(data), .personasNotSaved)
+        XCTAssertEqual(try Data(contentsOf: personaURL), future)
+    }
+
+    func testSaveFailsBeforeStagingWhenWorkspaceSnapshotIsUnreadable() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-snapshot-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let conversation = Conversation(title: "Conservée", serverID: ServerProfile.lfmTextID,
+                                        model: LocalModelCatalog.text.id, personaID: PersonaDefaults.quotidienID)
+        var data = AppData()
+        data.personas = [PersonaDefaults.quotidien]
+        data.selectedPersonaID = PersonaDefaults.quotidienID
+        data.conversations = [conversation]
+        data.selectedConversationID = conversation.id
+        let storage = try PrivateStorage(directory: dir)
+        XCTAssertEqual(try storage.save(data), .complete)
+        let workspaceURL = dir.appendingPathComponent("workspace.json")
+        let personaURL = dir.appendingPathComponent("personas.json")
+        let personaBefore = try Data(contentsOf: personaURL)
+        try FileManager.default.removeItem(at: workspaceURL)
+        try FileManager.default.createDirectory(at: workspaceURL, withIntermediateDirectories: false)
+
+        var changed = data
+        changed.systemPrompt = "Modification refusée"
+        XCTAssertThrowsError(try storage.save(changed))
+        XCTAssertEqual(try Data(contentsOf: personaURL), personaBefore)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent(".workspace.json.next").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent(".personas.json.next").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent(".storage-transaction").path))
+    }
+
+    @MainActor
+    func testRejectedPersonaActivationDoesNotPersistEditedPersona() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-rejected-activation-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let suite = "eudes.persona.rejectedActivation.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let conversation = Conversation(title: "Liée", serverID: ServerProfile.lfmTextID,
+                                        model: LocalModelCatalog.text.id, personaID: PersonaDefaults.quotidienID)
+        var initial = AppData()
+        initial.personas = PersonaDefaults.all
+        initial.selectedPersonaID = PersonaDefaults.quotidienID
+        initial.conversations = [conversation]
+        initial.selectedConversationID = conversation.id
+        let storage = try PrivateStorage(directory: dir)
+        XCTAssertEqual(try storage.save(initial), .complete)
+
+        let store = AppStore(storageDirectory: dir, defaults: defaults,
+                             appleAvailability: { .unsupportedOS },
+                             storageFactory: { directory in
+            try PrivateStorage(directory: directory, writePersonaData: { _, _ in
+                throw EudesError.storage("fixture")
+            })
+        })
+        let candidate = Persona(
+            name: "Persona rejeté",
+            subtitle: "Ne doit pas rester",
+            avatar: PersonaAvatar(shape: .bot, expression: .calm, accessory: .none, tint: .monochrome),
+            systemInstruction: "Instruction rejetée",
+            creativity: PersonaStyle.balanced.temperature,
+            modelTarget: .current
+        )
+        XCTAssertFalse(store.savePersona(candidate, activate: true))
+        XCTAssertEqual(store.personas, PersonaDefaults.all)
+        XCTAssertEqual(store.data.selectedPersonaID, PersonaDefaults.quotidienID)
+        XCTAssertEqual(store.notice, AppStore.personaSaveFailureMessage)
+
+        let reloaded = try PrivateStorage(directory: dir).load()
+        XCTAssertEqual(reloaded.personas, PersonaDefaults.all)
+        XCTAssertEqual(reloaded.selectedPersonaID, PersonaDefaults.quotidienID)
+        XCTAssertEqual(reloaded.conversations.first?.personaID, PersonaDefaults.quotidienID)
+    }
+
+    @MainActor
+    func testRejectedPersonaOperationRestoresRoutingDisplay() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-routing-rollback-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let suite = "eudes.persona.routingRollback.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let remote = ServerProfile(name: "Serveur test", baseURL: "http://192.168.1.20:11434/v1",
+                                   model: "vision-local", allowsHTTP: true)
+        let missingPersona = Persona(
+            name: "Modèle absent",
+            subtitle: "Repli temporaire",
+            avatar: PersonaAvatar(shape: .cat, expression: .curious, accessory: .lens, tint: .ocean),
+            systemInstruction: "Instruction du persona absent",
+            creativity: PersonaStyle.precise.temperature,
+            modelTarget: .localModel(id: LocalModelCatalog.phi4_mini.id)
+        )
+        let conversation = Conversation(title: "Liée", serverID: ServerProfile.lfmTextID,
+                                        model: LocalModelCatalog.text.id, personaID: PersonaDefaults.quotidienID)
+        var initial = AppData()
+        initial.servers = [remote]
+        initial.personas = PersonaDefaults.all + [missingPersona]
+        initial.selectedPersonaID = PersonaDefaults.quotidienID
+        initial.conversations = [conversation]
+        initial.selectedConversationID = conversation.id
+        XCTAssertEqual(try PrivateStorage(directory: dir).save(initial), .complete)
+
+        let store = AppStore(storageDirectory: dir, defaults: defaults,
+                             appleAvailability: { .unsupportedOS },
+                             storageFactory: { directory in
+            try PrivateStorage(directory: directory, writePersonaData: { _, _ in
+                throw EudesError.storage("fixture")
+            })
+        })
+        store.selectServer(remote.id)
+        XCTAssertTrue(store.personaModelOverridden)
+        XCTAssertEqual(store.selectedServer?.id, remote.id)
+
+        let largeDevice = DeviceProfile(
+            machineIdentifier: "iPhone17,1",
+            physicalMemory: 8 * 1024 * 1024 * 1024,
+            processAvailableMemory: 6 * 1024 * 1024 * 1024
+        )
+        XCTAssertFalse(store.selectPersona(missingPersona.id, installedLocalModelIDs: [], device: largeDevice))
+        XCTAssertEqual(store.data.selectedPersonaID, PersonaDefaults.quotidienID)
+        XCTAssertEqual(store.selectedServer?.id, remote.id)
+        XCTAssertTrue(store.personaModelOverridden)
+        XCTAssertNil(store.personaFallbackNotice)
+        XCTAssertNil(store.personaMissingModelID)
+
+        XCTAssertFalse(store.deletePersona(PersonaDefaults.quotidienID))
+        XCTAssertTrue(store.personas.contains(where: { $0.id == PersonaDefaults.quotidienID }))
+        XCTAssertEqual(store.data.selectedPersonaID, PersonaDefaults.quotidienID)
+        XCTAssertTrue(store.personaModelOverridden)
+    }
+
+    @MainActor
+    func testLaunchRecoveryReportsPersonaPublicationFailure() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-recovery-report-\(UUID().uuidString)")
+        let stagedDir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-recovery-staged-\(UUID().uuidString)")
+        defer {
+            try? FileManager.default.removeItem(at: dir)
+            try? FileManager.default.removeItem(at: stagedDir)
+        }
+        let suite = "eudes.persona.recoveryReport.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let oldPersona = PersonaDefaults.quotidien
+        let oldConversation = Conversation(title: "Ancienne", serverID: ServerProfile.lfmTextID,
+                                           model: LocalModelCatalog.text.id, personaID: oldPersona.id)
+        var oldData = AppData()
+        oldData.personas = [oldPersona]
+        oldData.selectedPersonaID = oldPersona.id
+        oldData.conversations = [oldConversation]
+        oldData.selectedConversationID = oldConversation.id
+        let storage = try PrivateStorage(directory: dir)
+        XCTAssertEqual(try storage.save(oldData), .complete)
+        let oldWorkspace = try Data(contentsOf: dir.appendingPathComponent("workspace.json"))
+
+        let newPersona = Persona(
+            name: "Nouveau",
+            subtitle: "Récupéré",
+            avatar: PersonaAvatar(shape: .cloud, expression: .happy, accessory: .sparkle, tint: .amber),
+            systemInstruction: "Instruction récupérée",
+            creativity: PersonaStyle.creative.temperature,
+            modelTarget: .current
+        )
+        let newConversation = Conversation(title: "Nouvelle", serverID: ServerProfile.lfmTextID,
+                                           model: LocalModelCatalog.text.id, personaID: newPersona.id)
+        var newData = AppData()
+        newData.personas = [newPersona]
+        newData.selectedPersonaID = newPersona.id
+        newData.conversations = [newConversation]
+        newData.selectedConversationID = newConversation.id
+        XCTAssertEqual(try PrivateStorage(directory: stagedDir).save(newData), .complete)
+        let stagedWorkspace = try Data(contentsOf: stagedDir.appendingPathComponent("workspace.json"))
+        let stagedPersonas = try Data(contentsOf: stagedDir.appendingPathComponent("personas.json"))
+        try stagedWorkspace.write(to: dir.appendingPathComponent(".workspace.json.next"), options: .atomic)
+        try stagedPersonas.write(to: dir.appendingPathComponent(".personas.json.next"), options: .atomic)
+        let marker = "{\"schemaVersion\":1,\"previousWorkspaceDigest\":\"\(digest(oldWorkspace))\"}"
+        try Data(marker.utf8).write(to: dir.appendingPathComponent(".storage-transaction"), options: .atomic)
+
+        let store = AppStore(storageDirectory: dir, defaults: defaults,
+                             appleAvailability: { .unsupportedOS },
+                             storageFactory: { directory in
+            try PrivateStorage(directory: directory, writePersonaData: { _, _ in
+                throw EudesError.storage("fixture")
+            })
+        })
+        XCTAssertNil(store.startupError)
+        XCTAssertEqual(store.data.conversations.map(\.id), [newConversation.id])
+        XCTAssertEqual(store.personas, [oldPersona])
+        XCTAssertEqual(store.data.selectedPersonaID, oldPersona.id)
+        XCTAssertTrue(store.personaSaveFailed)
+        XCTAssertEqual(store.notice, AppStore.personaSaveFailureMessage)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent(".storage-transaction").path))
+    }
+
+    @MainActor
+    func testTransientPersonaReadRetriesAfterUnlock() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-retry-read-\(UUID().uuidString)")
+        let stagedDir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-retry-staged-\(UUID().uuidString)")
+        defer {
+            try? FileManager.default.removeItem(at: dir)
+            try? FileManager.default.removeItem(at: stagedDir)
+        }
+        let suite = "eudes.persona.retryRead.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let persona = PersonaDefaults.quotidien
+        let conversation = Conversation(title: "Liée", serverID: ServerProfile.lfmTextID,
+                                        model: LocalModelCatalog.text.id, personaID: persona.id)
+        var initial = AppData()
+        initial.personas = [persona]
+        initial.selectedPersonaID = persona.id
+        initial.conversations = [conversation]
+        initial.selectedConversationID = conversation.id
+        let staging = try PrivateStorage(directory: stagedDir)
+        XCTAssertEqual(try staging.save(initial), .complete)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data(contentsOf: stagedDir.appendingPathComponent("workspace.json"))
+            .write(to: dir.appendingPathComponent("workspace.json"), options: .atomic)
+        // Un fichier illisible simule la lecture protégée impossible avant déverrouillage.
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("personas.json"), withIntermediateDirectories: false)
+
+        let store = AppStore(storageDirectory: dir, defaults: defaults,
+                             appleAvailability: { .unsupportedOS },
+                             protectedDataAvailable: { true })
+        XCTAssertNil(store.startupError)
+        XCTAssertNil(store.data.personas)
+        XCTAssertNil(store.data.selectedPersonaID)
+        XCTAssertTrue(store.personaSaveFailed)
+        XCTAssertEqual(store.notice, AppStore.personaUnavailableMessage)
+
+        let personaData = try Data(contentsOf: stagedDir.appendingPathComponent("personas.json"))
+        try FileManager.default.removeItem(at: dir.appendingPathComponent("personas.json"))
+        try personaData.write(to: dir.appendingPathComponent("personas.json"), options: .atomic)
+        store.sceneChanged(.active)
+
+        XCTAssertEqual(store.data.personas, [persona])
+        XCTAssertEqual(store.data.selectedPersonaID, persona.id)
+        XCTAssertEqual(store.data.conversations.first?.personaID, persona.id)
+        XCTAssertFalse(store.personaSaveFailed)
+        XCTAssertNil(store.notice)
+    }
+
+    @MainActor
+    func testSuccessfulRetryClearsMigrationWarning() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-retry-warning-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let suite = "eudes.persona.retryWarning.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let conversation = Conversation(title: "Liée", serverID: ServerProfile.lfmTextID,
+                                        model: LocalModelCatalog.text.id, personaID: PersonaDefaults.quotidienID)
+        var legacy = AppData()
+        legacy.personas = PersonaDefaults.all
+        legacy.selectedPersonaID = PersonaDefaults.quotidienID
+        legacy.conversations = [conversation]
+        legacy.selectedConversationID = conversation.id
+        try JSONEncoder().encode(legacy).write(to: dir.appendingPathComponent("workspace.json"))
+
+        var failWrites = true
+        let store = AppStore(storageDirectory: dir, defaults: defaults,
+                             appleAvailability: { .unsupportedOS },
+                             storageFactory: { directory in
+            try PrivateStorage(directory: directory, writePersonaData: { data, url in
+                if failWrites { throw EudesError.storage("fixture") }
+                try data.write(to: url, options: .atomic)
+            })
+        })
+        XCTAssertEqual(store.notice, AppStore.personaMigrationFailureMessage)
+        XCTAssertTrue(store.personaSaveFailed)
+
+        failWrites = false
+        store.saveSettings(prompt: "Consigne", temperature: 0.5, maxTokens: 1024)
+        XCTAssertNil(store.notice)
+        XCTAssertFalse(store.personaSaveFailed)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("personas.json").path))
+        let workspace = try jsonObject(at: dir.appendingPathComponent("workspace.json"))
+        XCTAssertNil(workspace["personas"])
+        XCTAssertEqual(try PrivateStorage(directory: dir).load().systemPrompt, "Consigne")
+    }
+
+    private func digest(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
     private func jsonObject(at url: URL) throws -> [String: Any] {

@@ -18,9 +18,15 @@ final class PrivateStorage {
     private var workspaceStagingFile: URL { directory.appendingPathComponent(".workspace.json.next") }
     private var personaStagingFile: URL { directory.appendingPathComponent(".personas.json.next") }
     private var transactionFile: URL { directory.appendingPathComponent(".storage-transaction") }
-    private var preservePersonaFile = false
+    private(set) var personaFilePreserved = false
+    private(set) var personaReadFailed = false
     private(set) var personaMigrationFailed = false
+    private(set) var personaRecoveryFailed = false
     private let writePersonaData: ((Data, URL) throws -> Void)?
+
+    private struct PersonaSchemaHeader: Decodable {
+        var schemaVersion: Int
+    }
 
     private struct TransactionMarker: Codable {
         var schemaVersion = 1
@@ -65,8 +71,10 @@ final class PrivateStorage {
     }
 
     func load() throws -> AppData {
-        preservePersonaFile = false
+        personaFilePreserved = false
+        personaReadFailed = false
         personaMigrationFailed = false
+        personaRecoveryFailed = false
         recoverPendingSaveIfNeeded()
         guard FileManager.default.fileExists(atPath: file.path) else { return AppData() }
         try protect(file)
@@ -74,7 +82,7 @@ final class PrivateStorage {
         guard data.schemaVersion == 1 else { throw EudesError.storage("Version de données non prises en charge.") }
         if let state = loadPersonaState() {
             state.apply(to: &data)
-        } else if preservePersonaFile {
+        } else if personaFilePreserved {
             // An unreadable or unsupported sidecar stays authoritative; stale legacy
             // fields that a fallback workspace may carry must not override it.
             clearLegacyPersonaData(&data)
@@ -100,7 +108,7 @@ final class PrivateStorage {
         // the workspace safely. Until a valid sidecar exists, a workspace-only
         // fallback must keep legacy fields so a failed save cannot erase them.
         let workspaceData = hasValidPersonaFile ? strippedWorkspace : try JSONEncoder().encode(data)
-        guard !preservePersonaFile, canReplacePersonaFile() else {
+        guard !personaFilePreserved, canReplacePersonaFile() else {
             // Keep an unsupported or unquarantined persona file intact; tell callers
             // that persona changes were not saved instead of reporting silent success.
             try writeProtected(workspaceData, to: file)
@@ -116,21 +124,9 @@ final class PrivateStorage {
         }
 
         let hadWorkspace = FileManager.default.fileExists(atPath: file.path)
-        let oldWorkspace: Data?
-        do {
-            oldWorkspace = hadWorkspace ? try Data(contentsOf: file) : nil
-        } catch {
-            // No previous snapshot to compare: commit the workspace atomically first,
-            // then try the persona sidecar independently.
-            try writeProtected(workspaceData, to: file)
-            do {
-                try writePersona(personaData)
-                if !hasValidPersonaFile { try? writeProtected(strippedWorkspace, to: file) }
-                return .complete
-            } catch {
-                return .personasNotSaved
-            }
-        }
+        // Conflict detection needs the exact previous snapshot: an unreadable
+        // workspace must fail before anything is staged or replaced.
+        let oldWorkspace = hadWorkspace ? try Data(contentsOf: file) : nil
 
         // Stage both files completely before publishing the commit marker. A failure
         // of the persona sidecar falls back to a durable workspace-only save.
@@ -163,7 +159,7 @@ final class PrivateStorage {
             }
         }
         do {
-            return try finalizePendingTransaction()
+            return try finalizePendingTransaction(recovering: false)
         } catch {
             // The workspace write failed before replacing history; discard staging so
             // nothing can replay on a later launch.
@@ -174,7 +170,9 @@ final class PrivateStorage {
 
     private func clearOldTransactionIfNeeded() {
         if FileManager.default.fileExists(atPath: transactionFile.path) {
-            _ = try? finalizePendingTransaction()
+            if let outcome = try? finalizePendingTransaction(recovering: true), outcome == .personasNotSaved {
+                personaRecoveryFailed = true
+            }
             if FileManager.default.fileExists(atPath: transactionFile.path) {
                 cleanupTransactionFiles()
             }
@@ -191,28 +189,38 @@ final class PrivateStorage {
             return
         }
         do {
-            _ = try finalizePendingTransaction()
+            if try finalizePendingTransaction(recovering: true) == .personasNotSaved {
+                personaRecoveryFailed = true
+            }
         } catch {
             // Never make readable history depend on completing an old transaction.
             cleanupTransactionFiles()
         }
     }
 
-    private func finalizePendingTransaction() throws -> SaveOutcome {
+    private func finalizePendingTransaction(recovering: Bool) throws -> SaveOutcome {
         try protect(transactionFile)
         let markerData = try Data(contentsOf: transactionFile)
         guard let marker = try? JSONDecoder().decode(TransactionMarker.self, from: markerData) else {
             // Without a readable marker the staged generation cannot prove it owns
             // the workspace; keep the readable files and discard staging.
             cleanupTransactionFiles()
-            return .complete
+            if recovering { return .complete }
+            throw EudesError.storage("Le marqueur d’enregistrement est illisible.")
         }
         var workspaceApplied = false
         var appliedWorkspaceData: Data?
         if FileManager.default.fileExists(atPath: workspaceStagingFile.path) {
             try protect(workspaceStagingFile)
             let staged = try Data(contentsOf: workspaceStagingFile)
-            let currentDigest = (try? Data(contentsOf: file)).map { digest($0) }
+            let currentDigest: String?
+            if FileManager.default.fileExists(atPath: file.path) {
+                // An unreadable current workspace is not an absent one: never guess
+                // whether it still matches the snapshot recorded in the marker.
+                currentDigest = digest(try Data(contentsOf: file))
+            } else {
+                currentDigest = nil
+            }
             let shouldApply = currentDigest == marker.previousWorkspaceDigest
                 || currentDigest == digest(staged)
             // A workspace saved by an older version after the interruption is newer
@@ -221,7 +229,13 @@ final class PrivateStorage {
                 try writeProtected(staged, to: file)
                 workspaceApplied = true
                 appliedWorkspaceData = staged
+            } else if !recovering {
+                cleanupTransactionFiles()
+                throw EudesError.storage("L’espace de travail a changé pendant l’enregistrement.")
             }
+        } else if !recovering {
+            cleanupTransactionFiles()
+            throw EudesError.storage("L’enregistrement de l’espace de travail est incomplet.")
         }
         var outcome: SaveOutcome = .complete
         var personaPublished = false
@@ -319,23 +333,45 @@ final class PrivateStorage {
             data = try Data(contentsOf: personaFile)
         } catch {
             // Transient read or protection error: keep the file in place and history readable.
-            preservePersonaFile = true
+            personaFilePreserved = true
+            personaReadFailed = true
             return nil
         }
         do {
-            let state = try JSONDecoder().decode(PersonaState.self, from: data)
-            guard state.schemaVersion == 1 else {
-                // An unknown schema is authoritative and must not be replaced by defaults.
-                preservePersonaFile = true
+            let header = try JSONDecoder().decode(PersonaSchemaHeader.self, from: data)
+            guard header.schemaVersion == 1 else {
+                // Check the version before decoding fields: an unknown schema is
+                // authoritative, even when its shape differs from schema 1.
+                personaFilePreserved = true
                 return nil
             }
-            return state
         } catch {
             if !quarantinePersonaFile() {
-                preservePersonaFile = true
+                personaFilePreserved = true
             }
             return nil
         }
+        do {
+            return try JSONDecoder().decode(PersonaState.self, from: data)
+        } catch {
+            if !quarantinePersonaFile() {
+                personaFilePreserved = true
+            }
+            return nil
+        }
+    }
+
+    /// Retry a sidecar read that failed while protected data was unavailable.
+    /// Applies the recovered state to the current history before allowing writes.
+    func retryPersonaRead(into data: inout AppData) -> Bool {
+        guard personaReadFailed, personaFilePreserved else { return false }
+        personaReadFailed = false
+        personaFilePreserved = false
+        if let state = loadPersonaState() {
+            state.apply(to: &data)
+            return true
+        }
+        return false
     }
 
     private func quarantinePersonaFile() -> Bool {
