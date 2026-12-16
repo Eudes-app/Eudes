@@ -280,6 +280,7 @@ final class AppStore: ObservableObject {
     static let personaSaveFailureMessage = "Les modifications de personas n’ont pas pu être enregistrées. L’historique et les autres réglages restent conservés."
     static let personaMigrationFailureMessage = "Les personas n’ont pas encore pu être séparés de l’historique. Ils restent conservés ; la migration sera réessayée."
     static let personaUnavailableMessage = "Les personas enregistrés ne sont pas lisibles dans cette version. Ils restent conservés dans leur fichier et ne seront pas remplacés."
+    static let personaQuarantinedMessage = "Les personas enregistrés étaient illisibles et ont été mis de côté. Les personas par défaut sont utilisés."
 
     private enum PersistOutcome {
         case complete, personasNotSaved, failed
@@ -1015,8 +1016,10 @@ final class AppStore: ObservableObject {
             let outcome = try storage.save(updated)
             data = updated
             if outcome == .complete {
-                lastObservedPersonaSnapshot = PersonaStorageSnapshot(updated)
-                recordPersonaSucceeded()
+                let snapshot = PersonaStorageSnapshot(updated)
+                let isPendingSnapshot = snapshot == lastObservedPersonaSnapshot
+                lastObservedPersonaSnapshot = snapshot
+                recordPersonaSucceeded(clearSaveWarning: isPendingSnapshot)
             }
             try siriAssistant.acknowledge(Set(pending.map(\.id)))
         } catch {
@@ -1929,13 +1932,16 @@ final class AppStore: ObservableObject {
             self.storage = storage
             data = loaded
             lastObservedPersonaSnapshot = PersonaStorageSnapshot(loaded)
-            personaSaveFailed = storage.personaMigrationFailed || storage.personaRecoveryFailed || storage.personaFilePreserved
+            personaSaveFailed = storage.personaMigrationFailed || storage.personaRecoveryFailed
+                || storage.personaFilePreserved || storage.personaFileQuarantined
             if storage.personaMigrationFailed {
                 notice = Self.personaMigrationFailureMessage
             } else if storage.personaRecoveryFailed {
                 notice = Self.personaSaveFailureMessage
             } else if storage.personaFilePreserved {
                 notice = Self.personaUnavailableMessage
+            } else if storage.personaFileQuarantined {
+                notice = Self.personaQuarantinedMessage
             }
             retryPersonaReadAfterUnlock = storage.personaReadFailed
             startupError = nil
@@ -2157,9 +2163,13 @@ final class AppStore: ObservableObject {
         else { recoverPendingResponses() }
     }
 
-    private func recordPersonaSucceeded() {
+    private func recordPersonaSucceeded(clearSaveWarning: Bool = false) {
         personaSaveFailed = false
-        if notice == Self.personaMigrationFailureMessage || notice == Self.personaUnavailableMessage {
+        if notice == Self.personaMigrationFailureMessage || notice == Self.personaUnavailableMessage
+            || notice == Self.personaQuarantinedMessage {
+            notice = nil
+        }
+        if clearSaveWarning, notice == Self.personaSaveFailureMessage {
             notice = nil
         }
     }
@@ -2172,14 +2182,16 @@ final class AppStore: ObservableObject {
         return outcome != .failed
     }
 
-    @discardableResult private func persistOutcome() -> PersistOutcome {
+    @discardableResult private func persistOutcome(requirePersonas: Bool = false) -> PersistOutcome {
         guard let storage, startupError == nil else { return .failed }
         do {
-            let outcome = try storage.save(data)
+            let outcome = try storage.save(data, requirePersonas: requirePersonas)
             switch outcome {
             case .complete:
-                lastObservedPersonaSnapshot = PersonaStorageSnapshot(data)
-                recordPersonaSucceeded()
+                let snapshot = PersonaStorageSnapshot(data)
+                let isPendingSnapshot = snapshot == lastObservedPersonaSnapshot
+                lastObservedPersonaSnapshot = snapshot
+                recordPersonaSucceeded(clearSaveWarning: isPendingSnapshot)
                 return .complete
             case .personasNotSaved:
                 let snapshot = PersonaStorageSnapshot(data)
@@ -2204,7 +2216,7 @@ final class AppStore: ObservableObject {
     private func persistPersonaChange(previousData: AppData,
                                       previousEphemeral: Conversation? = nil,
                                       previousRouting: PersonaRoutingState? = nil) -> Bool {
-        switch persistOutcome() {
+        switch persistOutcome(requirePersonas: true) {
         case .complete:
             syncSiriConfiguration()
             return true
@@ -2492,7 +2504,7 @@ final class AppStore: ObservableObject {
         data.conversations.append(conversation)
         data.selectedConversationID = conversation.id
         data.selectedServerID = conversation.serverID
-        let outcome = persistOutcome()
+        let outcome = persistOutcome(requirePersonas: conversation.personaID != nil)
         guard outcome != .failed else {
             data = previous
             return false
@@ -2725,7 +2737,7 @@ final class AppStore: ObservableObject {
         }
         data = imported
         draftWebSearchEnabled = false
-        let outcome = persistOutcome()
+        let outcome = persistOutcome(requirePersonas: true)
         guard outcome == .complete else {
             data = previous
             let rollback = persistOutcome()
