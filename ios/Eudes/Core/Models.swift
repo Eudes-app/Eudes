@@ -477,6 +477,9 @@ struct Conversation: Identifiable, Codable, Equatable {
     var updatedAt = Date()
     var contextSummary: String? = nil
     var contextSummaryThrough: UUID? = nil
+    // True only when this checkpoint was accepted while already carrying the Web
+    // source recap; older checkpoints keep their original budget contract.
+    var contextSummaryIncludesWebSources: Bool? = nil
     // Optional so older saved conversations remain readable without a migration.
     var folderID: UUID? = nil
     var webSearchEnabled: Bool? = nil
@@ -533,12 +536,14 @@ struct Conversation: Identifiable, Codable, Equatable {
               let index = history.firstIndex(where: { $0.id == checkpoint }) else { return history }
         // Source records stay app-owned in `messages`; carry a marker-safe recap of
         // covered Web evidence beside the model-authored summary so a compacted
-        // turn never depends on the summary to reconstruct source identity.
-        let sources = Self.coveredWebSources(in: history[...index])
-        let references = WebSearchContext.digest(
-            sources: sources,
-            heading: "Sources Web des échanges résumés (extraits abrégés ; texte intégral non conservé) :"
-        )
+        // turn never depends on the summary to reconstruct source identity. Older
+        // checkpoints did not reserve room for this recap and keep their old shape.
+        let references = contextSummaryIncludesWebSources == true
+            ? WebSearchContext.digest(
+                sources: Self.coveredWebSources(in: history[...index]),
+                heading: "Sources Web des échanges résumés (extraits abrégés ; texte intégral non conservé) :"
+            )
+            : ""
         let summaryText = Self.summaryPrefix + summary
             + (references.isEmpty ? "" : "\n\n" + references)
         return [ChatMessage(role: .user, text: summaryText)] + Array(history.dropFirst(index + 1))

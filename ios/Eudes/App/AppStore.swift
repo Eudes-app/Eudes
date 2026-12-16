@@ -3221,6 +3221,7 @@ final class AppStore: ObservableObject {
             var proposed = original
             proposed.contextSummary = summary
             proposed.contextSummaryThrough = plan.checkpoint.id
+            proposed.contextSummaryIncludesWebSources = true
             let beforeMessages = original.modelMessages.filter { $0.state == .complete }
             let afterMessages = proposed.modelMessages.filter { $0.state == .complete }
             let beforeAssessment = ContextAssessment.make(
@@ -3270,6 +3271,7 @@ final class AppStore: ObservableObject {
             mutateConversation(conversationID) { conversation in
                 conversation.contextSummary = summary
                 conversation.contextSummaryThrough = plan.checkpoint.id
+                conversation.contextSummaryIncludesWebSources = true
                 if retry, conversation.messages.last?.state == .failed {
                     conversation.messages.removeLast()
                 }

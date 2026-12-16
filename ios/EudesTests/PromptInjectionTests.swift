@@ -106,6 +106,7 @@ final class PromptInjectionTests: XCTestCase {
         var conversation = Conversation(serverID: UUID(), model: "model", messages: [question, answer, recent])
         conversation.contextSummary = "Résumé sans URL"
         conversation.contextSummaryThrough = answer.id
+        conversation.contextSummaryIncludesWebSources = true
         let summaryText = conversation.modelMessages[0].text
         XCTAssertTrue(summaryText.contains("Résumé sans URL"))
         XCTAssertTrue(summaryText.contains("Sources Web des échanges résumés"))
