@@ -89,13 +89,22 @@ struct WebSearchContext: Codable, Equatable, Sendable {
     /// leaves no room for another search. Titles, URLs and a short excerpt keep the trail.
     static let digestByteBudget = 1_600
     static let digestExcerptCharacters = 120
+    static let digestHeader = "Sources Web de ce tour (extraits abrégés ; texte intégral non conservé) :"
 
     /// Number, kind, title, URL and a short excerpt per source, kept under `byteBudget`
     /// UTF-8 bytes. Sources are never renumbered: numbers stay those of the search turn.
     func digest(byteBudget: Int = WebSearchContext.digestByteBudget) -> String {
-        let header = "Sources Web de ce tour (extraits abrégés ; texte intégral non conservé) :"
+        Self.digest(sources: sources, byteBudget: byteBudget)
+    }
+
+    /// Marker-safe recap rendered from app-owned source records, used when a compaction
+    /// summary covers earlier evidence so the model does not depend on summary text to
+    /// carry source identity forward.
+    static func digest(sources: [WebSource],
+                       heading: String = WebSearchContext.digestHeader,
+                       byteBudget: Int = WebSearchContext.digestByteBudget) -> String {
         var lines: [String] = []
-        var used = header.utf8.count + 1
+        var used = heading.utf8.count + 1
         for (index, source) in sources.enumerated() {
             let prefix = "[\(index + 1)] \(source.kind == .page ? "page" : "extrait") · "
                 + ToolOutputSanitizer.sanitize(String(source.title.prefix(120)))
@@ -110,7 +119,7 @@ struct WebSearchContext: Codable, Equatable, Sendable {
             used += line.utf8.count + 1
         }
         guard !lines.isEmpty else { return "" }
-        return ([header] + lines).joined(separator: "\n")
+        return ([heading] + lines).joined(separator: "\n")
     }
 
     /// Evidence for the given 1-based source numbers only. A tool call returns its own

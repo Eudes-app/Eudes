@@ -531,7 +531,29 @@ struct Conversation: Identifiable, Codable, Equatable {
         guard let summary = contextSummary, !summary.isEmpty,
               let checkpoint = contextSummaryThrough,
               let index = history.firstIndex(where: { $0.id == checkpoint }) else { return history }
-        return [ChatMessage(role: .user, text: Self.summaryPrefix + summary)] + Array(history.dropFirst(index + 1))
+        // Source records stay app-owned in `messages`; carry a marker-safe recap of
+        // covered Web evidence beside the model-authored summary so a compacted
+        // turn never depends on the summary to reconstruct source identity.
+        let sources = Self.coveredWebSources(in: history[...index])
+        let references = WebSearchContext.digest(
+            sources: sources,
+            heading: "Sources Web des échanges résumés (extraits abrégés ; texte intégral non conservé) :"
+        )
+        let summaryText = Self.summaryPrefix + summary
+            + (references.isEmpty ? "" : "\n\n" + references)
+        return [ChatMessage(role: .user, text: summaryText)] + Array(history.dropFirst(index + 1))
+    }
+
+    private static func coveredWebSources(in messages: ArraySlice<ChatMessage>) -> [WebSource] {
+        var seen = Set<String>()
+        var sources: [WebSource] = []
+        for message in messages where message.role == .assistant && message.state == .complete {
+            guard let context = message.webContext else { continue }
+            for source in context.sources where seen.insert(source.id).inserted {
+                sources.append(source)
+            }
+        }
+        return sources
     }
 }
 
