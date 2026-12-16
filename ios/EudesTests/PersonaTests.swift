@@ -532,6 +532,90 @@ final class PersonaTests: XCTestCase {
         XCTAssertEqual(retried.conversations.first { $0.id == newConversation.id }?.personaID, newPersona.id)
     }
 
+    func testStrictSavePreservesPreviousGenerationWhenPersonaWriteFails() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-strict-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let oldPersona = PersonaDefaults.quotidien
+        let oldConversation = Conversation(title: "Ancienne", serverID: ServerProfile.lfmTextID,
+                                           model: LocalModelCatalog.text.id, personaID: oldPersona.id)
+        var oldData = AppData()
+        oldData.personas = [oldPersona]
+        oldData.selectedPersonaID = oldPersona.id
+        oldData.conversations = [oldConversation]
+        oldData.selectedConversationID = oldConversation.id
+        let storage = try PrivateStorage(directory: dir)
+        XCTAssertEqual(try storage.save(oldData), .complete)
+        let oldWorkspace = try Data(contentsOf: dir.appendingPathComponent("workspace.json"))
+        let oldPersonaData = try Data(contentsOf: dir.appendingPathComponent("personas.json"))
+
+        let newPersona = Persona(
+            name: "Nouveau",
+            subtitle: "Strict",
+            avatar: PersonaAvatar(shape: .cloud, expression: .happy, accessory: .sparkle, tint: .amber),
+            systemInstruction: "Instruction du nouveau persona",
+            creativity: PersonaStyle.creative.temperature,
+            modelTarget: .current
+        )
+        let newConversation = Conversation(title: "Nouvelle", serverID: ServerProfile.lfmTextID,
+                                           model: LocalModelCatalog.text.id, personaID: newPersona.id)
+        var updated = oldData
+        updated.personas = [oldPersona, newPersona]
+        updated.selectedPersonaID = newPersona.id
+        updated.conversations = [oldConversation, newConversation]
+        updated.servers = [ServerProfile(name: "Ajout", baseURL: "https://example.invalid/v1", model: "alpha")]
+
+        let failing = try PrivateStorage(directory: dir, writePersonaData: { _, _ in
+            throw EudesError.storage("fixture")
+        })
+        XCTAssertEqual(try failing.save(updated, requirePersonas: true), .personasNotSaved)
+        XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent("workspace.json")), oldWorkspace)
+        XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent("personas.json")), oldPersonaData)
+        for name in [".storage-transaction", ".workspace.json.next", ".personas.json.next",
+                     ".workspace.json.prev", ".personas.json.prev"] {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent(name).path), name)
+        }
+
+        XCTAssertEqual(try storage.save(updated, requirePersonas: true), .complete)
+        let reloaded = try PrivateStorage(directory: dir).load()
+        XCTAssertEqual(reloaded.personas, updated.personas)
+        XCTAssertEqual(reloaded.selectedPersonaID, newPersona.id)
+        XCTAssertEqual(reloaded.conversations.first { $0.id == newConversation.id }?.personaID, newPersona.id)
+    }
+
+    func testRecoveryKeepsUnsupportedSidecarIntact() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-recovery-guard-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let conversation = Conversation(title: "Conservée", serverID: ServerProfile.lfmTextID,
+                                        model: LocalModelCatalog.text.id, personaID: PersonaDefaults.quotidienID)
+        var oldData = AppData()
+        oldData.personas = PersonaDefaults.all
+        oldData.selectedPersonaID = PersonaDefaults.quotidienID
+        oldData.conversations = [conversation]
+        oldData.selectedConversationID = conversation.id
+        let storage = try PrivateStorage(directory: dir)
+        XCTAssertEqual(try storage.save(oldData), .complete)
+        let oldWorkspace = try Data(contentsOf: dir.appendingPathComponent("workspace.json"))
+
+        var newData = oldData
+        newData.systemPrompt = "Nouvelle consigne"
+        let newWorkspace = try JSONEncoder().encode(newData)
+        let newPersona = try JSONEncoder().encode(oldData)
+        try newWorkspace.write(to: dir.appendingPathComponent(".workspace.json.next"), options: .atomic)
+        try newPersona.write(to: dir.appendingPathComponent(".personas.json.next"), options: .atomic)
+        let marker = "{\"schemaVersion\":1,\"previousWorkspaceDigest\":\"\(digest(oldWorkspace))\"}"
+        try Data(marker.utf8).write(to: dir.appendingPathComponent(".storage-transaction"), options: .atomic)
+        let personaURL = dir.appendingPathComponent("personas.json")
+        let future = Data("{\"schemaVersion\":2,\"conversationPersonaIDs\":{}}".utf8)
+        try future.write(to: personaURL, options: .atomic)
+
+        let loaded = try storage.load()
+        XCTAssertEqual(try Data(contentsOf: personaURL), future)
+        XCTAssertTrue(storage.personaRecoveryFailed)
+        XCTAssertNil(loaded.personas)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent(".storage-transaction").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent(".personas.json.next").path))
+    }
+
     func testStaleStagedPersonaIsNotPublishedWithoutMatchingWorkspace() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-stale-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -769,6 +853,7 @@ final class PersonaTests: XCTestCase {
         })
         XCTAssertEqual(try Data(contentsOf: backup), corrupt)
         XCTAssertEqual(try backup.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        XCTAssertTrue(storage.personaFileQuarantined)
 
         let store = AppStore(storageDirectory: dir, defaults: defaults, appleAvailability: { .unsupportedOS })
         XCTAssertNil(store.startupError)

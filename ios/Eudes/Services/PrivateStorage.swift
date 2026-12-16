@@ -17,8 +17,11 @@ final class PrivateStorage {
     private var personaFile: URL { directory.appendingPathComponent("personas.json") }
     private var workspaceStagingFile: URL { directory.appendingPathComponent(".workspace.json.next") }
     private var personaStagingFile: URL { directory.appendingPathComponent(".personas.json.next") }
+    private var workspaceBackupFile: URL { directory.appendingPathComponent(".workspace.json.prev") }
+    private var personaBackupFile: URL { directory.appendingPathComponent(".personas.json.prev") }
     private var transactionFile: URL { directory.appendingPathComponent(".storage-transaction") }
     private(set) var personaFilePreserved = false
+    private(set) var personaFileQuarantined = false
     private(set) var personaReadFailed = false
     private(set) var personaMigrationFailed = false
     private(set) var personaRecoveryFailed = false
@@ -31,6 +34,11 @@ final class PrivateStorage {
     private struct TransactionMarker: Codable {
         var schemaVersion = 1
         var previousWorkspaceDigest: String?
+        var requiresPersonas: Bool? = nil
+    }
+
+    private enum TransactionError: Error {
+        case workspaceUnreadable
     }
 
     private struct PersonaState: Codable {
@@ -72,6 +80,7 @@ final class PrivateStorage {
 
     func load() throws -> AppData {
         personaFilePreserved = false
+        personaFileQuarantined = false
         personaReadFailed = false
         personaMigrationFailed = false
         personaRecoveryFailed = false
@@ -100,8 +109,8 @@ final class PrivateStorage {
     }
 
     @discardableResult
-    func save(_ data: AppData) throws -> SaveOutcome {
-        clearOldTransactionIfNeeded()
+    func save(_ data: AppData, requirePersonas: Bool = false) throws -> SaveOutcome {
+        try clearOldTransactionIfNeeded()
         let strippedWorkspace = try strippedWorkspaceData(data)
         let hasValidPersonaFile = hasValidSchema1PersonaFile()
         // Persona fields live only in personas.json; older versions keep reading
@@ -109,17 +118,20 @@ final class PrivateStorage {
         // fallback must keep legacy fields so a failed save cannot erase them.
         let workspaceData = hasValidPersonaFile ? strippedWorkspace : try JSONEncoder().encode(data)
         guard !personaFilePreserved, canReplacePersonaFile() else {
-            // Keep an unsupported or unquarantined persona file intact; tell callers
-            // that persona changes were not saved instead of reporting silent success.
-            try writeProtected(workspaceData, to: file)
+            // Strict transactions keep the previous generation instead of publishing
+            // a workspace without the persona state they were meant to commit together.
+            if !requirePersonas {
+                try writeProtected(workspaceData, to: file)
+            }
             return .personasNotSaved
         }
-
         let personaData: Data
         do {
             personaData = try JSONEncoder().encode(PersonaState(data: data))
         } catch {
-            try writeProtected(workspaceData, to: file)
+            if !requirePersonas {
+                try writeProtected(workspaceData, to: file)
+            }
             return .personasNotSaved
         }
 
@@ -127,6 +139,41 @@ final class PrivateStorage {
         // Conflict detection needs the exact previous snapshot: an unreadable
         // workspace must fail before anything is staged or replaced.
         let oldWorkspace = hadWorkspace ? try Data(contentsOf: file) : nil
+
+        if requirePersonas {
+            let oldPersona: Data?
+            if hasValidPersonaFile {
+                oldPersona = try? Data(contentsOf: personaFile)
+            } else {
+                oldPersona = nil
+            }
+            do {
+                try writeProtected(workspaceData, to: workspaceStagingFile)
+                try writeProtected(personaData, to: personaStagingFile)
+                if let oldWorkspace {
+                    try writeProtected(oldWorkspace, to: workspaceBackupFile)
+                } else {
+                    try? FileManager.default.removeItem(at: workspaceBackupFile)
+                }
+                if let oldPersona {
+                    try writeProtected(oldPersona, to: personaBackupFile)
+                } else {
+                    try? FileManager.default.removeItem(at: personaBackupFile)
+                }
+                let marker = TransactionMarker(previousWorkspaceDigest: oldWorkspace.map { digest($0) },
+                                               requiresPersonas: true)
+                try writeProtected(JSONEncoder().encode(marker), to: transactionFile)
+            } catch {
+                cleanupTransactionFiles()
+                throw error
+            }
+            do {
+                return try finalizePendingTransaction(recovering: false)
+            } catch {
+                cleanupTransactionFiles()
+                throw error
+            }
+        }
 
         // Stage both files completely before publishing the commit marker. A failure
         // of the persona sidecar falls back to a durable workspace-only save.
@@ -168,10 +215,18 @@ final class PrivateStorage {
         }
     }
 
-    private func clearOldTransactionIfNeeded() {
+    private func clearOldTransactionIfNeeded() throws {
         if FileManager.default.fileExists(atPath: transactionFile.path) {
-            if let outcome = try? finalizePendingTransaction(recovering: true), outcome == .personasNotSaved {
+            do {
+                if try finalizePendingTransaction(recovering: true) == .personasNotSaved {
+                    personaRecoveryFailed = true
+                }
+            } catch TransactionError.workspaceUnreadable {
+                // The pending generation stays on disk until the workspace is readable.
                 personaRecoveryFailed = true
+                throw EudesError.storage("La récupération de l’enregistrement précédent est différée : l’espace de travail est momentanément illisible.")
+            } catch {
+                cleanupTransactionFiles()
             }
             if FileManager.default.fileExists(atPath: transactionFile.path) {
                 cleanupTransactionFiles()
@@ -179,6 +234,8 @@ final class PrivateStorage {
         } else {
             try? FileManager.default.removeItem(at: workspaceStagingFile)
             try? FileManager.default.removeItem(at: personaStagingFile)
+            try? FileManager.default.removeItem(at: workspaceBackupFile)
+            try? FileManager.default.removeItem(at: personaBackupFile)
         }
     }
 
@@ -186,15 +243,21 @@ final class PrivateStorage {
         guard FileManager.default.fileExists(atPath: transactionFile.path) else {
             try? FileManager.default.removeItem(at: workspaceStagingFile)
             try? FileManager.default.removeItem(at: personaStagingFile)
+            try? FileManager.default.removeItem(at: workspaceBackupFile)
+            try? FileManager.default.removeItem(at: personaBackupFile)
             return
         }
         do {
             if try finalizePendingTransaction(recovering: true) == .personasNotSaved {
                 personaRecoveryFailed = true
             }
+        } catch TransactionError.workspaceUnreadable {
+            // Keep the marker and both stages so a later load or save can retry.
+            personaRecoveryFailed = true
         } catch {
             // Never make readable history depend on completing an old transaction.
             cleanupTransactionFiles()
+            personaRecoveryFailed = true
         }
     }
 
@@ -208,44 +271,139 @@ final class PrivateStorage {
             if recovering { return .complete }
             throw EudesError.storage("Le marqueur d’enregistrement est illisible.")
         }
-        var workspaceApplied = false
-        var appliedWorkspaceData: Data?
+        let strict = marker.requiresPersonas == true
+
+        let stagedWorkspace: Data?
         if FileManager.default.fileExists(atPath: workspaceStagingFile.path) {
             try protect(workspaceStagingFile)
-            let staged = try Data(contentsOf: workspaceStagingFile)
-            let currentDigest: String?
-            if FileManager.default.fileExists(atPath: file.path) {
-                // An unreadable current workspace is not an absent one: never guess
-                // whether it still matches the snapshot recorded in the marker.
-                currentDigest = digest(try Data(contentsOf: file))
-            } else {
-                currentDigest = nil
+            stagedWorkspace = try Data(contentsOf: workspaceStagingFile)
+        } else {
+            stagedWorkspace = nil
+            if !recovering {
+                cleanupTransactionFiles()
+                throw EudesError.storage("L’enregistrement de l’espace de travail est incomplet.")
             }
-            let shouldApply = currentDigest == marker.previousWorkspaceDigest
-                || currentDigest == digest(staged)
+        }
+        let stagedPersona: Data?
+        if FileManager.default.fileExists(atPath: personaStagingFile.path) {
+            try protect(personaStagingFile)
+            stagedPersona = try Data(contentsOf: personaStagingFile)
+        } else {
+            stagedPersona = nil
+        }
+
+        let currentWorkspace: Data?
+        if FileManager.default.fileExists(atPath: file.path) {
+            do {
+                try protect(file)
+                currentWorkspace = try Data(contentsOf: file)
+            } catch {
+                // An unreadable current workspace is not an absent one: keep a pending
+                // transaction intact so recovery can retry once the file is readable.
+                if recovering { throw TransactionError.workspaceUnreadable }
+                cleanupTransactionFiles()
+                throw error
+            }
+        } else {
+            currentWorkspace = nil
+        }
+        let currentDigest = currentWorkspace.map { digest($0) }
+        let stagedDigest = stagedWorkspace.map { digest($0) }
+        let strippedStaged: Data? = stagedWorkspace.flatMap { staged in
+            guard let decoded = try? JSONDecoder().decode(AppData.self, from: staged),
+                  hasLegacyPersonaData(decoded) else { return nil }
+            return try? strippedWorkspaceData(decoded)
+        }
+        let strippedStagedDigest = strippedStaged.map { digest($0) }
+        let currentPersona = try? Data(contentsOf: personaFile)
+        let personaMatchesStaged = stagedPersona != nil && currentPersona == stagedPersona
+
+        // A transaction whose workspace was already stripped after publishing both
+        // files is fully committed; confirm the sidecar too before clearing the marker.
+        if let strippedStagedDigest, currentDigest == strippedStagedDigest, personaMatchesStaged {
+            cleanupTransactionFiles()
+            return .complete
+        }
+
+        let workspaceMatchesPrevious = currentDigest == marker.previousWorkspaceDigest
+        let workspaceMatchesStaged = stagedDigest != nil && currentDigest == stagedDigest
+
+        if strict {
+            let canComplete = stagedWorkspace != nil && stagedPersona != nil
+                && (workspaceMatchesPrevious || workspaceMatchesStaged)
+            guard canComplete else {
+                if !recovering {
+                    cleanupTransactionFiles()
+                    throw EudesError.storage("L’espace de travail a changé pendant l’enregistrement.")
+                }
+                // A newer history written by an older version must not be overwritten.
+                cleanupTransactionFiles()
+                return .personasNotSaved
+            }
+            if let stagedPersona {
+                guard canReplacePersonaFile() else {
+                    // Keep an unsupported sidecar intact; only restore the workspace.
+                    if recovering {
+                        restoreStrictWorkspaceBackup()
+                        cleanupTransactionFiles()
+                        return .personasNotSaved
+                    }
+                    cleanupTransactionFiles()
+                    return .personasNotSaved
+                }
+                do {
+                    try writePersona(stagedPersona)
+                } catch {
+                    // Restore the previous generation; the caller reports the persona failure.
+                    restoreStrictBackup()
+                    cleanupTransactionFiles()
+                    return .personasNotSaved
+                }
+            }
+            do {
+                if let stagedWorkspace {
+                    try writeProtected(stagedWorkspace, to: file)
+                    if let strippedStaged {
+                        try writeProtected(strippedStaged, to: file)
+                    }
+                }
+            } catch {
+                restoreStrictBackup()
+                cleanupTransactionFiles()
+                if recovering { return .personasNotSaved }
+                throw error
+            }
+            cleanupTransactionFiles()
+            return .complete
+        }
+
+        var workspaceApplied = false
+        var appliedWorkspaceData: Data?
+        if let stagedWorkspace {
+            let shouldApply = workspaceMatchesPrevious || workspaceMatchesStaged
             // A workspace saved by an older version after the interruption is newer
             // history than the staged snapshot and must not be overwritten.
             if shouldApply {
-                try writeProtected(staged, to: file)
+                try writeProtected(stagedWorkspace, to: file)
                 workspaceApplied = true
-                appliedWorkspaceData = staged
+                appliedWorkspaceData = stagedWorkspace
             } else if !recovering {
                 cleanupTransactionFiles()
                 throw EudesError.storage("L’espace de travail a changé pendant l’enregistrement.")
             }
-        } else if !recovering {
-            cleanupTransactionFiles()
-            throw EudesError.storage("L’enregistrement de l’espace de travail est incomplet.")
         }
         var outcome: SaveOutcome = .complete
         var personaPublished = false
-        if FileManager.default.fileExists(atPath: personaStagingFile.path) {
+        if let stagedPersona {
             // Never publish staged personas without their workspace: PersonaState.apply
             // clears links absent from that snapshot, which would drop newer links.
             if workspaceApplied {
+                guard canReplacePersonaFile() else {
+                    cleanupTransactionFiles()
+                    return .personasNotSaved
+                }
                 do {
-                    try protect(personaStagingFile)
-                    try writePersona(try Data(contentsOf: personaStagingFile))
+                    try writePersona(stagedPersona)
                     personaPublished = true
                 } catch {
                     // The workspace is already durable; keep it and drop the persona
@@ -265,6 +423,27 @@ final class PrivateStorage {
         }
         cleanupTransactionFiles()
         return outcome
+    }
+
+    private func restoreStrictWorkspaceBackup() {
+        if FileManager.default.fileExists(atPath: workspaceBackupFile.path) {
+            if let data = try? Data(contentsOf: workspaceBackupFile) {
+                try? writeProtected(data, to: file)
+            }
+        } else {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    private func restoreStrictBackup() {
+        restoreStrictWorkspaceBackup()
+        if FileManager.default.fileExists(atPath: personaBackupFile.path) {
+            if let data = try? Data(contentsOf: personaBackupFile) {
+                try? writeProtected(data, to: personaFile)
+            }
+        } else {
+            try? FileManager.default.removeItem(at: personaFile)
+        }
     }
 
     private func digest(_ data: Data) -> String {
@@ -304,6 +483,8 @@ final class PrivateStorage {
         try? FileManager.default.removeItem(at: transactionFile)
         try? FileManager.default.removeItem(at: workspaceStagingFile)
         try? FileManager.default.removeItem(at: personaStagingFile)
+        try? FileManager.default.removeItem(at: workspaceBackupFile)
+        try? FileManager.default.removeItem(at: personaBackupFile)
     }
 
     private func writePersona(_ personaData: Data) throws {
@@ -346,7 +527,9 @@ final class PrivateStorage {
                 return nil
             }
         } catch {
-            if !quarantinePersonaFile() {
+            if quarantinePersonaFile() {
+                personaFileQuarantined = true
+            } else {
                 personaFilePreserved = true
             }
             return nil
@@ -354,7 +537,9 @@ final class PrivateStorage {
         do {
             return try JSONDecoder().decode(PersonaState.self, from: data)
         } catch {
-            if !quarantinePersonaFile() {
+            if quarantinePersonaFile() {
+                personaFileQuarantined = true
+            } else {
                 personaFilePreserved = true
             }
             return nil
