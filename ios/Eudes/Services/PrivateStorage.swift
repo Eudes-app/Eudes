@@ -290,17 +290,6 @@ final class PrivateStorage {
         }
         let strict = marker.requiresPersonas == true
 
-        if strict, marker.restorePrevious == true {
-            do {
-                try restoreStrictBackup()
-            } catch {
-                if recovering { throw TransactionError.recoveryDeferred }
-                throw error
-            }
-            cleanupTransactionFiles()
-            return .personasNotSaved
-        }
-
         let stagedWorkspace: Data?
         if FileManager.default.fileExists(atPath: workspaceStagingFile.path) {
             do {
@@ -347,15 +336,19 @@ final class PrivateStorage {
         } else {
             currentWorkspace = nil
         }
-        let currentPersona: Data?
+        var currentPersona: Data?
         if FileManager.default.fileExists(atPath: personaFile.path) {
             do {
                 try protect(personaFile)
                 currentPersona = try Data(contentsOf: personaFile)
             } catch {
                 if recovering { throw TransactionError.recoveryDeferred }
-                cleanupTransactionFiles()
-                throw error
+                if strict {
+                    cleanupTransactionFiles()
+                    throw error
+                }
+                // An ordinary live save may still publish its validated workspace.
+                currentPersona = nil
             }
         } else {
             currentPersona = nil
@@ -370,16 +363,36 @@ final class PrivateStorage {
         }
         let strippedStagedDigest = strippedStaged.map { digest($0) }
         let personaMatchesStaged = stagedPersona != nil && currentPersona == stagedPersona
+        let workspaceMatchesPrevious = currentDigest == marker.previousWorkspaceDigest
+        let workspaceMatchesStaged = stagedDigest != nil && currentDigest == stagedDigest
+        let workspaceMatchesStripped = strippedStagedDigest != nil && currentDigest == strippedStagedDigest
+
+        if strict, marker.restorePrevious == true {
+            do {
+                // Restore the workspace only while it still belongs to this transaction;
+                // history written by another version in the meantime must survive.
+                if workspaceMatchesPrevious || workspaceMatchesStaged || workspaceMatchesStripped {
+                    try restoreStrictWorkspaceBackup()
+                }
+                // Undo only this transaction's sidecar publication and never replace
+                // an unsupported sidecar written by another version.
+                if let stagedPersona, currentPersona == stagedPersona, canReplacePersonaFile() {
+                    try restoreStrictPersonaBackup()
+                }
+            } catch {
+                if recovering { throw TransactionError.recoveryDeferred }
+                throw error
+            }
+            cleanupTransactionFiles()
+            return .personasNotSaved
+        }
 
         // A transaction whose workspace was already stripped after publishing both
         // files is fully committed; confirm the sidecar too before clearing the marker.
-        if let strippedStagedDigest, currentDigest == strippedStagedDigest, personaMatchesStaged {
+        if workspaceMatchesStripped, personaMatchesStaged {
             cleanupTransactionFiles()
             return .complete
         }
-
-        let workspaceMatchesPrevious = currentDigest == marker.previousWorkspaceDigest
-        let workspaceMatchesStaged = stagedDigest != nil && currentDigest == stagedDigest
 
         if strict {
             let canComplete = stagedWorkspace != nil && stagedPersona != nil
