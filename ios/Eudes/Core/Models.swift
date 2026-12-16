@@ -541,12 +541,23 @@ struct Conversation: Identifiable, Codable, Equatable {
         let references = contextSummaryIncludesWebSources == true
             ? WebSearchContext.digest(
                 sources: Self.coveredWebSources(in: history[...index]),
-                heading: "Sources Web des échanges résumés (extraits abrégés ; texte intégral non conservé) :"
+                heading: Self.compactedWebSourcesHeading
             )
             : ""
         let summaryText = Self.summaryPrefix + summary
             + (references.isEmpty ? "" : "\n\n" + references)
         return [ChatMessage(role: .user, text: summaryText)] + Array(history.dropFirst(index + 1))
+    }
+
+    static let compactedWebSourcesHeading = "Sources Web des échanges résumés (extraits abrégés ; texte intégral non conservé) :"
+
+    var modelContextIncludesWebRecap: Bool {
+        guard contextSummaryIncludesWebSources == true,
+              let summary = contextSummary, !summary.isEmpty,
+              let checkpoint = contextSummaryThrough,
+              let index = messages.firstIndex(where: { $0.id == checkpoint }) else { return false }
+        let sources = Self.coveredWebSources(in: messages[...index])
+        return !WebSearchContext.digest(sources: sources, heading: Self.compactedWebSourcesHeading).isEmpty
     }
 
     private static func coveredWebSources(in messages: ArraySlice<ChatMessage>) -> [WebSource] {
