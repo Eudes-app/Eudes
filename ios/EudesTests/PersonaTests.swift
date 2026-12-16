@@ -1419,7 +1419,7 @@ final class PersonaTests: XCTestCase {
         try Data(marker.utf8).write(to: dir.appendingPathComponent(".storage-transaction"), options: .atomic)
 
         let store = AppStore(storageDirectory: dir, defaults: defaults,
-                             client: PersonaRecoverableClient(), appleAvailability: { .unsupportedOS },
+                             client: PersonaModelRecordingClient(), appleAvailability: { .unsupportedOS },
                              readKey: { _ in "fixture-key" }, responseContinuation: NoResponseContinuation(),
                              recoverableClient: PersonaRecoverableClient(),
                              applicationIsActive: { false }, protectedDataAvailable: { true })
@@ -1483,7 +1483,7 @@ final class PersonaTests: XCTestCase {
         try Data(marker.utf8).write(to: dir.appendingPathComponent(".storage-transaction"), options: .atomic)
 
         let store = AppStore(storageDirectory: dir, defaults: defaults,
-                             client: PersonaRecoverableClient(), appleAvailability: { .unsupportedOS },
+                             client: PersonaModelRecordingClient(), appleAvailability: { .unsupportedOS },
                              readKey: { _ in "fixture-key" }, responseContinuation: NoResponseContinuation(),
                              recoverableClient: PersonaRecoverableClient(),
                              applicationIsActive: { false }, protectedDataAvailable: { true })
