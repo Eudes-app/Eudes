@@ -1864,6 +1864,8 @@ final class PrivateStorageTests: XCTestCase {
         XCTAssertEqual(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
         let file = directory.appendingPathComponent("workspace.json")
         XCTAssertEqual(try file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        let personaFile = directory.appendingPathComponent("personas.json")
+        XCTAssertEqual(try personaFile.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
         let json = try String(contentsOf: file, encoding: .utf8)
         XCTAssertFalse(json.contains("apiKey"))
     }
@@ -3798,6 +3800,42 @@ final class EphemeralConversationTests: XCTestCase {
         XCTAssertEqual(fixture.store.data.conversations.count, 1)
         XCTAssertEqual(fixture.store.current?.messages.count, 2)
         XCTAssertEqual(try fixture.storage.load().conversations.count, 1)
+    }
+
+    @MainActor
+    func testPromotingEphemeralConversationWithPersonaRequiresSidecarSave() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let suite = "EudesEphemeral." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        let profile = ServerProfile(name: "Fixture", baseURL: "https://example.invalid/v1", model: "alpha")
+        var initial = AppData()
+        initial.servers = [profile]
+        initial.selectedServerID = profile.id
+        initial.personas = PersonaDefaults.all
+        initial.selectedPersonaID = PersonaDefaults.quotidienID
+        XCTAssertEqual(try PrivateStorage(directory: directory).save(initial), .complete)
+
+        let store = AppStore(storageDirectory: directory, defaults: defaults, client: ShortcutFixture(),
+                             storageFactory: { directory in
+            try PrivateStorage(directory: directory, writePersonaData: { _, _ in
+                throw EudesError.storage("fixture")
+            })
+        }, readKey: { _ in "" })
+        store.startEphemeralConversation()
+        let sent = await store.sendChecked("Question temporaire avec persona")
+        XCTAssertTrue(sent)
+        for _ in 0..<1000 where store.isGenerating { await Task.yield() }
+
+        let historyBefore = store.data.conversations
+        XCTAssertFalse(store.saveEphemeralConversationToHistory())
+        XCTAssertTrue(store.isEphemeralMode)
+        XCTAssertEqual(store.data.conversations, historyBefore)
+        XCTAssertEqual(store.notice, "Cette conversation utilise un persona qui n’a pas pu être enregistré. Elle reste éphémère.")
+        XCTAssertTrue(try PrivateStorage(directory: directory).load().conversations.isEmpty)
     }
 
     /// Une amélioration de brouillon lancée en session éphémère ne doit pas revenir
