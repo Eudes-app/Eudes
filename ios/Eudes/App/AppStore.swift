@@ -2203,6 +2203,10 @@ final class AppStore: ObservableObject {
                 return .personasNotSaved
             }
         } catch {
+            if storage.requiresReload {
+                notice = "Une sauvegarde précédente a été récupérée. Recharge Eudes avant d’enregistrer tes changements."
+                return .failed
+            }
             if siriWhileLockedEnabled, applicationIsActive(), protectedDataAvailable() {
                 revokeSiriAccess(message: "L’accès de Siri a été désactivé car les nouveaux réglages n’ont pas pu être enregistrés. Réactive-le après avoir réessayé.")
             }
@@ -2838,6 +2842,7 @@ final class AppStore: ObservableObject {
             beginReply(allowContinuedProcessing: allowContinuedProcessing)
             return true
         }
+        let createsPersonaLinkedConversation = currentIndex == nil && data.selectedPersonaID != nil
         if currentIndex == nil {
             let conversation = Conversation(serverID: server.id, model: currentModel,
                                             webSearchEnabled: draftWebSearchEnabled ? true : nil,
@@ -2862,7 +2867,13 @@ final class AppStore: ObservableObject {
                 : String(text.replacingOccurrences(of: "\n", with: " ").prefix(55))
         }
         data.conversations[index].updatedAt = Date()
-        guard persist() else { data = beforeSend; return false }
+        let outcome = persistOutcome(requirePersonas: createsPersonaLinkedConversation)
+        guard outcome != .failed else { data = beforeSend; return false }
+        if outcome == .personasNotSaved, createsPersonaLinkedConversation {
+            data = beforeSend
+            _ = persistOutcome()
+            return false
+        }
         beginReply(allowContinuedProcessing: allowContinuedProcessing, forcePersisted: forcePersisted)
         return true
     }
