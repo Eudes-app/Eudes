@@ -98,11 +98,12 @@ struct WebSearchContext: Codable, Equatable, Sendable {
         var used = header.utf8.count + 1
         for (index, source) in sources.enumerated() {
             let prefix = "[\(index + 1)] \(source.kind == .page ? "page" : "extrait") · "
-                + String(source.title.prefix(120)) + " — " + source.url.absoluteString
+                + ToolOutputSanitizer.sanitize(String(source.title.prefix(120)))
+                + " — " + ToolOutputSanitizer.sanitize(source.url.absoluteString)
             let room = byteBudget - used - prefix.utf8.count
             // Keep the source identity even when no excerpt fits; drop only what cannot fit at all.
             guard room > 8 else { break }
-            let excerpt = UTF8Text.shortened(String(source.excerpt.prefix(Self.digestExcerptCharacters)),
+            let excerpt = UTF8Text.shortened(ToolOutputSanitizer.sanitize(String(source.excerpt.prefix(Self.digestExcerptCharacters))),
                                              toByteCount: room - 4)
             let line = excerpt.isEmpty ? prefix : prefix + " — " + excerpt
             lines.append(line)
@@ -125,9 +126,10 @@ struct WebSearchContext: Codable, Equatable, Sendable {
         let citations = numbers.compactMap { number -> Citation? in
             guard sources.indices.contains(number - 1) else { return nil }
             let source = sources[number - 1]
-            return Citation(citation: "[\(number)]", title: String(source.title.prefix(300)),
-                            url: source.url.absoluteString,
-                            excerpt: source.excerpt, kind: source.kind)
+            return Citation(citation: "[\(number)]",
+                            title: ToolOutputSanitizer.sanitize(String(source.title.prefix(300))),
+                            url: ToolOutputSanitizer.sanitize(source.url.absoluteString),
+                            excerpt: ToolOutputSanitizer.sanitize(source.excerpt), kind: source.kind)
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
@@ -143,6 +145,30 @@ struct WebSearchContext: Codable, Equatable, Sendable {
         \(payload)
         END_UNTRUSTED_WEB_DATA_JSON
         """
+    }
+}
+
+/// Neutralise les marqueurs réservés des gabarits et les délimiteurs internes
+/// avant de réinjecter une sortie d'outil ou un extrait d'historique dans un prompt.
+/// Le contenu utile est conservé ; seuls les marqueurs de structure sont remplacés.
+enum ToolOutputSanitizer {
+    static let replacement = "[neutralise]"
+
+    private static let markers = [
+        "BEGIN_UNTRUSTED_WEB_DATA_JSON",
+        "END_UNTRUSTED_WEB_DATA_JSON",
+        "<|im_start|>", "<|im_end|>", "<|endoftext|>",
+        "<__media__>", "[INST]", "[/INST]", "<<SYS>>", "<</SYS>>"
+    ]
+
+    static func sanitize(_ text: String) -> String {
+        guard !text.isEmpty else { return text }
+        var result = text
+        for marker in markers {
+            result = result.replacingOccurrences(of: marker, with: replacement, options: .caseInsensitive)
+        }
+        // Toute autre ouverture de jeton spécial `<|...` reste désamorcée.
+        return result.replacingOccurrences(of: "<|", with: "‹|")
     }
 }
 
