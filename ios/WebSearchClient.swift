@@ -108,7 +108,7 @@ struct WebSearchContext: Codable, Equatable, Sendable {
         for (index, source) in sources.enumerated() {
             let prefix = "[\(index + 1)] \(source.kind == .page ? "page" : "extrait") · "
                 + ToolOutputSanitizer.sanitize(String(source.title.prefix(120)))
-                + " — " + ToolOutputSanitizer.sanitize(source.url.absoluteString)
+                + " — " + ToolOutputSanitizer.sanitizeURL(source.url.absoluteString)
             let room = byteBudget - used - prefix.utf8.count
             // Keep the source identity even when no excerpt fits; drop only what cannot fit at all.
             guard room > 8 else { break }
@@ -137,7 +137,7 @@ struct WebSearchContext: Codable, Equatable, Sendable {
             let source = sources[number - 1]
             return Citation(citation: "[\(number)]",
                             title: ToolOutputSanitizer.sanitize(String(source.title.prefix(300))),
-                            url: ToolOutputSanitizer.sanitize(source.url.absoluteString),
+                            url: ToolOutputSanitizer.sanitizeURL(source.url.absoluteString),
                             excerpt: ToolOutputSanitizer.sanitize(source.excerpt), kind: source.kind)
         }
         let encoder = JSONEncoder()
@@ -178,6 +178,30 @@ enum ToolOutputSanitizer {
         }
         // Toute autre ouverture de jeton spécial `<|...` reste désamorcée.
         return result.replacingOccurrences(of: "<|", with: "‹|")
+    }
+
+    /// Neutralise les marqueurs réservés dans une URL sans en perdre l'identité :
+    /// l'encodage pourcent d'un caractère garde la même cible après décodage
+    /// (RFC 3986), au lieu de remplacer le lien par un texte inutilisable.
+    static func sanitizeURL(_ url: String) -> String {
+        guard !url.isEmpty else { return url }
+        var result = url
+        for marker in markers + ["<|"] {
+            var rebuilt = ""
+            var remainder = Substring(result)
+            while let range = remainder.range(of: marker, options: .caseInsensitive) {
+                rebuilt += String(remainder[..<range.lowerBound])
+                rebuilt += percentEncodedCharacter(remainder[range.lowerBound])
+                remainder = remainder[remainder.index(after: range.lowerBound)...]
+            }
+            rebuilt += String(remainder)
+            result = rebuilt
+        }
+        return result
+    }
+
+    private static func percentEncodedCharacter(_ character: Character) -> String {
+        String(character).utf8.map { String(format: "%%%02X", Int($0)) }.joined()
     }
 }
 

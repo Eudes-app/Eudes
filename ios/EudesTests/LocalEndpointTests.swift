@@ -1467,6 +1467,20 @@ final class ContextSizingTests: XCTestCase {
         ))
     }
 
+    func testCompactionBudgetIncludesOutputReserveAndPlanningOverhead() {
+        XCTAssertTrue(ContextCompactionPlan.fitsBudgetAfterCompaction(
+            beforeTokens: 2_100, afterTokens: 1_600, budget: 2_048, margin: 128, retry: true
+        ))
+        XCTAssertFalse(ContextCompactionPlan.fitsBudgetAfterCompaction(
+            beforeTokens: 2_100, afterTokens: 1_600, budget: 2_048, margin: 128, retry: true,
+            outputTokens: 128, additionalBytes: HybridWebResearch.initialPlanningOverheadBytes
+        ))
+        XCTAssertTrue(ContextCompactionPlan.fitsBudgetAfterCompaction(
+            beforeTokens: 2_100, afterTokens: 1_200, budget: 2_048, margin: 128, retry: true,
+            outputTokens: 128, additionalBytes: HybridWebResearch.initialPlanningOverheadBytes
+        ))
+    }
+
     func testContextLimitDiagnosisDistinguishesOversizedMessageFromInterruption() {
         var profile = ServerProfile(name: "Fixture", baseURL: "https://example.com/v1", model: "alpha")
         profile.setContextBudget(2_048, model: "alpha")

@@ -1254,11 +1254,14 @@ struct ContextCompactionPlan: Equatable {
         afterTokens: Int,
         budget: Int?,
         margin: Int,
-        retry: Bool
+        retry: Bool,
+        outputTokens: Int = 0,
+        additionalBytes: Int = 0
     ) -> Bool {
         guard afterTokens < beforeTokens else { return false }
         if retry, let budget, budget > 0 {
-            return afterTokens <= budget - margin
+            let reserve = outputTokens + additionalBytes / 4
+            return afterTokens + reserve <= budget - margin
         }
         return true
     }

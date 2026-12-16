@@ -3,6 +3,9 @@ import Foundation
 /// Research stays separate from the final streamed reply: the latter retains the
 /// existing history, model settings and recoverable Responses lifecycle.
 struct HybridWebResearch {
+    /// Conservative reserve for the tool definitions and planning overhead added
+    /// before the first Web tool call. Counted with the app-wide 4 bytes/token ratio.
+    static let initialPlanningOverheadBytes = 2_048
     var search: any WebSearching
     var modelClient: (any WebResearchModelClient)?
     var localModelClient: (any WebResearchModelClient)? = LocalLFMWebResearchModelClient()
@@ -109,7 +112,7 @@ struct HybridWebResearch {
             do {
                 try Self.validateContext(profile: profile, model: model, messages: history,
                                          instructions: instructions, maxTokens: maxTokens,
-                                         additionalBytes: toolBytes + 2_048)
+                                         additionalBytes: toolBytes + Self.initialPlanningOverheadBytes)
             } catch EudesError.contextExceeded {
                 guard !context.sources.isEmpty else { throw EudesError.contextExceeded }
                 // Planning replays all tool exchanges; the final synthesis uses
