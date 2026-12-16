@@ -160,6 +160,12 @@ struct RootView: View {
             hiddenVoiceSession = nil
         }
         .alert("Eudes", isPresented: Binding(get: { store.notice != nil }, set: { if !$0 { store.notice = nil } })) {
+            if store.needsReloadFromRecovery {
+                Button("Recharger") {
+                    store.notice = nil
+                    store.reload()
+                }
+            }
             Button("Fermer", role: .cancel) { store.notice = nil }
         } message: { Text(store.notice ?? "") }
         .alert("Recherche Web", isPresented: Binding(get: { store.showWebSearchEngineNotice }, set: { if !$0 { store.dismissWebSearchEngineNotice() } })) {

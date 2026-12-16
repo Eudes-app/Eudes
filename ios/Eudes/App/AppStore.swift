@@ -738,6 +738,7 @@ final class AppStore: ObservableObject {
     }
 
     @Published private(set) var startupError: String?
+    @Published private(set) var needsReloadFromRecovery = false
     @Published var voiceAssistantRequested = false
     @Published var notice: String?
     @Published private(set) var restoredDraft: String?
@@ -1931,6 +1932,7 @@ final class AppStore: ObservableObject {
             }
             self.storage = storage
             data = loaded
+            needsReloadFromRecovery = false
             lastObservedPersonaSnapshot = PersonaStorageSnapshot(loaded)
             personaSaveFailed = storage.personaMigrationFailed || storage.personaRecoveryFailed
                 || storage.personaFilePreserved || storage.personaFileQuarantined
@@ -2204,6 +2206,7 @@ final class AppStore: ObservableObject {
             }
         } catch {
             if storage.requiresReload {
+                needsReloadFromRecovery = true
                 notice = "Une sauvegarde précédente a été récupérée. Recharge Eudes avant d’enregistrer tes changements."
                 return .failed
             }
