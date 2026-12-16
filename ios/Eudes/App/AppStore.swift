@@ -2892,7 +2892,11 @@ final class AppStore: ObservableObject {
         }
         let conversation = updatedActive
         let baseInstruction = resolvedInstruction(for: conversation, profile: profile)
-        let hasPreviousEvidence = history.contains { $0.webContext != nil } || resumed?.webContext != nil
+        // Compaction moves covered evidence into the summary, where modelMessages no
+        // longer carries its webContext. Only a checkpoint whose model projection
+        // actually renders the Web recap needs the trust instructions.
+        let hasPreviousEvidence = history.contains { $0.webContext != nil }
+            || updatedActive.modelContextIncludesWebRecap || resumed?.webContext != nil
         let voiceInstruction = searchQuestion?.isVoiceRequest == true
             ? VoiceResponseInstruction.selected(defaults: defaults) : nil
         let researchPrompt = voiceInstruction.map {
@@ -3216,44 +3220,60 @@ final class AppStore: ObservableObject {
             var proposed = original
             proposed.contextSummary = summary
             proposed.contextSummaryThrough = plan.checkpoint.id
+            proposed.contextSummaryIncludesWebSources = true
             let beforeMessages = original.modelMessages.filter { $0.state == .complete }
-            let afterMessages = proposed.modelMessages.filter { $0.state == .complete }
-            let beforeAssessment = ContextAssessment.make(
-                profile: profile, model: generationModel,
-                messages: beforeMessages,
-                instructions: instructions, requestedOutput: data.requestedMaxTokens
+            let recapMessages = proposed.modelMessages.filter { $0.state == .complete }
+            let recapCounts = await compactionTokenCounts(
+                beforeMessages: beforeMessages, afterMessages: recapMessages,
+                profile: profile, model: generationModel, instructions: instructions
             )
+            var beforeTokens = recapCounts.before
+            var afterTokens = recapCounts.after
             let afterAssessment = ContextAssessment.make(
                 profile: profile, model: generationModel,
-                messages: afterMessages,
+                messages: recapMessages,
                 instructions: instructions, requestedOutput: data.requestedMaxTokens
             )
-            var beforeTokens = beforeAssessment.estimatedInput
-            var afterTokens = afterAssessment.estimatedInput
-            if profile.isLocalLFM, let local = localModelClient as? LocalModelClient,
-               let measuredBefore = try? await local.countIfLoaded(
-                   model: generationModel, messages: beforeMessages,
-                   instructions: instructions, contextTokens: localContextTokens
-               ),
-               let measuredAfter = try? await local.countIfLoaded(
-                   model: generationModel, messages: afterMessages,
-                   instructions: instructions, contextTokens: localContextTokens
-               ) {
-                beforeTokens = measuredBefore
-                afterTokens = measuredAfter
+            // A recap must leave room for the next Web request's output reserve and
+            // planning overhead, not only the bare context margin. Otherwise the next
+            // generation can refuse the request while retry cannot reopen this checkpoint.
+            var fits = ContextCompactionPlan.fitsBudgetAfterCompaction(
+                beforeTokens: beforeTokens, afterTokens: afterTokens,
+                budget: afterAssessment.budget, margin: afterAssessment.margin, retry: true,
+                outputTokens: afterAssessment.output ?? 0,
+                additionalBytes: HybridWebResearch.initialPlanningOverheadBytes
+            )
+            if !fits {
+                // Without enough headroom, keep the base compaction path: accept the
+                // summary alone rather than stranding recovery behind the recap budget.
+                var withoutRecap = proposed
+                withoutRecap.contextSummaryIncludesWebSources = false
+                let withoutRecapMessages = withoutRecap.modelMessages.filter { $0.state == .complete }
+                let fallbackCounts = await compactionTokenCounts(
+                    beforeMessages: beforeMessages, afterMessages: withoutRecapMessages,
+                    profile: profile, model: generationModel, instructions: instructions
+                )
+                let withoutRecapAssessment = ContextAssessment.make(
+                    profile: profile, model: generationModel,
+                    messages: withoutRecapMessages,
+                    instructions: instructions, requestedOutput: data.requestedMaxTokens
+                )
+                if ContextCompactionPlan.fitsBudgetAfterCompaction(
+                    beforeTokens: fallbackCounts.before, afterTokens: fallbackCounts.after,
+                    budget: withoutRecapAssessment.budget, margin: withoutRecapAssessment.margin, retry: retry
+                ) {
+                    proposed = withoutRecap
+                    beforeTokens = fallbackCounts.before
+                    afterTokens = fallbackCounts.after
+                    fits = true
+                }
             }
             guard current == original, selectedServer == profile,
                   !retry || plan.newest?.id == current?.messages.last(where: { $0.state == .complete })?.id else {
                 notice = "La conversation a changé pendant le résumé. Aucun compactage n’a été appliqué."
                 return false
             }
-            guard ContextCompactionPlan.fitsBudgetAfterCompaction(
-                beforeTokens: beforeTokens,
-                afterTokens: afterTokens,
-                budget: afterAssessment.budget,
-                margin: afterAssessment.margin,
-                retry: retry
-            ) else {
+            guard fits else {
                 if !silentOnRejection {
                     notice = afterTokens >= beforeTokens
                         ? "Le résumé généré ne libère pas de place. La conversation est conservée telle quelle."
@@ -3265,6 +3285,7 @@ final class AppStore: ObservableObject {
             mutateConversation(conversationID) { conversation in
                 conversation.contextSummary = summary
                 conversation.contextSummaryThrough = plan.checkpoint.id
+                conversation.contextSummaryIncludesWebSources = proposed.contextSummaryIncludesWebSources
                 if retry, conversation.messages.last?.state == .failed {
                     conversation.messages.removeLast()
                 }
@@ -3280,6 +3301,31 @@ final class AppStore: ObservableObject {
             notice = "Le résumé n’a pas pu être créé. La conversation est conservée. \(friendlyError(error))"
             return false
         }
+    }
+
+    private func compactionTokenCounts(beforeMessages: [ChatMessage], afterMessages: [ChatMessage],
+                                       profile: ServerProfile, model: String,
+                                       instructions: String) async -> (before: Int, after: Int) {
+        let beforeEstimate = ContextAssessment.make(
+            profile: profile, model: model, messages: beforeMessages,
+            instructions: instructions, requestedOutput: data.requestedMaxTokens
+        ).estimatedInput
+        let afterEstimate = ContextAssessment.make(
+            profile: profile, model: model, messages: afterMessages,
+            instructions: instructions, requestedOutput: data.requestedMaxTokens
+        ).estimatedInput
+        guard profile.isLocalLFM, let local = localModelClient as? LocalModelClient,
+              let measuredBefore = try? await local.countIfLoaded(
+                  model: model, messages: beforeMessages,
+                  instructions: instructions, contextTokens: localContextTokens
+              ),
+              let measuredAfter = try? await local.countIfLoaded(
+                  model: model, messages: afterMessages,
+                  instructions: instructions, contextTokens: localContextTokens
+              ) else {
+            return (beforeEstimate, afterEstimate)
+        }
+        return (measuredBefore, measuredAfter)
     }
 
     private func updateMessage(conversationID: UUID, messageID: UUID, text: String? = nil, reasoning: String? = nil, state: MessageState) {
