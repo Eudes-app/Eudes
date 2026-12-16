@@ -25,6 +25,7 @@ final class PrivateStorage {
     private(set) var personaReadFailed = false
     private(set) var personaMigrationFailed = false
     private(set) var personaRecoveryFailed = false
+    private(set) var requiresReload = false
     private let writePersonaData: ((Data, URL) throws -> Void)?
 
     private struct PersonaSchemaHeader: Decodable {
@@ -35,10 +36,11 @@ final class PrivateStorage {
         var schemaVersion = 1
         var previousWorkspaceDigest: String?
         var requiresPersonas: Bool? = nil
+        var restorePrevious: Bool? = nil
     }
 
     private enum TransactionError: Error {
-        case workspaceUnreadable
+        case recoveryDeferred
     }
 
     private struct PersonaState: Codable {
@@ -110,7 +112,13 @@ final class PrivateStorage {
 
     @discardableResult
     func save(_ data: AppData, requirePersonas: Bool = false) throws -> SaveOutcome {
+        if requiresReload {
+            throw EudesError.storage("Une sauvegarde précédente a été récupérée. Recharge l’application avant d’enregistrer.")
+        }
         try clearOldTransactionIfNeeded()
+        if requiresReload {
+            throw EudesError.storage("Une sauvegarde précédente a été récupérée. Recharge l’application avant d’enregistrer.")
+        }
         let strippedWorkspace = try strippedWorkspaceData(data)
         let hasValidPersonaFile = hasValidSchema1PersonaFile()
         // Persona fields live only in personas.json; older versions keep reading
@@ -142,8 +150,10 @@ final class PrivateStorage {
 
         if requirePersonas {
             let oldPersona: Data?
-            if hasValidPersonaFile {
-                oldPersona = try? Data(contentsOf: personaFile)
+            if FileManager.default.fileExists(atPath: personaFile.path) {
+                // An existing sidecar must have a readable backup; never treat a
+                // read failure as an absent file that rollback could delete.
+                oldPersona = try Data(contentsOf: personaFile)
             } else {
                 oldPersona = nil
             }
@@ -221,15 +231,15 @@ final class PrivateStorage {
                 if try finalizePendingTransaction(recovering: true) == .personasNotSaved {
                     personaRecoveryFailed = true
                 }
-            } catch TransactionError.workspaceUnreadable {
-                // The pending generation stays on disk until the workspace is readable.
+                // A new generation was recovered: the caller's AppData is stale.
+                requiresReload = true
+            } catch TransactionError.recoveryDeferred {
+                // Keep the pending generation on disk until its inputs are readable.
                 personaRecoveryFailed = true
                 throw EudesError.storage("La récupération de l’enregistrement précédent est différée : l’espace de travail est momentanément illisible.")
             } catch {
                 cleanupTransactionFiles()
-            }
-            if FileManager.default.fileExists(atPath: transactionFile.path) {
-                cleanupTransactionFiles()
+                requiresReload = true
             }
         } else {
             try? FileManager.default.removeItem(at: workspaceStagingFile)
@@ -251,8 +261,8 @@ final class PrivateStorage {
             if try finalizePendingTransaction(recovering: true) == .personasNotSaved {
                 personaRecoveryFailed = true
             }
-        } catch TransactionError.workspaceUnreadable {
-            // Keep the marker and both stages so a later load or save can retry.
+        } catch TransactionError.recoveryDeferred {
+            // Keep the marker, stages and backups so a later load or save can retry.
             personaRecoveryFailed = true
         } catch {
             // Never make readable history depend on completing an old transaction.
@@ -262,8 +272,15 @@ final class PrivateStorage {
     }
 
     private func finalizePendingTransaction(recovering: Bool) throws -> SaveOutcome {
-        try protect(transactionFile)
-        let markerData = try Data(contentsOf: transactionFile)
+        let markerData: Data
+        do {
+            try protect(transactionFile)
+            markerData = try Data(contentsOf: transactionFile)
+        } catch {
+            if recovering { throw TransactionError.recoveryDeferred }
+            cleanupTransactionFiles()
+            throw error
+        }
         guard let marker = try? JSONDecoder().decode(TransactionMarker.self, from: markerData) else {
             // Without a readable marker the staged generation cannot prove it owns
             // the workspace; keep the readable files and discard staging.
@@ -273,10 +290,27 @@ final class PrivateStorage {
         }
         let strict = marker.requiresPersonas == true
 
+        if strict, marker.restorePrevious == true {
+            do {
+                try restoreStrictBackup()
+            } catch {
+                if recovering { throw TransactionError.recoveryDeferred }
+                throw error
+            }
+            cleanupTransactionFiles()
+            return .personasNotSaved
+        }
+
         let stagedWorkspace: Data?
         if FileManager.default.fileExists(atPath: workspaceStagingFile.path) {
-            try protect(workspaceStagingFile)
-            stagedWorkspace = try Data(contentsOf: workspaceStagingFile)
+            do {
+                try protect(workspaceStagingFile)
+                stagedWorkspace = try Data(contentsOf: workspaceStagingFile)
+            } catch {
+                if recovering { throw TransactionError.recoveryDeferred }
+                cleanupTransactionFiles()
+                throw error
+            }
         } else {
             stagedWorkspace = nil
             if !recovering {
@@ -286,8 +320,14 @@ final class PrivateStorage {
         }
         let stagedPersona: Data?
         if FileManager.default.fileExists(atPath: personaStagingFile.path) {
-            try protect(personaStagingFile)
-            stagedPersona = try Data(contentsOf: personaStagingFile)
+            do {
+                try protect(personaStagingFile)
+                stagedPersona = try Data(contentsOf: personaStagingFile)
+            } catch {
+                if recovering { throw TransactionError.recoveryDeferred }
+                cleanupTransactionFiles()
+                throw error
+            }
         } else {
             stagedPersona = nil
         }
@@ -300,13 +340,27 @@ final class PrivateStorage {
             } catch {
                 // An unreadable current workspace is not an absent one: keep a pending
                 // transaction intact so recovery can retry once the file is readable.
-                if recovering { throw TransactionError.workspaceUnreadable }
+                if recovering { throw TransactionError.recoveryDeferred }
                 cleanupTransactionFiles()
                 throw error
             }
         } else {
             currentWorkspace = nil
         }
+        let currentPersona: Data?
+        if FileManager.default.fileExists(atPath: personaFile.path) {
+            do {
+                try protect(personaFile)
+                currentPersona = try Data(contentsOf: personaFile)
+            } catch {
+                if recovering { throw TransactionError.recoveryDeferred }
+                cleanupTransactionFiles()
+                throw error
+            }
+        } else {
+            currentPersona = nil
+        }
+
         let currentDigest = currentWorkspace.map { digest($0) }
         let stagedDigest = stagedWorkspace.map { digest($0) }
         let strippedStaged: Data? = stagedWorkspace.flatMap { staged in
@@ -315,7 +369,6 @@ final class PrivateStorage {
             return try? strippedWorkspaceData(decoded)
         }
         let strippedStagedDigest = strippedStaged.map { digest($0) }
-        let currentPersona = try? Data(contentsOf: personaFile)
         let personaMatchesStaged = stagedPersona != nil && currentPersona == stagedPersona
 
         // A transaction whose workspace was already stripped after publishing both
@@ -336,26 +389,31 @@ final class PrivateStorage {
                     cleanupTransactionFiles()
                     throw EudesError.storage("L’espace de travail a changé pendant l’enregistrement.")
                 }
-                // A newer history written by an older version must not be overwritten.
+                // Newer history written by another version must be preserved, but undo
+                // this transaction's sidecar publication so it does not alter that history.
+                if let stagedPersona, currentPersona == stagedPersona {
+                    do {
+                        try restoreStrictPersonaBackup()
+                    } catch {
+                        throw TransactionError.recoveryDeferred
+                    }
+                }
                 cleanupTransactionFiles()
                 return .personasNotSaved
             }
             if let stagedPersona {
                 guard canReplacePersonaFile() else {
-                    // Keep an unsupported sidecar intact; only restore the workspace.
-                    if recovering {
-                        restoreStrictWorkspaceBackup()
-                        cleanupTransactionFiles()
-                        return .personasNotSaved
-                    }
+                    // Keep an unsupported sidecar intact and report the recovery failure.
                     cleanupTransactionFiles()
                     return .personasNotSaved
                 }
                 do {
                     try writePersona(stagedPersona)
                 } catch {
-                    // Restore the previous generation; the caller reports the persona failure.
-                    restoreStrictBackup()
+                    if let rollbackError = attemptStrictRollback(marker: marker) {
+                        if recovering { throw TransactionError.recoveryDeferred }
+                        throw rollbackError
+                    }
                     cleanupTransactionFiles()
                     return .personasNotSaved
                 }
@@ -368,10 +426,14 @@ final class PrivateStorage {
                     }
                 }
             } catch {
-                restoreStrictBackup()
+                let writeError = error
+                if let rollbackError = attemptStrictRollback(marker: marker) {
+                    if recovering { throw TransactionError.recoveryDeferred }
+                    throw rollbackError
+                }
                 cleanupTransactionFiles()
                 if recovering { return .personasNotSaved }
-                throw error
+                throw writeError
             }
             cleanupTransactionFiles()
             return .complete
@@ -425,25 +487,50 @@ final class PrivateStorage {
         return outcome
     }
 
-    private func restoreStrictWorkspaceBackup() {
-        if FileManager.default.fileExists(atPath: workspaceBackupFile.path) {
-            if let data = try? Data(contentsOf: workspaceBackupFile) {
-                try? writeProtected(data, to: file)
-            }
-        } else {
-            try? FileManager.default.removeItem(at: file)
+    private func attemptStrictRollback(marker: TransactionMarker) -> Error? {
+        var failure: Error?
+        do {
+            var updated = marker
+            updated.restorePrevious = true
+            try writeProtected(JSONEncoder().encode(updated), to: transactionFile)
+        } catch {
+            failure = error
+        }
+        do {
+            try restoreStrictBackup()
+        } catch {
+            failure = failure ?? error
+        }
+        return failure
+    }
+
+    private func removeIfExists(_ url: URL) throws {
+        if FileManager.default.fileExists(atPath: url.path) {
+            try FileManager.default.removeItem(at: url)
         }
     }
 
-    private func restoreStrictBackup() {
-        restoreStrictWorkspaceBackup()
-        if FileManager.default.fileExists(atPath: personaBackupFile.path) {
-            if let data = try? Data(contentsOf: personaBackupFile) {
-                try? writeProtected(data, to: personaFile)
-            }
+    private func restoreStrictWorkspaceBackup() throws {
+        if FileManager.default.fileExists(atPath: workspaceBackupFile.path) {
+            let data = try Data(contentsOf: workspaceBackupFile)
+            try writeProtected(data, to: file)
         } else {
-            try? FileManager.default.removeItem(at: personaFile)
+            try removeIfExists(file)
         }
+    }
+
+    private func restoreStrictPersonaBackup() throws {
+        if FileManager.default.fileExists(atPath: personaBackupFile.path) {
+            let data = try Data(contentsOf: personaBackupFile)
+            try writeProtected(data, to: personaFile)
+        } else {
+            try removeIfExists(personaFile)
+        }
+    }
+
+    private func restoreStrictBackup() throws {
+        try restoreStrictWorkspaceBackup()
+        try restoreStrictPersonaBackup()
     }
 
     private func digest(_ data: Data) -> String {
@@ -468,7 +555,9 @@ final class PrivateStorage {
         for index in workspace.conversations.indices {
             workspace.conversations[index].personaID = nil
         }
-        return try JSONEncoder().encode(workspace)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return try encoder.encode(workspace)
     }
 
     private func clearLegacyPersonaData(_ data: inout AppData) {
