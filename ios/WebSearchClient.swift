@@ -113,7 +113,7 @@ struct WebSearchContext: Codable, Equatable, Sendable {
             // Keep the source identity even when no excerpt fits; drop only what cannot fit at all.
             guard room > 8 else { break }
             let excerpt = UTF8Text.shortened(ToolOutputSanitizer.sanitize(String(source.excerpt.prefix(Self.digestExcerptCharacters))),
-                                             toByteCount: room - 4)
+                                             toByteCount: room - 5)
             let line = excerpt.isEmpty ? prefix : prefix + " — " + excerpt
             lines.append(line)
             used += line.utf8.count + 1
