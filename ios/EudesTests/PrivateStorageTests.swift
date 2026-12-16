@@ -3819,12 +3819,12 @@ final class EphemeralConversationTests: XCTestCase {
         initial.selectedPersonaID = PersonaDefaults.quotidienID
         XCTAssertEqual(try PrivateStorage(directory: directory).save(initial), .complete)
 
-        let store = AppStore(storageDirectory: directory, defaults: defaults, client: ShortcutFixture(), readKey: { _ in "" },
+        let store = AppStore(storageDirectory: directory, defaults: defaults, client: ShortcutFixture(),
                              storageFactory: { directory in
             try PrivateStorage(directory: directory, writePersonaData: { _, _ in
                 throw EudesError.storage("fixture")
             })
-        })
+        }, readKey: { _ in "" })
         store.startEphemeralConversation()
         let sent = await store.sendChecked("Question temporaire avec persona")
         XCTAssertTrue(sent)
