@@ -2892,7 +2892,12 @@ final class AppStore: ObservableObject {
         }
         let conversation = updatedActive
         let baseInstruction = resolvedInstruction(for: conversation, profile: profile)
-        let hasPreviousEvidence = history.contains { $0.webContext != nil } || resumed?.webContext != nil
+        // Compaction moves covered evidence into the summary, where modelMessages no
+        // longer carries its webContext. Read the original messages so the Web trust
+        // instructions still accompany the replayed sources digest.
+        let hasPreviousEvidence = updatedActive.messages.contains {
+            $0.role == .assistant && $0.state == .complete && $0.webContext != nil
+        } || resumed?.webContext != nil
         let voiceInstruction = searchQuestion?.isVoiceRequest == true
             ? VoiceResponseInstruction.selected(defaults: defaults) : nil
         let researchPrompt = voiceInstruction.map {

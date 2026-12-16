@@ -729,6 +729,11 @@ final class WebSearchStoreTests: XCTestCase {
         XCTAssertNotNil(fixture.store.current?.contextSummary)
         let queries = await fixture.web.queries
         XCTAssertEqual(queries, [firstQuestion])
+        let replyPrompts = zip(requests.dropFirst(requestCountBeforeCompaction),
+                               prompts.dropFirst(requestCountBeforeCompaction))
+            .filter { !$0.1.hasPrefix("Résume fidèlement") }
+        XCTAssertTrue(replyPrompts.last?.1.contains(HybridWebResearch.evidenceInstructions) == true,
+                      "Compacted Web sources must still carry the Web trust instructions")
         // This fixture does not summarize semantically: only the summarizer's input is verified.
     }
 

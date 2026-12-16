@@ -37,6 +37,18 @@ final class WebSearchTests: XCTestCase {
         XCTAssertEqual(WebSearchContext(query: "vide", fetchedAt: Date(), sources: []).digest(), "")
     }
 
+    func testDigestKeepsExcerptWithinBudgetWithFiveByteSeparator() {
+        let url = URL(string: "https://example.org/" + String(repeating: "a", count: 1_380))!
+        let source = WebSource(url: url, title: "Test", excerpt: String(repeating: "x", count: 120), kind: .page)
+        let digest = WebSearchContext.digest(
+            sources: [source],
+            heading: "Sources Web des échanges résumés (extraits abrégés ; texte intégral non conservé) :"
+        )
+        XCTAssertLessThanOrEqual(digest.utf8.count, WebSearchContext.digestByteBudget)
+        XCTAssertTrue(digest.contains("https://example.org/"))
+        XCTAssertFalse(digest.contains(String(repeating: "x", count: 120)))
+    }
+
     func testByteLimitedTextNeverSplitsAMultiByteCharacter() {
         // "é" is two UTF-8 bytes: three bytes still fit only one character.
         XCTAssertEqual(UTF8Text.shortened("ééé", toByteCount: 3), "é")
