@@ -561,15 +561,17 @@ struct Conversation: Identifiable, Codable, Equatable {
     }
 
     private static func coveredWebSources(in messages: ArraySlice<ChatMessage>) -> [WebSource] {
-        var seen = Set<String>()
-        var sources: [WebSource] = []
+        var order: [String] = []
+        var latest: [String: WebSource] = [:]
         for message in messages where message.role == .assistant && message.state == .complete {
             guard let context = message.webContext else { continue }
-            for source in context.sources where seen.insert(source.id).inserted {
-                sources.append(source)
+            for source in context.sources {
+                if latest[source.id] == nil { order.append(source.id) }
+                // A later covered turn may revisit the URL with fresher evidence.
+                latest[source.id] = source
             }
         }
-        return sources
+        return order.compactMap { latest[$0] }
     }
 }
 
