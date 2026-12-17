@@ -29,7 +29,10 @@ struct LocalModelPrompt: Sendable {
         func checked(_ value: String) throws -> String {
             // The template is tokenized with special tokens enabled. Do not let
             // user content create a forged role or a forged image marker.
-            guard !value.contains("<|"), !value.contains("<__media__>") else { throw PromptError.reservedMarker }
+            guard !value.contains("<|"), !value.contains("<__media__>") else {
+                DiagnosticLog.recordDefense(.reservedMarker)
+                throw PromptError.reservedMarker
+            }
             return value
         }
         // Un modèle dont le fichier porte son gabarit est rendu par llama.cpp. L'assemblage
@@ -227,7 +230,7 @@ final class LocalModelCallbacks: @unchecked Sendable {
     @MainActor func deliver(_ raw: String) {
         lastRaw = raw
         let inspected = protectWebEvidence ? LocalWebEchoGuard.inspect(raw) : (visible: raw, detected: false)
-        if inspected.detected { detectedEcho = true }
+        if inspected.detected { markEchoDetected() }
         let result = LocalModelOutput.split(inspected.visible)
         visibleText = result.text
         reasoningText = result.reasoning
@@ -237,13 +240,21 @@ final class LocalModelCallbacks: @unchecked Sendable {
 
     @MainActor func finish() -> Bool {
         let inspected = protectWebEvidence ? LocalWebEchoGuard.inspect(lastRaw, isFinal: true) : (visible: lastRaw, detected: false)
-        detectedEcho = detectedEcho || inspected.detected
+        if inspected.detected { markEchoDetected() }
         let result = LocalModelOutput.split(detectedEcho ? "" : inspected.visible)
         visibleText = result.text
         reasoningText = result.reasoning
         onReasoning(result.reasoning)
         onText(result.text)
         return detectedEcho
+    }
+
+    /// Une recopie est comptée une seule fois, dès la première détection : le
+    /// moteur peut annuler ou échouer juste après le rappel, avant `finish()`.
+    @MainActor private func markEchoDetected() {
+        guard !detectedEcho else { return }
+        detectedEcho = true
+        DiagnosticLog.recordDefense(.webEcho)
     }
 }
 
