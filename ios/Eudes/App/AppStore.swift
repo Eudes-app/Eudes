@@ -284,6 +284,53 @@ final class AppStore: ObservableObject {
     @Published private(set) var personaFallbackNotice: String?
     @Published private(set) var personaMissingModelID: String?
     @Published private(set) var personaModelOverridden = false
+    @Published private(set) var personaSaveFailed = false
+    static let personaSaveFailureMessage = "Les modifications de personas n’ont pas pu être enregistrées. L’historique et les autres réglages restent conservés."
+    static let personaMigrationFailureMessage = "Les personas n’ont pas encore pu être séparés de l’historique. Ils restent conservés ; la migration sera réessayée."
+    static let personaUnavailableMessage = "Les personas enregistrés ne sont pas lisibles dans cette version. Ils restent conservés dans leur fichier et ne seront pas remplacés."
+    static let personaQuarantinedMessage = "Les personas enregistrés étaient illisibles et ont été mis de côté. Les personas par défaut sont utilisés."
+
+    private enum PersistOutcome {
+        case complete, personasNotSaved, failed
+    }
+
+    private struct PersonaStorageSnapshot: Equatable {
+        private let personas: [Persona]?
+        private let selectedPersonaID: UUID?
+        private let links: [UUID: UUID]
+
+        init(_ data: AppData) {
+            personas = data.personas
+            selectedPersonaID = data.selectedPersonaID
+            var links: [UUID: UUID] = [:]
+            for conversation in data.conversations {
+                if let personaID = conversation.personaID {
+                    links[conversation.id] = personaID
+                }
+            }
+            self.links = links
+        }
+    }
+
+    private struct PersonaRoutingState {
+        var fallbackNotice: String?
+        var missingModelID: String?
+        var modelOverridden: Bool
+    }
+
+    private var personaRoutingState: PersonaRoutingState {
+        PersonaRoutingState(fallbackNotice: personaFallbackNotice,
+                            missingModelID: personaMissingModelID,
+                            modelOverridden: personaModelOverridden)
+    }
+
+    private func restorePersonaRoutingState(_ state: PersonaRoutingState) {
+        personaFallbackNotice = state.fallbackNotice
+        personaMissingModelID = state.missingModelID
+        personaModelOverridden = state.modelOverridden
+    }
+
+    private var lastObservedPersonaSnapshot = PersonaStorageSnapshot(AppData())
 
     // MARK: - Personas
 
@@ -408,21 +455,35 @@ final class AppStore: ObservableObject {
         personaMissingModelID = nil
     }
 
-    func selectPersona(
-        _ id: UUID?,
-        installedLocalModelIDs: Set<String>? = nil,
-        device: DeviceProfile = .current
-    ) {
-        _ = applyPersonaSelection(id, installedLocalModelIDs: installedLocalModelIDs, device: device)
-    }
-
     @discardableResult
-    private func applyPersonaSelection(
+    func selectPersona(
         _ id: UUID?,
         installedLocalModelIDs: Set<String>? = nil,
         device: DeviceProfile = .current
     ) -> Bool {
         guard !isGenerating, !isPreparingSend else { return false }
+        if isEphemeralMode {
+            // En éphémère, le choix reste en mémoire et n'écrit ni le workspace ni les personas.
+            applyPersonaSelection(id, installedLocalModelIDs: installedLocalModelIDs, device: device)
+            return true
+        }
+        let previousData = data
+        let previousEphemeral = ephemeralConversation
+        let previousEphemeralRoute = ephemeralRoute
+        let previousRouting = personaRoutingState
+        applyPersonaSelection(id, installedLocalModelIDs: installedLocalModelIDs, device: device)
+        return persistPersonaChange(previousData: previousData,
+                                    previousEphemeral: previousEphemeral,
+                                    previousEphemeralRoute: previousEphemeralRoute,
+                                    previousRouting: previousRouting)
+    }
+
+    private func applyPersonaSelection(
+        _ id: UUID?,
+        installedLocalModelIDs: Set<String>? = nil,
+        device: DeviceProfile = .current
+    ) {
+        guard !isGenerating, !isPreparingSend else { return }
         personaFallbackNotice = nil
         personaMissingModelID = nil
         personaModelOverridden = false
@@ -438,9 +499,7 @@ final class AppStore: ObservableObject {
                 data.conversations[index].personaID = id
             }
         }
-        guard let id, let chosen = personas.first(where: { $0.id == id }) else {
-            return isEphemeralMode || persist()
-        }
+        guard let id, let chosen = personas.first(where: { $0.id == id }) else { return }
         let resolution = resolvePersonaRoute(
             for: chosen,
             installedLocalModelIDs: installedLocalModelIDs,
@@ -450,21 +509,18 @@ final class AppStore: ObservableObject {
         personaMissingModelID = resolution.missingLocalModelID
         switch resolution.destination {
         case .localModel(let modelID):
-            return applyRoutedLocalModel(modelID)
+            applyRoutedLocalModel(modelID)
         case .appleIntelligence:
-            return applyRoutedServer(ServerProfile.appleID, model: nil)
+            applyRoutedServer(ServerProfile.appleID, model: nil)
         case .server(let serverID, let model):
-            return applyRoutedServer(serverID, model: model)
+            applyRoutedServer(serverID, model: model)
         case .unchanged:
-            return isEphemeralMode || persist()
+            break
         }
     }
 
-    @discardableResult
-    private func applyRoutedLocalModel(_ id: String) -> Bool {
-        guard let model = LocalModelCatalog.models.first(where: { $0.id == id }) else {
-            return isEphemeralMode || persist()
-        }
+    private func applyRoutedLocalModel(_ id: String) {
+        guard let model = LocalModelCatalog.models.first(where: { $0.id == id }) else { return }
         resetModelLoading()
         let profileID = model.supportsImages ? ServerProfile.lfmVisionID : ServerProfile.lfmTextID
         if isEphemeralMode {
@@ -477,7 +533,7 @@ final class AppStore: ObservableObject {
                 ephemeralConversation = conversation
             }
             warmAutomaticContext()
-            return true
+            return
         }
         data.localModelID = model.id
         data.selectedServerID = profileID
@@ -486,16 +542,11 @@ final class AppStore: ObservableObject {
             data.conversations[index].serverID = profileID
             data.conversations[index].model = model.id
         }
-        let saved = persist()
         warmAutomaticContext()
-        return saved
     }
 
-    @discardableResult
-    private func applyRoutedServer(_ id: UUID, model: String?) -> Bool {
-        guard let server = connectionChoices.first(where: { $0.id == id }) else {
-            return isEphemeralMode || persist()
-        }
+    private func applyRoutedServer(_ id: UUID, model: String?) {
+        guard let server = connectionChoices.first(where: { $0.id == id }) else { return }
         resetModelLoading()
         let resolvedModel = model.flatMap { $0.isEmpty ? nil : $0 }
             ?? draftModel(for: id)
@@ -512,7 +563,7 @@ final class AppStore: ObservableObject {
                 conversation.model = resolvedModel
                 ephemeralConversation = conversation
             }
-            return true
+            return
         }
         data.selectedServerID = id
         if let model, !model.isEmpty {
@@ -524,12 +575,15 @@ final class AppStore: ObservableObject {
             data.conversations[index].serverID = id
             data.conversations[index].model = resolvedModel
         }
-        return persist()
     }
 
     @discardableResult
     func savePersona(_ persona: Persona, activate: Bool = false) -> Bool {
         guard !isGenerating, !isPreparingSend else { return false }
+        let previousData = data
+        let previousEphemeral = ephemeralConversation
+        let previousEphemeralRoute = ephemeralRoute
+        let previousRouting = personaRoutingState
         var normalized = persona
         normalized.name = normalized.name.trimmingCharacters(in: .whitespacesAndNewlines)
         if normalized.name.isEmpty { normalized.name = "Mon assistant" }
@@ -538,12 +592,6 @@ final class AppStore: ObservableObject {
         let previous = personas.first(where: { $0.id == normalized.id })
         let wasActive = activePersona?.id == normalized.id
         let modelTargetChanged = previous.map { $0.modelTarget != normalized.modelTarget } ?? false
-        let previousData = data
-        let previousRoute = ephemeralRoute
-        let previousEphemeralConversation = ephemeralConversation
-        let previousFallbackNotice = personaFallbackNotice
-        let previousMissingModelID = personaMissingModelID
-        let previousOverridden = personaModelOverridden
         var list = personas
         if let index = list.firstIndex(where: { $0.id == normalized.id }) {
             list[index] = normalized
@@ -555,31 +603,20 @@ final class AppStore: ObservableObject {
             let resolution = resolvePersonaRoute(for: normalized)
             rerouteConversationsLinked(to: normalized.id, using: resolution)
         }
-        var saved: Bool
         if activate || (wasActive && modelTargetChanged) {
-            saved = applyPersonaSelection(normalized.id)
-            // En éphémère, la sélection reste en mémoire : on enregistre seulement
-            // la définition du persona et le re-routage des chats enregistrés liés.
-            if saved && isEphemeralMode { saved = persist() }
-        } else {
-            saved = persist()
+            applyPersonaSelection(normalized.id)
         }
-        if !saved {
-            data = previousData
-            ephemeralRoute = previousRoute
-            ephemeralConversation = previousEphemeralConversation
-            personaFallbackNotice = previousFallbackNotice
-            personaMissingModelID = previousMissingModelID
-            personaModelOverridden = previousOverridden
-            notice = "L’enregistrement du persona a échoué. Les modifications n’ont pas été conservées ; réessaie."
-        }
-        return saved
+        return persistPersonaChange(previousData: previousData,
+                                    previousEphemeral: previousEphemeral,
+                                    previousEphemeralRoute: previousEphemeralRoute,
+                                    previousRouting: previousRouting)
     }
 
     @discardableResult
     func duplicatePersona(_ id: UUID) -> Persona? {
         guard !isGenerating, !isPreparingSend,
               let source = personas.first(where: { $0.id == id }) else { return nil }
+        let previousData = data
         let copy = source.duplicated()
         var list = personas
         if let index = list.firstIndex(where: { $0.id == id }) {
@@ -588,12 +625,17 @@ final class AppStore: ObservableObject {
             list.append(copy)
         }
         data.personas = list
-        _ = persist()
+        guard persistPersonaChange(previousData: previousData) else { return nil }
         return copy
     }
 
-    func deletePersona(_ id: UUID) {
-        guard !isGenerating, !isPreparingSend else { return }
+    @discardableResult
+    func deletePersona(_ id: UUID) -> Bool {
+        guard !isGenerating, !isPreparingSend else { return false }
+        let previousData = data
+        let previousEphemeral = ephemeralConversation
+        let previousEphemeralRoute = ephemeralRoute
+        let previousRouting = personaRoutingState
         var list = personas
         list.removeAll { $0.id == id }
         data.personas = list
@@ -613,18 +655,23 @@ final class AppStore: ObservableObject {
         } else if let index = currentIndex, data.conversations[index].personaID == id {
             data.conversations[index].personaID = nil
         }
-        _ = persist()
+        return persistPersonaChange(previousData: previousData,
+                                    previousEphemeral: previousEphemeral,
+                                    previousEphemeralRoute: previousEphemeralRoute,
+                                    previousRouting: previousRouting)
     }
 
-    func restoreDefaultPersonas() {
-        guard !isGenerating, !isPreparingSend else { return }
+    @discardableResult
+    func restoreDefaultPersonas() -> Bool {
+        guard !isGenerating, !isPreparingSend else { return false }
         var list = personas
         let existingIDs = Set(list.map(\.id))
         let missing = PersonaDefaults.all.filter { !existingIDs.contains($0.id) }
-        guard !missing.isEmpty else { return }
+        guard !missing.isEmpty else { return false }
+        let previousData = data
         list.insert(contentsOf: missing, at: 0)
         data.personas = list
-        _ = persist()
+        return persistPersonaChange(previousData: previousData)
     }
     var localReasoningTokens: Int { LocalModelCatalog.reasoningSize(data.lfmReasoningTokens) }
     func setLocalReasoningTokens(_ value: Int) {
@@ -845,6 +892,7 @@ final class AppStore: ObservableObject {
     }
 
     @Published private(set) var startupError: String?
+    @Published private(set) var needsReloadFromRecovery = false
     @Published var voiceAssistantRequested = false
     @Published var notice: String?
     @Published private(set) var restoredDraft: String?
@@ -1035,6 +1083,7 @@ final class AppStore: ObservableObject {
     private let siriAssistant: SiriAssistantService?
     private let protectedDataAvailable: @MainActor () -> Bool
     private var reloadAfterUnlock = false
+    private var retryPersonaReadAfterUnlock = false
     @Published private(set) var siriWhileLockedEnabled = false
     @Published private(set) var siriConfigurationError: String?
 
@@ -1125,8 +1174,14 @@ final class AppStore: ObservableObject {
             var existingIDs = Set(data.conversations.map(\.id))
             var updated = data
             updated.conversations.append(contentsOf: pending.filter { existingIDs.insert($0.id).inserted })
-            try storage.save(updated)
+            let outcome = try storage.save(updated)
             data = updated
+            if outcome == .complete {
+                let snapshot = PersonaStorageSnapshot(updated)
+                let isPendingSnapshot = snapshot == lastObservedPersonaSnapshot
+                lastObservedPersonaSnapshot = snapshot
+                recordPersonaSucceeded(clearSaveWarning: isPendingSnapshot)
+            }
             try siriAssistant.acknowledge(Set(pending.map(\.id)))
         } catch {
             siriConfigurationError = "Les réponses de Siri n’ont pas encore pu être ajoutées à l’historique. Elles restent en attente ; réessaie en rouvrant Eudes."
@@ -1266,6 +1321,9 @@ final class AppStore: ObservableObject {
         if phase == .active {
             if appLockEnabled, appLockOnBackground, backgroundedAt != nil { isAppLocked = true }
             if reloadAfterUnlock, protectedDataAvailable() { reload() }
+            if retryPersonaReadAfterUnlock, protectedDataAvailable() {
+                retryPersonaReadAfterUnlock = retryPersonaReadIfNeeded()
+            }
             resumeLocalAfterForegroundReturn()
             importSiriConversations()
             syncSiriConfiguration()
@@ -1718,6 +1776,7 @@ final class AppStore: ObservableObject {
     private let menuModeKey = "conversationMenuMode"
     private let menuIntroductionKey = "conversationMenuIntroductionV1Completed"
     private let storageDirectory: URL?
+    private let makeStorage: (URL?) throws -> PrivateStorage
     private let defaults: UserDefaults
     /// Case « Charger à l'ouverture d'Eudes », partagée avec l'écran Réglages.
     static let loadAtStartupKey = "lfm.loadAtStartup"
@@ -1740,6 +1799,7 @@ final class AppStore: ObservableObject {
          appleClient: any EudesAPIClient = AppleModelClient(),
          localModelClient: any EudesAPIClient = LocalModelClient(),
          appleAvailability: @escaping () -> AppleModelAvailability = AppleModelClient.availability,
+         storageFactory: ((URL?) throws -> PrivateStorage)? = nil,
          appleContextLimits: @escaping () -> ModelLimits = AppleModelClient.contextLimits,
          readKey: @escaping (UUID) throws -> String = { try KeychainStore().read($0) },
          responseContinuation: (any ResponseContinuationScheduling)? = nil,
@@ -1777,6 +1837,7 @@ final class AppStore: ObservableObject {
         self.protectedDataAvailable = protectedDataAvailable
         siriWhileLockedEnabled = self.siriAssistant?.isEnabled ?? false
         self.storageDirectory = storageDirectory
+        self.makeStorage = storageFactory ?? { try PrivateStorage(directory: $0) }
         self.defaults = defaults
         self.releaseLocalModel = releaseLocalModel
         self.isLocalModelInstalled = isLocalModelInstalled
@@ -2016,10 +2077,10 @@ final class AppStore: ObservableObject {
 
     func reload() {
         do {
-            let storage = try PrivateStorage(directory: storageDirectory)
+            let storage = try makeStorage(storageDirectory)
             var loaded = try storage.load()
             loaded.migrateServerResponseSettings()
-            if loaded.personas == nil {
+            if loaded.personas == nil, !storage.personaFilePreserved {
                 loaded.personas = PersonaDefaults.all
             }
             if let selected = loaded.conversations.first(where: { $0.id == loaded.selectedConversationID }),
@@ -2044,6 +2105,20 @@ final class AppStore: ObservableObject {
             }
             self.storage = storage
             data = loaded
+            needsReloadFromRecovery = false
+            lastObservedPersonaSnapshot = PersonaStorageSnapshot(loaded)
+            personaSaveFailed = storage.personaMigrationFailed || storage.personaRecoveryFailed
+                || storage.personaFilePreserved || storage.personaFileQuarantined
+            if storage.personaMigrationFailed {
+                notice = Self.personaMigrationFailureMessage
+            } else if storage.personaRecoveryFailed {
+                notice = Self.personaSaveFailureMessage
+            } else if storage.personaFilePreserved {
+                notice = Self.personaUnavailableMessage
+            } else if storage.personaFileQuarantined {
+                notice = Self.personaQuarantinedMessage
+            }
+            retryPersonaReadAfterUnlock = storage.personaReadFailed
             startupError = nil
             reloadAfterUnlock = false
             if protectedDataAvailable() { siriWhileLockedEnabled = siriAssistant?.isEnabled ?? false }
@@ -2057,9 +2132,35 @@ final class AppStore: ObservableObject {
             // Do not overwrite a protected, corrupted or newer database.
             storage = nil
             reloadAfterUnlock = !protectedDataAvailable() || !applicationIsActive()
+            retryPersonaReadAfterUnlock = false
             DiagnosticLog.record(error, context: "ouverture du stockage")
             startupError = friendlyError(error)
         }
+    }
+
+    private func retryPersonaReadIfNeeded() -> Bool {
+        guard let storage, storage.personaReadFailed else { return false }
+        var updated = data
+        if storage.retryPersonaRead(into: &updated) {
+            data = updated
+            lastObservedPersonaSnapshot = PersonaStorageSnapshot(updated)
+            recordPersonaSucceeded()
+            syncSiriConfiguration()
+            return false
+        }
+        if storage.personaFilePreserved, notice == nil {
+            notice = Self.personaUnavailableMessage
+        }
+        return storage.personaReadFailed
+    }
+
+    /// Apply the recovered generation when a save completed an older pending
+    /// recovery before refusing the caller's stale snapshot.
+    private func reloadAfterRecoveryIfNeeded() -> Bool {
+        guard needsReloadFromRecovery else { return false }
+        notice = nil
+        reload()
+        return startupError == nil && !needsReloadFromRecovery
     }
 
     /// Reconnect only to already acknowledged jobs. No generation request is repeated.
@@ -2173,16 +2274,24 @@ final class AppStore: ObservableObject {
         guard cancellationTasks[messageID] == nil else { return }
         guard let ci = data.conversations.firstIndex(where: { $0.messages.contains(where: { $0.id == messageID }) }),
               let mi = data.conversations[ci].messages.firstIndex(where: { $0.id == messageID }),
-              var reference = data.conversations[ci].messages[mi].remoteResponse else { return }
+              let existing = data.conversations[ci].messages[mi].remoteResponse else { return }
         recoveryTasks[messageID]?.cancel()
         recoveryTasks.removeValue(forKey: messageID)
         recoveryTickets.removeValue(forKey: messageID)
         let conversationID = data.conversations[ci].id
+        var reference = existing
         reference.cancelRequested = true
         data.conversations[ci].messages[mi].remoteResponse = reference
         data.conversations[ci].messages[mi].state = .interrupted
         data.conversations[ci].messages[mi].failureDetail = "Demande d’arrêt en cours…"
-        _ = persist()
+        if !persist(), needsReloadFromRecovery, reloadAfterRecoveryIfNeeded() {
+            if let recovered = markCancellationRequested(conversationID: conversationID,
+                                                         messageID: messageID,
+                                                         expected: reference) {
+                reference = recovered
+                _ = persist()
+            }
+        }
         let ticket = UUID()
         cancellationTickets[messageID] = ticket
         cancellationTasks[messageID] = Task { @MainActor [weak self] in
@@ -2213,6 +2322,21 @@ final class AppStore: ObservableObject {
         }
     }
 
+    private func markCancellationRequested(conversationID: UUID, messageID: UUID,
+                                           expected: RemoteResponseReference) -> RemoteResponseReference? {
+        guard let ci = data.conversations.firstIndex(where: { $0.id == conversationID }),
+              let mi = data.conversations[ci].messages.firstIndex(where: { $0.id == messageID }),
+              var reference = data.conversations[ci].messages[mi].remoteResponse,
+              reference.responseID == expected.responseID,
+              reference.serverID == expected.serverID,
+              reference.baseURL == expected.baseURL else { return nil }
+        reference.cancelRequested = true
+        data.conversations[ci].messages[mi].remoteResponse = reference
+        data.conversations[ci].messages[mi].state = .interrupted
+        data.conversations[ci].messages[mi].failureDetail = "Demande d’arrêt en cours…"
+        return reference
+    }
+
     private func setCancellationDetail(conversationID: UUID, messageID: UUID,
                                        reference: RemoteResponseReference, confirmed: Bool, detail: String) {
         guard let ci = data.conversations.firstIndex(where: { $0.id == conversationID }),
@@ -2229,6 +2353,8 @@ final class AppStore: ObservableObject {
         guard let ci = data.conversations.firstIndex(where: { $0.messages.contains(where: { $0.id == messageID }) }),
               let mi = data.conversations[ci].messages.firstIndex(where: { $0.id == messageID }),
               data.conversations[ci].messages[mi].remoteResponse != nil || data.conversations[ci].messages[mi].remoteSubmissionPending == true else { return }
+        let conversationID = data.conversations[ci].id
+        let previousMessage = data.conversations[ci].messages[mi]
         recoveryTasks[messageID]?.cancel(); recoveryTasks.removeValue(forKey: messageID); recoveryTickets.removeValue(forKey: messageID)
         cancellationTasks[messageID]?.cancel(); cancellationTasks.removeValue(forKey: messageID)
         cancellationTickets.removeValue(forKey: messageID)
@@ -2236,7 +2362,25 @@ final class AppStore: ObservableObject {
         data.conversations[ci].messages[mi].remoteSubmissionPending = nil
         data.conversations[ci].messages[mi].state = .interrupted
         data.conversations[ci].messages[mi].failureDetail = "Suivi abandonné. L’arrêt sur le serveur n’a pas été confirmé."
-        _ = persist()
+        if persist() { return }
+        if needsReloadFromRecovery {
+            guard reloadAfterRecoveryIfNeeded(),
+                  let newCI = data.conversations.firstIndex(where: { $0.id == conversationID }),
+                  let newMI = data.conversations[newCI].messages.firstIndex(where: { $0.id == messageID }) else { return }
+            let message = data.conversations[newCI].messages[newMI]
+            guard message.remoteResponse != nil || message.remoteSubmissionPending == true else { return }
+            data.conversations[newCI].messages[newMI].remoteResponse = nil
+            data.conversations[newCI].messages[newMI].remoteSubmissionPending = nil
+            data.conversations[newCI].messages[newMI].state = .interrupted
+            data.conversations[newCI].messages[newMI].failureDetail = "Suivi abandonné. L’arrêt sur le serveur n’a pas été confirmé."
+            if !persist() {
+                notice = "L’abandon du suivi n’a pas pu être enregistré. Le suivi est conservé ; réessaie."
+            }
+            return
+        }
+        data.conversations[ci].messages[mi] = previousMessage
+        notice = "L’abandon du suivi n’a pas pu être enregistré. Le suivi est conservé ; réessaie."
+        if applicationIsActive() { recoverPendingResponses() }
     }
 
     func retryPendingResponse(messageID: UUID) {
@@ -2246,17 +2390,87 @@ final class AppStore: ObservableObject {
         else { recoverPendingResponses() }
     }
 
+    private func recordPersonaSucceeded(clearSaveWarning: Bool = false) {
+        personaSaveFailed = false
+        if notice == Self.personaMigrationFailureMessage || notice == Self.personaUnavailableMessage
+            || notice == Self.personaQuarantinedMessage {
+            notice = nil
+        }
+        if clearSaveWarning, notice == Self.personaSaveFailureMessage {
+            notice = nil
+        }
+    }
+
+    /// Returns true when the workspace was saved, even if the separate persona
+    /// file could not be written: history and response tracking stay durable.
     @discardableResult private func persist() -> Bool {
-        guard let storage, startupError == nil else { return false }
+        let outcome = persistOutcome()
+        if outcome != .failed { syncSiriConfiguration() }
+        return outcome != .failed
+    }
+
+    @discardableResult private func persistOutcome(requirePersonas: Bool = false) -> PersistOutcome {
+        guard let storage, startupError == nil else { return .failed }
         do {
-            try storage.save(data)
-            syncSiriConfiguration()
-            return true
+            let outcome = try storage.save(data, requirePersonas: requirePersonas)
+            switch outcome {
+            case .complete:
+                let snapshot = PersonaStorageSnapshot(data)
+                let isPendingSnapshot = snapshot == lastObservedPersonaSnapshot
+                lastObservedPersonaSnapshot = snapshot
+                recordPersonaSucceeded(clearSaveWarning: isPendingSnapshot)
+                return .complete
+            case .personasNotSaved:
+                let snapshot = PersonaStorageSnapshot(data)
+                if snapshot != lastObservedPersonaSnapshot {
+                    lastObservedPersonaSnapshot = snapshot
+                    personaSaveFailed = true
+                    notice = Self.personaSaveFailureMessage
+                }
+                return .personasNotSaved
+            }
         } catch {
+            if storage.requiresReload {
+                needsReloadFromRecovery = true
+                notice = "Une sauvegarde précédente a été récupérée. Recharge Eudes avant d’enregistrer tes changements."
+                return .failed
+            }
             if siriWhileLockedEnabled, applicationIsActive(), protectedDataAvailable() {
                 revokeSiriAccess(message: "L’accès de Siri a été désactivé car les nouveaux réglages n’ont pas pu être enregistrés. Réactive-le après avoir réessayé.")
             }
             notice = "L’enregistrement local a échoué. Les changements restent en mémoire : réessaie avant de fermer l’app."
+            return .failed
+        }
+    }
+
+    /// Persona edits are only accepted once their sidecar is durable; on failure
+    /// the in-memory change, routing display and workspace are restored to match.
+    private func persistPersonaChange(previousData: AppData,
+                                      previousEphemeral: Conversation? = nil,
+                                      previousEphemeralRoute: EphemeralRoute? = nil,
+                                      previousRouting: PersonaRoutingState? = nil) -> Bool {
+        switch persistOutcome(requirePersonas: true) {
+        case .complete:
+            syncSiriConfiguration()
+            return true
+        case .personasNotSaved:
+            data = previousData
+            if let previousEphemeral { ephemeralConversation = previousEphemeral }
+            if let previousEphemeralRoute { ephemeralRoute = previousEphemeralRoute }
+            if let previousRouting { restorePersonaRoutingState(previousRouting) }
+            let rollback = persistOutcome()
+            personaSaveFailed = true
+            if rollback == .failed {
+                notice = "Les modifications de personas n’ont pas pu être enregistrées et l’état précédent n’a pas pu être rétabli. Réessaie avant de fermer l’app."
+            } else {
+                notice = Self.personaSaveFailureMessage
+            }
+            return false
+        case .failed:
+            data = previousData
+            if let previousEphemeral { ephemeralConversation = previousEphemeral }
+            if let previousEphemeralRoute { ephemeralRoute = previousEphemeralRoute }
+            if let previousRouting { restorePersonaRoutingState(previousRouting) }
             return false
         }
     }
@@ -2546,10 +2760,22 @@ final class AppStore: ObservableObject {
            let model = installedLocalModel(withID: conversation.model) {
             data.localModelID = model.id
         }
-        guard persist() else {
+        let outcome = persistOutcome(requirePersonas: conversation.personaID != nil)
+        guard outcome != .failed else {
             data = previous
             return false
         }
+        if outcome == .personasNotSaved, conversation.personaID != nil {
+            data = previous
+            let rollback = persistOutcome()
+            if rollback == .failed {
+                notice = "La conversation n’a pas pu être enregistrée et l’état précédent n’a pas pu être rétabli. Réessaie avant de fermer l’app."
+            } else {
+                notice = "Cette conversation utilise un persona qui n’a pas pu être enregistré. Elle reste éphémère."
+            }
+            return false
+        }
+        syncSiriConfiguration()
         clearEphemeralState()
         // Le composeur repart de zéro : un résultat d’amélioration lancé dans la
         // session éphémère ne doit pas réapparaître dans un brouillon normal.
@@ -2770,7 +2996,37 @@ final class AppStore: ObservableObject {
         }
         data = imported
         draftWebSearchEnabled = false
-        guard persist() else { data = previous; return false }
+        let outcome = persistOutcome(requirePersonas: true)
+        if outcome == .personasNotSaved, let storage, storage.personaFilePreserved {
+            // The authoritative sidecar cannot be replaced by this build; restore
+            // the workspace without personas so the history remains recoverable.
+            var historyOnly = imported
+            historyOnly.personas = nil
+            historyOnly.selectedPersonaID = nil
+            for index in historyOnly.conversations.indices {
+                historyOnly.conversations[index].personaID = nil
+            }
+            data = historyOnly
+            if persistOutcome() != .failed {
+                personaSaveFailed = true
+                notice = "La restauration a conservé les personas enregistrés, illisibles dans cette version. L’historique a été restauré."
+                syncSiriConfiguration()
+                return true
+            }
+        }
+        guard outcome == .complete else {
+            data = previous
+            let rollback = persistOutcome()
+            if rollback == .failed {
+                notice = "La restauration a échoué et l’historique précédent n’a pas pu être rétabli. Rouvre Eudes pour vérifier l’historique."
+            } else if outcome == .personasNotSaved {
+                notice = "La restauration a été annulée : les personas n’ont pas pu être enregistrés."
+            } else {
+                notice = "La restauration a échoué. L’historique précédent a été conservé."
+            }
+            return false
+        }
+        syncSiriConfiguration()
         return true
     }
 
@@ -2858,6 +3114,7 @@ final class AppStore: ObservableObject {
             beginReply(allowContinuedProcessing: allowContinuedProcessing)
             return true
         }
+        let createsPersonaLinkedConversation = currentIndex == nil && data.selectedPersonaID != nil
         if currentIndex == nil {
             let conversation = Conversation(serverID: server.id, model: currentModel,
                                             webSearchEnabled: draftWebSearchEnabled ? true : nil,
@@ -2882,7 +3139,13 @@ final class AppStore: ObservableObject {
                 : String(text.replacingOccurrences(of: "\n", with: " ").prefix(55))
         }
         data.conversations[index].updatedAt = Date()
-        guard persist() else { data = beforeSend; return false }
+        let outcome = persistOutcome(requirePersonas: createsPersonaLinkedConversation)
+        guard outcome != .failed else { data = beforeSend; return false }
+        if outcome == .personasNotSaved, createsPersonaLinkedConversation {
+            data = beforeSend
+            _ = persistOutcome()
+            return false
+        }
         beginReply(allowContinuedProcessing: allowContinuedProcessing, forcePersisted: forcePersisted)
         return true
     }
@@ -3118,7 +3381,11 @@ final class AppStore: ObservableObject {
             personaConversation.personaID = ephemeralRoute.personaID
         }
         let baseInstruction = resolvedInstruction(for: personaConversation, profile: profile)
-        let hasPreviousEvidence = history.contains { $0.webContext != nil } || resumed?.webContext != nil
+        // Compaction moves covered evidence into the summary, where modelMessages no
+        // longer carries its webContext. Only a checkpoint whose model projection
+        // actually renders the Web recap needs the trust instructions.
+        let hasPreviousEvidence = history.contains { $0.webContext != nil }
+            || updatedActive.modelContextIncludesWebRecap || resumed?.webContext != nil
         let voiceInstruction = searchQuestion?.isVoiceRequest == true
             ? VoiceResponseInstruction.selected(defaults: defaults) : nil
         let researchPrompt = voiceInstruction.map {
@@ -3442,44 +3709,60 @@ final class AppStore: ObservableObject {
             var proposed = original
             proposed.contextSummary = summary
             proposed.contextSummaryThrough = plan.checkpoint.id
+            proposed.contextSummaryIncludesWebSources = true
             let beforeMessages = original.modelMessages.filter { $0.state == .complete }
-            let afterMessages = proposed.modelMessages.filter { $0.state == .complete }
-            let beforeAssessment = ContextAssessment.make(
-                profile: profile, model: generationModel,
-                messages: beforeMessages,
-                instructions: instructions, requestedOutput: data.requestedMaxTokens
+            let recapMessages = proposed.modelMessages.filter { $0.state == .complete }
+            let recapCounts = await compactionTokenCounts(
+                beforeMessages: beforeMessages, afterMessages: recapMessages,
+                profile: profile, model: generationModel, instructions: instructions
             )
+            var beforeTokens = recapCounts.before
+            var afterTokens = recapCounts.after
             let afterAssessment = ContextAssessment.make(
                 profile: profile, model: generationModel,
-                messages: afterMessages,
+                messages: recapMessages,
                 instructions: instructions, requestedOutput: data.requestedMaxTokens
             )
-            var beforeTokens = beforeAssessment.estimatedInput
-            var afterTokens = afterAssessment.estimatedInput
-            if profile.isLocalLFM, let local = localModelClient as? LocalModelClient,
-               let measuredBefore = try? await local.countIfLoaded(
-                   model: generationModel, messages: beforeMessages,
-                   instructions: instructions, contextTokens: localContextTokens
-               ),
-               let measuredAfter = try? await local.countIfLoaded(
-                   model: generationModel, messages: afterMessages,
-                   instructions: instructions, contextTokens: localContextTokens
-               ) {
-                beforeTokens = measuredBefore
-                afterTokens = measuredAfter
+            // A recap must leave room for the next Web request's output reserve and
+            // planning overhead, not only the bare context margin. Otherwise the next
+            // generation can refuse the request while retry cannot reopen this checkpoint.
+            var fits = ContextCompactionPlan.fitsBudgetAfterCompaction(
+                beforeTokens: beforeTokens, afterTokens: afterTokens,
+                budget: afterAssessment.budget, margin: afterAssessment.margin, retry: true,
+                outputTokens: afterAssessment.output ?? 0,
+                additionalBytes: HybridWebResearch.initialPlanningOverheadBytes
+            )
+            if !fits {
+                // Without enough headroom, keep the base compaction path: accept the
+                // summary alone rather than stranding recovery behind the recap budget.
+                var withoutRecap = proposed
+                withoutRecap.contextSummaryIncludesWebSources = false
+                let withoutRecapMessages = withoutRecap.modelMessages.filter { $0.state == .complete }
+                let fallbackCounts = await compactionTokenCounts(
+                    beforeMessages: beforeMessages, afterMessages: withoutRecapMessages,
+                    profile: profile, model: generationModel, instructions: instructions
+                )
+                let withoutRecapAssessment = ContextAssessment.make(
+                    profile: profile, model: generationModel,
+                    messages: withoutRecapMessages,
+                    instructions: instructions, requestedOutput: data.requestedMaxTokens
+                )
+                if ContextCompactionPlan.fitsBudgetAfterCompaction(
+                    beforeTokens: fallbackCounts.before, afterTokens: fallbackCounts.after,
+                    budget: withoutRecapAssessment.budget, margin: withoutRecapAssessment.margin, retry: retry
+                ) {
+                    proposed = withoutRecap
+                    beforeTokens = fallbackCounts.before
+                    afterTokens = fallbackCounts.after
+                    fits = true
+                }
             }
             guard current == original, selectedServer == profile,
                   !retry || plan.newest?.id == current?.messages.last(where: { $0.state == .complete })?.id else {
                 notice = "La conversation a changé pendant le résumé. Aucun compactage n’a été appliqué."
                 return false
             }
-            guard ContextCompactionPlan.fitsBudgetAfterCompaction(
-                beforeTokens: beforeTokens,
-                afterTokens: afterTokens,
-                budget: afterAssessment.budget,
-                margin: afterAssessment.margin,
-                retry: retry
-            ) else {
+            guard fits else {
                 if !silentOnRejection {
                     notice = afterTokens >= beforeTokens
                         ? "Le résumé généré ne libère pas de place. La conversation est conservée telle quelle."
@@ -3491,6 +3774,7 @@ final class AppStore: ObservableObject {
             mutateConversation(conversationID) { conversation in
                 conversation.contextSummary = summary
                 conversation.contextSummaryThrough = plan.checkpoint.id
+                conversation.contextSummaryIncludesWebSources = proposed.contextSummaryIncludesWebSources
                 if retry, conversation.messages.last?.state == .failed {
                     conversation.messages.removeLast()
                 }
@@ -3506,6 +3790,31 @@ final class AppStore: ObservableObject {
             notice = "Le résumé n’a pas pu être créé. La conversation est conservée. \(friendlyError(error))"
             return false
         }
+    }
+
+    private func compactionTokenCounts(beforeMessages: [ChatMessage], afterMessages: [ChatMessage],
+                                       profile: ServerProfile, model: String,
+                                       instructions: String) async -> (before: Int, after: Int) {
+        let beforeEstimate = ContextAssessment.make(
+            profile: profile, model: model, messages: beforeMessages,
+            instructions: instructions, requestedOutput: data.requestedMaxTokens
+        ).estimatedInput
+        let afterEstimate = ContextAssessment.make(
+            profile: profile, model: model, messages: afterMessages,
+            instructions: instructions, requestedOutput: data.requestedMaxTokens
+        ).estimatedInput
+        guard profile.isLocalLFM, let local = localModelClient as? LocalModelClient,
+              let measuredBefore = try? await local.countIfLoaded(
+                  model: model, messages: beforeMessages,
+                  instructions: instructions, contextTokens: localContextTokens
+              ),
+              let measuredAfter = try? await local.countIfLoaded(
+                  model: model, messages: afterMessages,
+                  instructions: instructions, contextTokens: localContextTokens
+              ) else {
+            return (beforeEstimate, afterEstimate)
+        }
+        return (measuredBefore, measuredAfter)
     }
 
     private func updateMessage(conversationID: UUID, messageID: UUID, text: String? = nil, reasoning: String? = nil, state: MessageState) {
@@ -3571,6 +3880,7 @@ final class AppStore: ObservableObject {
         isGenerating = false
         isSearchingWeb = false
         var remoteToCancel: [UUID] = []
+        var stoppedMessageIDs: Set<UUID> = []
         webResearchTrace?.cancelUnfinished()
         var modifiedPersisted = false
         if var ephemeral = ephemeralConversation {
@@ -3586,6 +3896,7 @@ final class AppStore: ObservableObject {
         for ci in data.conversations.indices {
             for mi in data.conversations[ci].messages.indices where data.conversations[ci].messages[mi].state == .streaming {
                 modifiedPersisted = true
+                stoppedMessageIDs.insert(data.conversations[ci].messages[mi].id)
                 data.conversations[ci].messages[mi].webResearchTrace?.cancelUnfinished()
                 data.conversations[ci].messages[mi].state = .interrupted
                 if data.conversations[ci].messages[mi].remoteResponse != nil {
@@ -3603,7 +3914,30 @@ final class AppStore: ObservableObject {
                 }
             }
         }
-        if modifiedPersisted || !isEphemeralMode { _ = persist() }
+        if modifiedPersisted || !isEphemeralMode {
+            if !persist(), needsReloadFromRecovery, reloadAfterRecoveryIfNeeded() {
+                for ci in data.conversations.indices {
+                    for mi in data.conversations[ci].messages.indices
+                        where stoppedMessageIDs.contains(data.conversations[ci].messages[mi].id) {
+                        let hasRemote = data.conversations[ci].messages[mi].remoteResponse != nil
+                        data.conversations[ci].messages[mi].state = .interrupted
+                        if hasRemote {
+                            switch reason {
+                            case .user, .shortcutCancelled, .unknown:
+                                data.conversations[ci].messages[mi].failureDetail = "Demande d’arrêt en cours…"
+                            case .backgroundExpired, .protectedData, .conversationChanged:
+                                data.conversations[ci].messages[mi].failureDetail = "La réponse peut continuer sur le serveur. Eudes essaiera de la récupérer."
+                            }
+                        } else {
+                            data.conversations[ci].messages[mi].failureDetail = wasRemote
+                                ? "Le flux local est arrêté, mais aucun identifiant serveur n’a été reçu. L’arrêt distant ne peut pas être confirmé."
+                                : reason.detail
+                        }
+                    }
+                }
+                _ = persist()
+            }
+        }
         if let token { responseContinuation.finish(token: token, success: false) }
         endGenerationBackgroundTask()
         for id in remoteToCancel { cancelPendingResponse(messageID: id) }

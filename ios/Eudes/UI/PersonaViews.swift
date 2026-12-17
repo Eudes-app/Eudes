@@ -239,6 +239,7 @@ struct PersonaEditorView: View {
 
     @State private var draft: Persona
     @State private var previewState: PersonaAvatarState = .thinking
+    @State private var saveError: String?
     let isNew: Bool
     var activateOnSave: Bool = false
 
@@ -255,6 +256,15 @@ struct PersonaEditorView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let saveError {
+                    Section {
+                        Text(saveError)
+                            .font(.footnote)
+                            .foregroundStyle(Palette.warningText)
+                            .accessibilityIdentifier("persona.editor.saveError")
+                    }
+                }
+
                 Section {
                     VStack(spacing: 12) {
                         PersonaAvatarView(avatar: draft.avatar, size: 84, state: previewState)
@@ -403,8 +413,11 @@ struct PersonaEditorView: View {
                 if !isNew {
                     Section {
                         Button("Supprimer ce persona", role: .destructive) {
-                            store.deletePersona(draft.id)
-                            dismiss()
+                            if store.deletePersona(draft.id) {
+                                dismiss()
+                            } else {
+                                saveError = store.notice ?? AppStore.personaSaveFailureMessage
+                            }
                         }
                         .accessibilityIdentifier("persona.editor.delete")
                     }
@@ -422,6 +435,8 @@ struct PersonaEditorView: View {
                     Button("Enregistrer") {
                         if store.savePersona(draft, activate: activateOnSave) {
                             dismiss()
+                        } else {
+                            saveError = store.notice ?? AppStore.personaSaveFailureMessage
                         }
                     }
                     .fontWeight(.semibold)
