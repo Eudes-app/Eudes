@@ -2226,6 +2226,31 @@ private struct FailingAppleFixture: EudesAPIClient {
 
 extension PrivateStorageTests {
     @MainActor
+    func testLateAppleAvailabilitySelectsDefaultServerForEphemeralSessionWithoutPersisting() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let suite = "EudesLateAppleEphemeral." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { try? FileManager.default.removeItem(at: directory); defaults.removePersistentDomain(forName: suite) }
+        var status = AppleModelAvailability.notReady
+        let store = AppStore(storageDirectory: directory, defaults: defaults, client: ForbiddenAppleNetwork(),
+                             appleClient: UnavailableAppleFixture(), appleAvailability: { status },
+                             readKey: { _ in XCTFail("No key read"); return "" })
+        XCTAssertNil(store.selectedServer)
+
+        status = .available
+        store.startEphemeralConversation()
+        XCTAssertTrue(store.isEphemeralMode)
+        XCTAssertEqual(store.selectedServer?.id, ServerProfile.appleID)
+        XCTAssertEqual(store.currentModel, ServerProfile.appleModel)
+        XCTAssertNil(store.data.selectedServerID)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("workspace.json").path))
+
+        // En mode enregistré, le même helper conserve la sélection par défaut persistée.
+        store.discardEphemeralConversation()
+        XCTAssertEqual(store.data.selectedServerID, ServerProfile.appleID)
+    }
+
+    @MainActor
     func testUnifiedSelectionDefaultsAvailabilityAndPersistence() throws {
         for status: AppleModelAvailability in [.available, .unsupportedOS, .ineligible, .disabled, .notReady, .unknown] {
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
