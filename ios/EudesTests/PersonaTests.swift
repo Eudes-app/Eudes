@@ -297,15 +297,17 @@ final class PersonaTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
 
         let remote = ServerProfile(name: "Serveur test", baseURL: "http://192.168.1.20:11434/v1", model: "vision-local", allowsHTTP: true)
-        let saved = Conversation(serverID: remote.id, model: "vision-local", personaID: PersonaDefaults.quotidienID)
+        let saved = Conversation(serverID: remote.id, model: "vision-local")
         var data = AppData()
         data.personas = PersonaDefaults.all
         data.servers = [remote]
         data.conversations = [saved]
         data.selectedConversationID = saved.id
         data.selectedServerID = remote.id
-        data.selectedPersonaID = PersonaDefaults.quotidienID
+        data.localModelID = LocalModelCatalog.qwen35_2b.id
         try PrivateStorage(directory: dir).save(data)
+        let workspaceURL = dir.appendingPathComponent("workspace.json")
+        let workspaceBefore = try Data(contentsOf: workspaceURL)
 
         let store = AppStore(storageDirectory: dir, defaults: defaults)
         let largeDevice = DeviceProfile(
@@ -320,13 +322,248 @@ final class PersonaTests: XCTestCase {
             device: largeDevice
         )
 
+        // Le choix et le routage restent en mémoire pour la session éphémère.
+        XCTAssertEqual(store.activePersona?.id, PersonaDefaults.reflexionID)
+        XCTAssertEqual(store.selectedServer?.id, ServerProfile.lfmTextID)
+        XCTAssertEqual(store.currentModel, LocalModelCatalog.qwen35_4b.id)
+        let profile = try XCTUnwrap(store.selectedServer)
+        XCTAssertEqual(store.resolvedInstruction(for: store.current, profile: profile), PersonaDefaults.reflexion.systemInstruction)
+
+        // Le fichier et la conversation enregistrée sans persona explicite restent intacts.
+        XCTAssertEqual(try Data(contentsOf: workspaceURL), workspaceBefore)
         let savedAfter = try XCTUnwrap(store.data.conversations.first)
         XCTAssertEqual(savedAfter.id, saved.id)
         XCTAssertEqual(savedAfter.serverID, remote.id)
         XCTAssertEqual(savedAfter.model, "vision-local")
-        XCTAssertEqual(savedAfter.personaID, PersonaDefaults.quotidienID)
-        XCTAssertEqual(store.data.selectedPersonaID, PersonaDefaults.reflexionID)
-        XCTAssertEqual(store.data.localModelID, LocalModelCatalog.qwen35_4b.id)
+        XCTAssertNil(savedAfter.personaID)
+        XCTAssertNil(store.data.selectedPersonaID)
+        XCTAssertEqual(store.data.selectedServerID, remote.id)
+        XCTAssertEqual(store.data.localModelID, LocalModelCatalog.qwen35_2b.id)
+
+        // Après relance, le chat sans persona explicite n'hérite pas du choix éphémère.
+        let reopened = AppStore(storageDirectory: dir, defaults: defaults)
+        XCTAssertNil(reopened.activePersona)
+        XCTAssertNil(reopened.current?.personaID)
+        XCTAssertEqual(reopened.resolvedInstruction(for: reopened.current, profile: remote), remote.effectiveInstruction)
+    }
+
+    @MainActor
+    func testSavingSharedPersonaReroutesAllLinkedConversations() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-shared-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let suite = "eudes.persona.shared.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let oldServer = ServerProfile(name: "Ancien serveur", baseURL: "https://example.invalid/v1", model: "alpha")
+        let newServer = ServerProfile(name: "Nouveau serveur", baseURL: "https://example.invalid/v2", model: "beta")
+        let shared = Persona(
+            name: "Partagé",
+            subtitle: "Utilisé dans plusieurs chats",
+            avatar: PersonaAvatar(shape: .round, expression: .happy, accessory: .none, tint: .indigo),
+            systemInstruction: "Consigne partagée.",
+            creativity: 0.5,
+            modelTarget: .server(serverID: oldServer.id, model: "alpha")
+        )
+        var active = Conversation(serverID: oldServer.id, model: "alpha")
+        active.personaID = shared.id
+        var background = Conversation(serverID: oldServer.id, model: "alpha")
+        background.personaID = shared.id
+        let unlinked = Conversation(serverID: oldServer.id, model: "alpha")
+
+        var data = AppData()
+        data.personas = PersonaDefaults.all + [shared]
+        data.servers = [oldServer, newServer]
+        data.conversations = [active, background, unlinked]
+        data.selectedConversationID = active.id
+        data.selectedServerID = oldServer.id
+        data.selectedPersonaID = shared.id
+        try PrivateStorage(directory: dir).save(data)
+
+        let store = AppStore(storageDirectory: dir, defaults: defaults)
+        var edited = try XCTUnwrap(store.personas.first { $0.id == shared.id })
+        edited.modelTarget = .server(serverID: newServer.id, model: "beta")
+        edited.systemInstruction = "Nouvelle consigne partagée."
+        store.savePersona(edited)
+
+        for conversationID in [active.id, background.id] {
+            let stored = try XCTUnwrap(store.data.conversations.first { $0.id == conversationID })
+            XCTAssertEqual(stored.serverID, newServer.id)
+            XCTAssertEqual(stored.model, "beta")
+        }
+        let storedUnlinked = try XCTUnwrap(store.data.conversations.first { $0.id == unlinked.id })
+        XCTAssertEqual(storedUnlinked.serverID, oldServer.id)
+        XCTAssertEqual(storedUnlinked.model, "alpha")
+        XCTAssertEqual(store.selectedServer?.id, newServer.id)
+        XCTAssertEqual(store.currentModel, "beta")
+        XCTAssertEqual(store.activePersona?.systemInstruction, "Nouvelle consigne partagée.")
+
+        let persisted = try PrivateStorage(directory: dir).load()
+        for conversationID in [active.id, background.id] {
+            let stored = try XCTUnwrap(persisted.conversations.first { $0.id == conversationID })
+            XCTAssertEqual(stored.serverID, newServer.id)
+            XCTAssertEqual(stored.model, "beta")
+        }
+        let persistedUnlinked = try XCTUnwrap(persisted.conversations.first { $0.id == unlinked.id })
+        XCTAssertEqual(persistedUnlinked.serverID, oldServer.id)
+        XCTAssertEqual(persistedUnlinked.model, "alpha")
+    }
+
+    @MainActor
+    func testFailedPersonaSaveRollsBackLinkedConversationRoutes() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-rollback-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let suite = "eudes.persona.rollback.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let oldServer = ServerProfile(name: "Ancien serveur", baseURL: "https://example.invalid/v1", model: "alpha")
+        let newServer = ServerProfile(name: "Nouveau serveur", baseURL: "https://example.invalid/v2", model: "beta")
+        let shared = Persona(
+            name: "Partagé",
+            subtitle: "Utilisé dans plusieurs chats",
+            avatar: PersonaAvatar(shape: .round, expression: .happy, accessory: .none, tint: .indigo),
+            systemInstruction: "Consigne partagée.",
+            creativity: 0.5,
+            modelTarget: .server(serverID: oldServer.id, model: "alpha")
+        )
+        var active = Conversation(serverID: oldServer.id, model: "alpha")
+        active.personaID = shared.id
+        var background = Conversation(serverID: oldServer.id, model: "alpha")
+        background.personaID = shared.id
+
+        var data = AppData()
+        data.personas = PersonaDefaults.all + [shared]
+        data.servers = [oldServer, newServer]
+        data.conversations = [active, background]
+        data.selectedConversationID = active.id
+        data.selectedServerID = oldServer.id
+        data.selectedPersonaID = shared.id
+        try PrivateStorage(directory: dir).save(data)
+
+        let store = AppStore(storageDirectory: dir, defaults: defaults)
+        let workspaceURL = dir.appendingPathComponent("workspace.json")
+        try FileManager.default.removeItem(at: workspaceURL)
+        try FileManager.default.createDirectory(at: workspaceURL, withIntermediateDirectories: false)
+
+        var edited = try XCTUnwrap(store.personas.first { $0.id == shared.id })
+        edited.modelTarget = .server(serverID: newServer.id, model: "beta")
+        store.savePersona(edited)
+
+        XCTAssertNotNil(store.notice)
+        XCTAssertEqual(store.personas.first { $0.id == shared.id }?.modelTarget, .server(serverID: oldServer.id, model: "alpha"))
+        for conversationID in [active.id, background.id] {
+            let stored = try XCTUnwrap(store.data.conversations.first { $0.id == conversationID })
+            XCTAssertEqual(stored.serverID, oldServer.id)
+            XCTAssertEqual(stored.model, "alpha")
+        }
+        XCTAssertEqual(store.selectedServer?.id, oldServer.id)
+        XCTAssertEqual(store.currentModel, "alpha")
+    }
+
+    @MainActor
+    func testVoiceShortcutPersistsActivePersona() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-voice-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let suite = "eudes.persona.voice.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let remote = ServerProfile(name: "Serveur test", baseURL: "https://example.invalid/v1", model: "vision-local",
+                                   systemInstruction: "Consigne du serveur.")
+        let persona = Persona(
+            name: "Guide vocal",
+            subtitle: "Réponses courtes",
+            avatar: PersonaAvatar(shape: .round, expression: .happy, accessory: .none, tint: .sage),
+            systemInstruction: "Réponds comme un guide concis.",
+            creativity: 0.4,
+            modelTarget: .current
+        )
+        var data = AppData()
+        data.personas = PersonaDefaults.all + [persona]
+        data.servers = [remote]
+        data.selectedServerID = remote.id
+        data.selectedPersonaID = persona.id
+        try PrivateStorage(directory: dir).save(data)
+
+        let client = PersonaInstructionRecordingClient()
+        let store = AppStore(storageDirectory: dir, defaults: defaults, client: client,
+                             readKey: { _ in "" }, responseContinuation: NoResponseContinuation(),
+                             applicationIsActive: { true }, protectedDataAvailable: { true })
+        let answer = try await store.answerShortcut("Quelle heure est-il ?")
+        XCTAssertEqual(answer, "Réponse vocale fictive")
+
+        let prompts = await client.prompts
+        let expected = VoiceResponseInstruction.appending(
+            to: persona.systemInstruction,
+            voiceInstruction: VoiceResponseInstruction.selected(defaults: defaults)
+        )
+        XCTAssertEqual(prompts.last, expected)
+        XCTAssertEqual(store.current?.personaID, persona.id)
+        let persisted = try PrivateStorage(directory: dir).load()
+        XCTAssertEqual(persisted.conversations.first?.personaID, persona.id)
+        let reopened = AppStore(storageDirectory: dir, defaults: defaults, client: client, readKey: { _ in "" })
+        XCTAssertEqual(reopened.activePersona?.id, persona.id)
+    }
+
+    @MainActor
+    func testVoiceShortcutDuringEphemeralSessionDoesNotPersistTemporaryPersonaLink() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes-persona-voice-ephemeral-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let suite = "eudes.persona.voice.ephemeral.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let oldServer = ServerProfile(name: "Ancien serveur", baseURL: "https://example.invalid/v1", model: "alpha")
+        let newServer = ServerProfile(name: "Nouveau serveur", baseURL: "https://example.invalid/v2", model: "beta")
+        let shared = Persona(
+            name: "Guide vocal",
+            subtitle: "Réponses courtes",
+            avatar: PersonaAvatar(shape: .round, expression: .happy, accessory: .none, tint: .sage),
+            systemInstruction: "Réponds comme un guide concis.",
+            creativity: 0.4,
+            modelTarget: .current
+        )
+        var data = AppData()
+        data.personas = PersonaDefaults.all + [shared]
+        data.servers = [oldServer, newServer]
+        data.selectedServerID = oldServer.id
+        try PrivateStorage(directory: dir).save(data)
+
+        let client = PersonaInstructionRecordingClient()
+        let store = AppStore(storageDirectory: dir, defaults: defaults, client: client,
+                             readKey: { _ in "" }, responseContinuation: NoResponseContinuation(),
+                             applicationIsActive: { true }, protectedDataAvailable: { true })
+        store.startEphemeralConversation()
+        store.selectPersona(shared.id)
+        XCTAssertEqual(store.activePersona?.id, shared.id)
+
+        let answer = try await store.answerShortcut("Quelle heure est-il ?")
+        XCTAssertEqual(answer, "Réponse vocale fictive")
+        let prompts = await client.prompts
+        let expected = VoiceResponseInstruction.appending(
+            to: shared.systemInstruction,
+            voiceInstruction: VoiceResponseInstruction.selected(defaults: defaults)
+        )
+        XCTAssertEqual(prompts.last, expected)
+        XCTAssertNil(store.data.selectedPersonaID)
+        XCTAssertTrue(store.isEphemeralMode)
+
+        let persisted = try PrivateStorage(directory: dir).load()
+        let voiceConversation = try XCTUnwrap(persisted.conversations.first)
+        XCTAssertNil(voiceConversation.personaID)
+        XCTAssertEqual(voiceConversation.serverID, oldServer.id)
+        XCTAssertEqual(voiceConversation.model, "alpha")
+
+        // Après la session éphémère, modifier la cible du persona ne re-route pas la conversation vocale.
+        store.discardEphemeralConversation()
+        var edited = try XCTUnwrap(store.personas.first { $0.id == shared.id })
+        edited.modelTarget = .server(serverID: newServer.id, model: "beta")
+        store.savePersona(edited)
+        let afterEdit = try XCTUnwrap(try PrivateStorage(directory: dir).load().conversations.first)
+        XCTAssertEqual(afterEdit.serverID, oldServer.id)
+        XCTAssertEqual(afterEdit.model, "alpha")
+        XCTAssertNil(afterEdit.personaID)
     }
 
     @MainActor
@@ -1562,5 +1799,17 @@ private final class PersonaModelRecordingClient: EudesAPIClient {
 
     @MainActor private func record(_ model: String) {
         seenModels.append(model)
+    }
+}
+
+private actor PersonaInstructionRecordingClient: EudesAPIClient {
+    private(set) var prompts: [String] = []
+
+    func models(profile: ServerProfile, key: String) async throws -> [String] { [profile.model] }
+
+    func stream(profile: ServerProfile, key: String, model: String, messages: [ChatMessage], systemPrompt: String,
+                temperature: Double, maxTokens: Int?, onText: @escaping @MainActor (String) -> Void) async throws {
+        prompts.append(systemPrompt)
+        await onText("Réponse vocale fictive")
     }
 }

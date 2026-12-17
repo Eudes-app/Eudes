@@ -112,6 +112,84 @@ final class SiriImportTests: XCTestCase {
         XCTAssertNotEqual(h.persistence.values[SiriAssistantService.configurationAccount], second)
     }
 
+    func testEphemeralSelectionsNeverPublishTemporaryDestinationToEnabledSiriSnapshot() throws {
+        let beta = ServerProfile(name: "Second", baseURL: "https://example.invalid/v2", model: "beta", availableModels: ["beta"])
+        let h = try SiriStoreHarness(additionalProfiles: [beta]); defer { h.cleanup() }
+        let keys: [UUID: String] = [h.profile.id: "key-a", beta.id: "key-b"]
+        let store = h.makeStore(readKey: { keys[$0] ?? "synthetic-key" })
+        store.setSiriWhileLocked(true)
+        let initial = try siriSnapshotObject(h)
+        XCTAssertEqual(initial["model"] as? String, "alpha")
+        XCTAssertEqual(initial["key"] as? String, "key-a")
+        XCTAssertEqual((initial["profile"] as? [String: Any])?["id"] as? String, h.profile.id.uuidString)
+
+        store.startEphemeralConversation()
+        store.selectDraftModel("beta")
+        store.selectServer(beta.id)
+        XCTAssertEqual(store.selectedServer?.id, beta.id)
+        XCTAssertEqual(store.currentModel, "beta")
+
+        store.setVoiceResponseInstruction("Use one sentence.")
+        let refreshed = try siriSnapshotObject(h)
+        XCTAssertEqual(refreshed["model"] as? String, "alpha")
+        XCTAssertEqual(refreshed["key"] as? String, "key-a")
+        XCTAssertEqual((refreshed["profile"] as? [String: Any])?["id"] as? String, h.profile.id.uuidString)
+        XCTAssertEqual(refreshed["voiceInstruction"] as? String, "Use one sentence.")
+
+        store.selectDraftModel("gamma")
+        store.saveNow()
+        store.sceneChanged(.active)
+        let afterRefresh = try siriSnapshotObject(h)
+        XCTAssertEqual(afterRefresh["model"] as? String, "alpha")
+        XCTAssertEqual(afterRefresh["key"] as? String, "key-a")
+        let refreshedData = try XCTUnwrap(h.persistence.values[SiriAssistantService.configurationAccount])
+        XCTAssertFalse(String(decoding: refreshedData, as: UTF8.self).contains("key-b"))
+
+        store.discardEphemeralConversation()
+        let expired = try siriSnapshotObject(h)
+        XCTAssertEqual(expired["model"] as? String, "alpha")
+        XCTAssertEqual(expired["key"] as? String, "key-a")
+        XCTAssertEqual((expired["profile"] as? [String: Any])?["id"] as? String, h.profile.id.uuidString)
+        let persisted = try h.storage.load()
+        XCTAssertEqual(persisted.selectedServerID, h.profile.id)
+        XCTAssertEqual(persisted.conversations, h.initial.conversations)
+
+        store.selectServer(beta.id)
+        let updated = try siriSnapshotObject(h)
+        XCTAssertEqual(updated["model"] as? String, "beta")
+        XCTAssertEqual(updated["key"] as? String, "key-b")
+        XCTAssertEqual((updated["profile"] as? [String: Any])?["id"] as? String, beta.id.uuidString)
+    }
+
+    func testEnablingSiriDuringEphemeralSessionUsesSavedSelectionNotTemporaryRoute() throws {
+        let beta = ServerProfile(name: "Second", baseURL: "https://example.invalid/v2", model: "beta", availableModels: ["beta"])
+        let h = try SiriStoreHarness(additionalProfiles: [beta]); defer { h.cleanup() }
+        let keys: [UUID: String] = [h.profile.id: "key-a", beta.id: "key-b"]
+        let store = h.makeStore(readKey: { keys[$0] ?? "synthetic-key" })
+        store.startEphemeralConversation()
+        store.selectServer(beta.id)
+        store.selectDraftModel("beta")
+        XCTAssertEqual(store.selectedServer?.id, beta.id)
+        XCTAssertEqual(store.currentModel, "beta")
+
+        store.setSiriWhileLocked(true)
+        XCTAssertTrue(store.siriWhileLockedEnabled)
+        let snapshot = try siriSnapshotObject(h)
+        XCTAssertEqual(snapshot["model"] as? String, "alpha")
+        XCTAssertEqual(snapshot["key"] as? String, "key-a")
+        XCTAssertEqual((snapshot["profile"] as? [String: Any])?["id"] as? String, h.profile.id.uuidString)
+
+        store.discardEphemeralConversation()
+        let expired = try siriSnapshotObject(h)
+        XCTAssertEqual(expired["model"] as? String, "alpha")
+        XCTAssertEqual(expired["key"] as? String, "key-a")
+    }
+
+    private func siriSnapshotObject(_ h: SiriStoreHarness) throws -> [String: Any] {
+        let data = try XCTUnwrap(h.persistence.values[SiriAssistantService.configurationAccount])
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
     func testImportPreservesSelectionAndDraftAndRetriesAcknowledgementWithoutDuplicates() throws {
         let h = try SiriStoreHarness(); defer { h.cleanup() }
         let store = h.makeStore()
@@ -198,14 +276,14 @@ private final class SiriStoreHarness {
     let existing: Conversation
     let initial: AppData
 
-    init() throws {
+    init(additionalProfiles: [ServerProfile] = []) throws {
         defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         storage = try PrivateStorage(directory: directory)
         service = SiriAssistantService(persistence: persistence.adapter)
         existing = Conversation(title: "Contexte privé", serverID: profile.id, model: "alpha",
                                 messages: [ChatMessage(role: .user, text: "Question privée")])
         var data = AppData()
-        data.servers = [profile]
+        data.servers = [profile] + additionalProfiles
         data.selectedServerID = profile.id
         data.selectedConversationID = existing.id
         data.conversations = [existing]
