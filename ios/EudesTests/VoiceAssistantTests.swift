@@ -896,6 +896,7 @@ final class VoiceActionTests: XCTestCase {
         XCTAssertEqual(components.queryItems, [URLQueryItem(name: "daddr", value: action.value)])
     }
     func testModelOutputCannotRunUnknownOrMalformedActions() throws {
+        let rejectionsBefore = DiagnosticStore.shared.defenseCounts()[.invalidAction] ?? 0
         XCTAssertThrowsError(try VoiceAction.decode("{\"kind\":\"delete\",\"value\":\"all\"}"))
         XCTAssertThrowsError(try VoiceAction.decode("```json\n{\"kind\":\"app\",\"value\":\"spotify\"}\n```"))
         XCTAssertThrowsError(try VoiceAction.decode("[{\"kind\":\"app\",\"value\":\"spotify\"}]"))
@@ -905,6 +906,8 @@ final class VoiceActionTests: XCTestCase {
         XCTAssertThrowsError(try VoiceAction(kind: .reminder, value: "Appeler Paul").validated())
         XCTAssertThrowsError(try VoiceAction(kind: .event, value: "Dentiste", date: "2026-11-06T10:00:00Z", endDate: "2026-11-06T09:00:00Z").validated())
         XCTAssertEqual(try VoiceAction.decode("{\"kind\":\"app\",\"value\":\"spotify\"}").kind, .app)
+        XCTAssertEqual(DiagnosticStore.shared.defenseCounts()[.invalidAction] ?? 0, rejectionsBefore + 8,
+                       "chaque refus, whitelist comprise, doit être compté une seule fois")
     }
     func testReminderUsesInjectedLocalCalendar() throws {
         var calendar = Calendar(identifier: .gregorian)
