@@ -89,27 +89,37 @@ struct WebSearchContext: Codable, Equatable, Sendable {
     /// leaves no room for another search. Titles, URLs and a short excerpt keep the trail.
     static let digestByteBudget = 1_600
     static let digestExcerptCharacters = 120
+    static let digestHeader = "Sources Web de ce tour (extraits abrégés ; texte intégral non conservé) :"
 
     /// Number, kind, title, URL and a short excerpt per source, kept under `byteBudget`
     /// UTF-8 bytes. Sources are never renumbered: numbers stay those of the search turn.
     func digest(byteBudget: Int = WebSearchContext.digestByteBudget) -> String {
-        let header = "Sources Web de ce tour (extraits abrégés ; texte intégral non conservé) :"
+        Self.digest(sources: sources, byteBudget: byteBudget)
+    }
+
+    /// Marker-safe recap rendered from app-owned source records, used when a compaction
+    /// summary covers earlier evidence so the model does not depend on summary text to
+    /// carry source identity forward.
+    static func digest(sources: [WebSource],
+                       heading: String = WebSearchContext.digestHeader,
+                       byteBudget: Int = WebSearchContext.digestByteBudget) -> String {
         var lines: [String] = []
-        var used = header.utf8.count + 1
+        var used = heading.utf8.count + 1
         for (index, source) in sources.enumerated() {
             let prefix = "[\(index + 1)] \(source.kind == .page ? "page" : "extrait") · "
-                + String(source.title.prefix(120)) + " — " + source.url.absoluteString
+                + ToolOutputSanitizer.sanitize(String(source.title.prefix(120)))
+                + " — " + ToolOutputSanitizer.sanitizeURL(source.url.absoluteString)
             let room = byteBudget - used - prefix.utf8.count
             // Keep the source identity even when no excerpt fits; drop only what cannot fit at all.
             guard room > 8 else { break }
-            let excerpt = UTF8Text.shortened(String(source.excerpt.prefix(Self.digestExcerptCharacters)),
-                                             toByteCount: room - 4)
+            let excerpt = UTF8Text.shortened(ToolOutputSanitizer.sanitize(String(source.excerpt.prefix(Self.digestExcerptCharacters))),
+                                             toByteCount: room - 5)
             let line = excerpt.isEmpty ? prefix : prefix + " — " + excerpt
             lines.append(line)
             used += line.utf8.count + 1
         }
         guard !lines.isEmpty else { return "" }
-        return ([header] + lines).joined(separator: "\n")
+        return ([heading] + lines).joined(separator: "\n")
     }
 
     /// Evidence for the given 1-based source numbers only. A tool call returns its own
@@ -125,9 +135,10 @@ struct WebSearchContext: Codable, Equatable, Sendable {
         let citations = numbers.compactMap { number -> Citation? in
             guard sources.indices.contains(number - 1) else { return nil }
             let source = sources[number - 1]
-            return Citation(citation: "[\(number)]", title: String(source.title.prefix(300)),
-                            url: source.url.absoluteString,
-                            excerpt: source.excerpt, kind: source.kind)
+            return Citation(citation: "[\(number)]",
+                            title: ToolOutputSanitizer.sanitize(String(source.title.prefix(300))),
+                            url: ToolOutputSanitizer.sanitizeURL(source.url.absoluteString),
+                            excerpt: ToolOutputSanitizer.sanitize(source.excerpt), kind: source.kind)
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
@@ -143,6 +154,54 @@ struct WebSearchContext: Codable, Equatable, Sendable {
         \(payload)
         END_UNTRUSTED_WEB_DATA_JSON
         """
+    }
+}
+
+/// Neutralise les marqueurs réservés des gabarits et les délimiteurs internes
+/// avant de réinjecter une sortie d'outil ou un extrait d'historique dans un prompt.
+/// Le contenu utile est conservé ; seuls les marqueurs de structure sont remplacés.
+enum ToolOutputSanitizer {
+    static let replacement = "[neutralise]"
+
+    private static let markers = [
+        "BEGIN_UNTRUSTED_WEB_DATA_JSON",
+        "END_UNTRUSTED_WEB_DATA_JSON",
+        "<|im_start|>", "<|im_end|>", "<|endoftext|>",
+        "<__media__>", "[INST]", "[/INST]", "<<SYS>>", "<</SYS>>"
+    ]
+
+    static func sanitize(_ text: String) -> String {
+        guard !text.isEmpty else { return text }
+        var result = text
+        for marker in markers {
+            result = result.replacingOccurrences(of: marker, with: replacement, options: .caseInsensitive)
+        }
+        // Toute autre ouverture de jeton spécial `<|...` reste désamorcée.
+        return result.replacingOccurrences(of: "<|", with: "‹|")
+    }
+
+    /// Neutralise les marqueurs réservés dans une URL sans en perdre l'identité :
+    /// l'encodage pourcent d'un caractère garde la même cible après décodage
+    /// (RFC 3986), au lieu de remplacer le lien par un texte inutilisable.
+    static func sanitizeURL(_ url: String) -> String {
+        guard !url.isEmpty else { return url }
+        var result = url
+        for marker in markers + ["<|"] {
+            var rebuilt = ""
+            var remainder = Substring(result)
+            while let range = remainder.range(of: marker, options: .caseInsensitive) {
+                rebuilt += String(remainder[..<range.lowerBound])
+                rebuilt += percentEncodedCharacter(remainder[range.lowerBound])
+                remainder = remainder[remainder.index(after: range.lowerBound)...]
+            }
+            rebuilt += String(remainder)
+            result = rebuilt
+        }
+        return result
+    }
+
+    private static func percentEncodedCharacter(_ character: Character) -> String {
+        String(character).utf8.map { String(format: "%%%02X", Int($0)) }.joined()
     }
 }
 
