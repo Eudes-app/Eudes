@@ -29,7 +29,10 @@ struct LocalModelPrompt: Sendable {
         func checked(_ value: String) throws -> String {
             // The template is tokenized with special tokens enabled. Do not let
             // user content create a forged role or a forged image marker.
-            guard !value.contains("<|"), !value.contains("<__media__>") else { throw PromptError.reservedMarker }
+            guard !value.contains("<|"), !value.contains("<__media__>") else {
+                DiagnosticLog.recordDefense(.reservedMarker)
+                throw PromptError.reservedMarker
+            }
             return value
         }
         // Un modèle dont le fichier porte son gabarit est rendu par llama.cpp. L'assemblage
@@ -269,7 +272,10 @@ enum LocalResponseRecovery {
             }, protectWebEvidence: protectWebEvidence)
             let usage = LocalUsageCapture()
             try await attempt(current, { raw in await callbacks.deliver(raw) }, { value in await usage.set(value) })
-            if await callbacks.finish() { throw LocalModelPrompt.PromptError.webEvidenceEchoed }
+            if await callbacks.finish() {
+                DiagnosticLog.recordDefense(.webEcho)
+                throw LocalModelPrompt.PromptError.webEvidenceEchoed
+            }
             let result = await MainActor.run { (callbacks.visibleText, callbacks.reasoningText) }
             if !result.0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 if let measured = await usage.value { await onUsage(measured) }
