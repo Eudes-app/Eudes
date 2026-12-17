@@ -129,10 +129,14 @@ final class DiagnosticLogTests: XCTestCase {
 
     func testDefenseCountersCumulateAndResetWithTheJournal() {
         let store = DiagnosticStore()
-        XCTAssertEqual(store.incrementDefense(.reservedMarker), 1)
-        XCTAssertEqual(store.incrementDefense(.reservedMarker), 2)
-        XCTAssertEqual(store.incrementDefense(.invalidAction), 1)
+        XCTAssertTrue(store.appendDefense(.reservedMarker))
+        XCTAssertTrue(store.appendDefense(.reservedMarker))
+        XCTAssertTrue(store.appendDefense(.invalidAction))
         XCTAssertEqual(store.defenseCounts(), [.reservedMarker: 2, .invalidAction: 1])
+        XCTAssertEqual(store.snapshot().map(\.message),
+                       ["Rejet défensif — marqueur réservé", "Rejet défensif — marqueur réservé",
+                        "Rejet défensif — action invalide"])
+        XCTAssertEqual(store.snapshot().map(\.detail), ["1 au total", "2 au total", "1 au total"])
         store.clear()
         XCTAssertTrue(store.defenseCounts().isEmpty)
         XCTAssertTrue(store.snapshot().isEmpty)

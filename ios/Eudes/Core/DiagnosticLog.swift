@@ -110,13 +110,18 @@ final class DiagnosticStore: @unchecked Sendable {
     @discardableResult
     func append(category: DiagnosticCategory, level: DiagnosticLevel = .info,
                 message: String, detail: String? = nil, date: Date = Date()) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return appendLocked(category: category, level: level, message: message, detail: detail, date: date)
+    }
+
+    private func appendLocked(category: DiagnosticCategory, level: DiagnosticLevel,
+                              message: String, detail: String?, date: Date) -> Bool {
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
         let text = String(trimmed.prefix(Self.maximumMessageLength))
         let cleanDetail = detail.map { String($0.prefix(Self.maximumMessageLength)) }
 
-        lock.lock()
-        defer { lock.unlock() }
         if var last = buffer.last, last.category == category, last.message == text,
            last.detail == cleanDetail, date.timeIntervalSince(last.date) <= Self.aggregationInterval {
             last.repeatCount += 1
@@ -138,14 +143,18 @@ final class DiagnosticStore: @unchecked Sendable {
         return buffer
     }
 
-    /// Cumule un rejet défensif et renvoie son total depuis la dernière remise à zéro.
+    /// Cumule un rejet défensif et écrit son entrée sous le même verrou : une
+    /// remise à zéro concurrente ne peut pas laisser un total incohérent avec
+    /// l'entrée, ni deux totaux dans l'ordre inverse.
     @discardableResult
-    func incrementDefense(_ event: DefenseEvent) -> Int {
+    func appendDefense(_ event: DefenseEvent, date: Date = Date()) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         let total = (defenses[event] ?? 0) + 1
         defenses[event] = total
-        return total
+        return appendLocked(category: .defense, level: .warning,
+                            message: "Rejet défensif — \(event.label)",
+                            detail: "\(total) au total", date: date)
     }
 
     func defenseCounts() -> [DefenseEvent: Int] {
@@ -211,8 +220,8 @@ final class DiagnosticLog: ObservableObject {
     /// Le contenu rejeté n'est jamais transmis : seule la nature de l'événement et
     /// son cumul entrent dans le journal, jamais le texte, l'URL ou la source.
     nonisolated static func recordDefense(_ event: DefenseEvent) {
-        let total = DiagnosticStore.shared.incrementDefense(event)
-        log(.defense, "Rejet défensif — \(event.label)", detail: "\(total) au total", level: .warning)
+        guard DiagnosticStore.shared.appendDefense(event) else { return }
+        schedulePublish()
     }
 
     /// Journalise une erreur réelle, à l'endroit où elle est affichée ou remplacée.
