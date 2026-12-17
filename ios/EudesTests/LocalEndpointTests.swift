@@ -748,6 +748,21 @@ final class LocalLlamaEngineTests: XCTestCase {
     }
 
     @MainActor
+    func testEchoIsCountedOnceWhenTheEngineInterruptsAfterDetection() {
+        let before = DiagnosticStore.shared.defenseCounts()[.webEcho] ?? 0
+        var output = ""
+        let callback = LocalModelCallbacks(onText: { output = $0 }, onReasoning: { _ in }, protectWebEvidence: true)
+        callback.deliver("Réponse\nWeb evidence retrieved at 2026")
+        XCTAssertTrue(callback.detectedEcho)
+        XCTAssertEqual(DiagnosticStore.shared.defenseCounts()[.webEcho] ?? 0, before + 1,
+                       "une recopie détectée juste avant une annulation doit être comptée")
+        XCTAssertTrue(callback.finish())
+        XCTAssertEqual(DiagnosticStore.shared.defenseCounts()[.webEcho] ?? 0, before + 1,
+                       "la même recopie ne doit pas être comptée deux fois")
+        XCTAssertEqual(output, "")
+    }
+
+    @MainActor
     func testWebGuardPreservesNormalOutputAndRejectsTruncatedMarker() {
         var output = ""
         let callback = LocalModelCallbacks(onText: { output = $0 }, onReasoning: { _ in }, protectWebEvidence: true)

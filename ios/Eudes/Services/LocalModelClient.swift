@@ -230,7 +230,7 @@ final class LocalModelCallbacks: @unchecked Sendable {
     @MainActor func deliver(_ raw: String) {
         lastRaw = raw
         let inspected = protectWebEvidence ? LocalWebEchoGuard.inspect(raw) : (visible: raw, detected: false)
-        if inspected.detected { detectedEcho = true }
+        if inspected.detected { markEchoDetected() }
         let result = LocalModelOutput.split(inspected.visible)
         visibleText = result.text
         reasoningText = result.reasoning
@@ -240,13 +240,21 @@ final class LocalModelCallbacks: @unchecked Sendable {
 
     @MainActor func finish() -> Bool {
         let inspected = protectWebEvidence ? LocalWebEchoGuard.inspect(lastRaw, isFinal: true) : (visible: lastRaw, detected: false)
-        detectedEcho = detectedEcho || inspected.detected
+        if inspected.detected { markEchoDetected() }
         let result = LocalModelOutput.split(detectedEcho ? "" : inspected.visible)
         visibleText = result.text
         reasoningText = result.reasoning
         onReasoning(result.reasoning)
         onText(result.text)
         return detectedEcho
+    }
+
+    /// Une recopie est comptée une seule fois, dès la première détection : le
+    /// moteur peut annuler ou échouer juste après le rappel, avant `finish()`.
+    @MainActor private func markEchoDetected() {
+        guard !detectedEcho else { return }
+        detectedEcho = true
+        DiagnosticLog.recordDefense(.webEcho)
     }
 }
 
@@ -272,10 +280,7 @@ enum LocalResponseRecovery {
             }, protectWebEvidence: protectWebEvidence)
             let usage = LocalUsageCapture()
             try await attempt(current, { raw in await callbacks.deliver(raw) }, { value in await usage.set(value) })
-            if await callbacks.finish() {
-                DiagnosticLog.recordDefense(.webEcho)
-                throw LocalModelPrompt.PromptError.webEvidenceEchoed
-            }
+            if await callbacks.finish() { throw LocalModelPrompt.PromptError.webEvidenceEchoed }
             let result = await MainActor.run { (callbacks.visibleText, callbacks.reasoningText) }
             if !result.0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 if let measured = await usage.value { await onUsage(measured) }
