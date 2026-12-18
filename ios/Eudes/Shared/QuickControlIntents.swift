@@ -12,6 +12,7 @@ enum QuickControlKind {
 enum QuickControlOpenError: Error, LocalizedError {
     case personaUnavailable
     case personaNotApplied
+    case awaitingEphemeralDecision
 
     var errorDescription: String? {
         switch self {
@@ -19,6 +20,8 @@ enum QuickControlOpenError: Error, LocalizedError {
             return "Le persona configuré est introuvable. Ouvre Eudes pour vérifier les personas disponibles, puis reconfigure le contrôle rapide."
         case .personaNotApplied:
             return "Le persona demandé n’a pas pu être sélectionné pendant l’envoi. Réessaie depuis la conversation."
+        case .awaitingEphemeralDecision:
+            return "Confirme la sortie de la conversation éphémère dans Eudes pour ouvrir le persona."
         }
     }
 }
@@ -135,7 +138,9 @@ struct OpenPersonaConversationIntent: AppIntent {
             throw QuickControlOpenError.personaUnavailable
         case .personaNotApplied:
             throw QuickControlOpenError.personaNotApplied
-        case .opened, .awaitingEphemeralDecision:
+        case .awaitingEphemeralDecision:
+            throw QuickControlOpenError.awaitingEphemeralDecision
+        case .opened:
             break
         }
         #endif
