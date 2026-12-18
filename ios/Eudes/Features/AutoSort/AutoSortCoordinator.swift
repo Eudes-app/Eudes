@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 /// Orchestre le rangement automatique (issue #45) : analyse par le modèle actif,
@@ -25,6 +26,10 @@ final class AutoSortCoordinator: ObservableObject {
     private var lastSnapshot: AutoSortSnapshot?
     private var lastParentsSnapshot: [String: String?]?
     private let defaults: UserDefaults
+    private var analysisTask: Task<AutoSortPlan, Error>?
+    private var analysisUsesLocalGGUF = false
+    private var analysisCancelledForThermal = false
+    private var conditionsObserver: AnyCancellable?
 
     init(store: AppStore, makeClassifier: @escaping () -> AutoSortClassifier?,
          defaults: UserDefaults = .standard) {
@@ -32,6 +37,12 @@ final class AutoSortCoordinator: ObservableObject {
         self.makeClassifier = makeClassifier
         self.defaults = defaults
         self.settings = AutoSortSettings.load(defaults)
+        conditionsObserver = store.$deviceConditions
+            .sink { [weak self] snapshot in
+                Task { @MainActor [weak self] in
+                    self?.deviceConditionsDidChange(snapshot)
+                }
+            }
     }
 
     var unfiledConversations: [Conversation] {
@@ -51,23 +62,65 @@ final class AutoSortCoordinator: ObservableObject {
         settings.save(defaults)
     }
 
+    private func deviceConditionsDidChange(_ snapshot: DeviceConditionSnapshot) {
+        guard analysisUsesLocalGGUF, analysisTask != nil,
+              LocalThermalGuard.evaluate(conditions: snapshot, isLocalGGUFActive: true).interruptsGeneration else { return }
+        analysisCancelledForThermal = true
+        analysisTask?.cancel()
+    }
+
     func buildPlan() async {
         switch state {
         case .analyzing, .planReady: return
         case .idle, .error, .applied: break
+        }
+        let usesLocalGGUF = store.selectedServer?.isLocalLFM == true
+        if usesLocalGGUF,
+           LocalThermalGuard.evaluate(conditions: store.deviceConditions,
+                                      isLocalGGUFActive: true).interruptsGeneration {
+            store.notice = LocalThermalGuard.criticalMessage
+            state = .error(LocalThermalGuard.criticalMessage)
+            return
         }
         guard let classifier = makeClassifier() else {
             state = .error(AutoSortError.noModel.errorDescription ?? "")
             return
         }
         state = .analyzing
-        do {
+        analysisUsesLocalGGUF = usesLocalGGUF
+        analysisCancelledForThermal = false
+        let conversations = unfiledConversations
+        let folders = store.data.folders ?? []
+        let depth = settings.depth
+        let task = Task {
             let plan = try await classifier.proposePlan(
-                conversations: unfiledConversations,
-                existingFolders: store.data.folders ?? [],
-                depth: settings.depth)
+                conversations: conversations,
+                existingFolders: folders,
+                depth: depth)
+            try Task.checkCancellation()
+            return plan
+        }
+        analysisTask = task
+        defer {
+            analysisTask = nil
+            analysisUsesLocalGGUF = false
+            analysisCancelledForThermal = false
+        }
+        do {
+            let plan = try await withTaskCancellationHandler {
+                try await task.value
+            } onCancel: {
+                task.cancel()
+            }
             self.plan = plan
             state = .planReady
+        } catch is CancellationError {
+            if analysisCancelledForThermal {
+                store.notice = LocalThermalGuard.criticalMessage
+                state = .error(LocalThermalGuard.criticalMessage)
+            } else {
+                state = .idle
+            }
         } catch {
             state = .error(error.localizedDescription)
         }
