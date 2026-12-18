@@ -545,6 +545,27 @@ struct ChatView: View {
 
     private var composer: some View {
         VStack(spacing: 9) {
+            if let loadingModel = store.quickControlLoadingModelName {
+                HStack(spacing: 10) {
+                    ProgressView()
+                        .controlSize(.small)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Chargement de \(loadingModel) en mémoire…")
+                            .font(.caption.weight(.semibold))
+                        Text("Tu peux déjà rédiger ta question ; l’envoi partira dès qu’il sera prêt.")
+                            .font(.caption2)
+                            .foregroundStyle(Palette.muted)
+                    }
+                    Spacer(minLength: 4)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Palette.border, lineWidth: Palette.separatorWidth))
+                .padding(.horizontal, 18)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("conversation.quickControlModelLoading")
+            }
             if let fallback = store.personaFallbackNotice {
                 PersonaFallbackBanner(message: fallback,
                                       missingModelID: store.personaMissingModelID,

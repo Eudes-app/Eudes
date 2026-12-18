@@ -53,6 +53,8 @@
 		DA6900000000000000000003 /* Eudes/Shared/VoiceActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6900000000000000000001 /* Eudes/Shared/VoiceActivityAttributes.swift */; };
 		DA6900000000000000000005 /* Eudes/Shared/StopEudesVoiceIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6900000000000000000004 /* Eudes/Shared/StopEudesVoiceIntent.swift */; };
 		DA6900000000000000000006 /* Eudes/Shared/StopEudesVoiceIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6900000000000000000004 /* Eudes/Shared/StopEudesVoiceIntent.swift */; };
+		DA6900000000000000000008 /* Eudes/Shared/QuickControlIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6900000000000000000007 /* Eudes/Shared/QuickControlIntents.swift */; };
+		DA6900000000000000000009 /* Eudes/Shared/QuickControlIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6900000000000000000007 /* Eudes/Shared/QuickControlIntents.swift */; };
 		DA6900000000000000000008 /* Eudes/Services/VoiceActivityController.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6900000000000000000007 /* Eudes/Services/VoiceActivityController.swift */; };
 		DA690000000000000000000A /* Eudes/Services/BackgroundVoiceSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6900000000000000000009 /* Eudes/Services/BackgroundVoiceSession.swift */; };
 		DA690000000000000000000C /* Eudes/Services/BackgroundVoiceAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA690000000000000000000B /* Eudes/Services/BackgroundVoiceAudio.swift */; };
@@ -95,6 +97,7 @@
 		EA9A00000000000000000023 /* Eudes/UI/PersonaAvatarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA9A00000000000000000013 /* Eudes/UI/PersonaAvatarView.swift */; };
 		EA9A00000000000000000024 /* Eudes/UI/PersonaViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA9A00000000000000000014 /* Eudes/UI/PersonaViews.swift */; };
 		EA9A00000000000000000025 /* EudesTests/PersonaTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA9A00000000000000000015 /* EudesTests/PersonaTests.swift */; };
+		EA9A00000000000000000027 /* EudesTests/QuickControlIntentsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA9A00000000000000000026 /* EudesTests/QuickControlIntentsTests.swift */; };
 		E0DE58F9F531E9F869A5917X /* Eudes/Services/PasswordEntropy.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0DE5B76CB0EA6E59FD7BCDX /* Eudes/Services/PasswordEntropy.swift */; };
 		E0DE563F6743AB8CED411E2X /* Eudes/Services/EncryptedBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0DE50C2A7DCAFA84F50D26X /* Eudes/Services/EncryptedBackup.swift */; };
 		E0DE5B4AA1A6B3C45CE30A1X /* Eudes/Services/CloudKitBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0DE5A39D207A5C6630262BX /* Eudes/Services/CloudKitBackup.swift */; };
@@ -181,6 +184,7 @@
 		D8FA2F47F3E7EC43D47ECE54 /* Eudes/App/AppStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/App/AppStore.swift; sourceTree = SOURCE_ROOT; };
 		DA6900000000000000000001 /* Eudes/Shared/VoiceActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Shared/VoiceActivityAttributes.swift; sourceTree = SOURCE_ROOT; };
 		DA6900000000000000000004 /* Eudes/Shared/StopEudesVoiceIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Shared/StopEudesVoiceIntent.swift; sourceTree = SOURCE_ROOT; };
+		DA6900000000000000000007 /* Eudes/Shared/QuickControlIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Shared/QuickControlIntents.swift; sourceTree = SOURCE_ROOT; };
 		DA6900000000000000000007 /* Eudes/Services/VoiceActivityController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/VoiceActivityController.swift; sourceTree = SOURCE_ROOT; };
 		DA6900000000000000000009 /* Eudes/Services/BackgroundVoiceSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/BackgroundVoiceSession.swift; sourceTree = SOURCE_ROOT; };
 		DA690000000000000000000B /* Eudes/Services/BackgroundVoiceAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/BackgroundVoiceAudio.swift; sourceTree = SOURCE_ROOT; };
@@ -230,6 +234,7 @@
 		EA9A00000000000000000013 /* Eudes/UI/PersonaAvatarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/UI/PersonaAvatarView.swift; sourceTree = SOURCE_ROOT; };
 		EA9A00000000000000000014 /* Eudes/UI/PersonaViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/UI/PersonaViews.swift; sourceTree = SOURCE_ROOT; };
 		EA9A00000000000000000015 /* EudesTests/PersonaTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EudesTests/PersonaTests.swift; sourceTree = SOURCE_ROOT; };
+		EA9A00000000000000000026 /* EudesTests/QuickControlIntentsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EudesTests/QuickControlIntentsTests.swift; sourceTree = SOURCE_ROOT; };
 		E0DE5B76CB0EA6E59FD7BCDX /* Eudes/Services/PasswordEntropy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/PasswordEntropy.swift; sourceTree = SOURCE_ROOT; };
 		E0DE50C2A7DCAFA84F50D26X /* Eudes/Services/EncryptedBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/EncryptedBackup.swift; sourceTree = SOURCE_ROOT; };
 		E0DE5A39D207A5C6630262BX /* Eudes/Services/CloudKitBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/CloudKitBackup.swift; sourceTree = SOURCE_ROOT; };
@@ -412,6 +417,7 @@
 				CA4E0A0000000000000003 /* EudesTests/PrivacyUsageTests.swift */,
 				D611D0843D71C392E985B599 /* EudesTests/PrivateStorageTests.swift */,
 				EA9A00000000000000000015 /* EudesTests/PersonaTests.swift */,
+				EA9A00000000000000000026 /* EudesTests/QuickControlIntentsTests.swift */,
 				0934F5FE32CBD99795059D50 /* EudesTests/SSEDecoderTests.swift */,
 				D1A6C0DE0000000000000003 /* EudesTests/DiagnosticLogTests.swift */,
 				A1C0DE000000000000000004 /* EudesTests/AccentColorTests.swift */,
@@ -452,6 +458,7 @@
 			children = (
 				DA6900000000000000000001 /* Eudes/Shared/VoiceActivityAttributes.swift */,
 				DA6900000000000000000004 /* Eudes/Shared/StopEudesVoiceIntent.swift */,
+				DA6900000000000000000007 /* Eudes/Shared/QuickControlIntents.swift */,
 			);
 			name = Shared;
 			sourceTree = "<group>";
@@ -639,6 +646,7 @@
 				DA6900000000000000000002 /* Eudes/Shared/VoiceActivityAttributes.swift in Sources */,
 				F03811FB309865AB00FF8BDE /* WebSearchClient.swift in Sources */,
 				DA6900000000000000000005 /* Eudes/Shared/StopEudesVoiceIntent.swift in Sources */,
+				DA6900000000000000000008 /* Eudes/Shared/QuickControlIntents.swift in Sources */,
 				DA6900000000000000000008 /* Eudes/Services/VoiceActivityController.swift in Sources */,
 				DA690000000000000000000A /* Eudes/Services/BackgroundVoiceSession.swift in Sources */,
 				F0DBAE3B30991E8C00C48281 /* WebResearchModelClient.swift in Sources */,
@@ -658,6 +666,7 @@
 			files = (
 				DA6900000000000000000003 /* Eudes/Shared/VoiceActivityAttributes.swift in Sources */,
 				DA6900000000000000000006 /* Eudes/Shared/StopEudesVoiceIntent.swift in Sources */,
+				DA6900000000000000000009 /* Eudes/Shared/QuickControlIntents.swift in Sources */,
 				DA6900000000000000000012 /* EudesVoiceWidget/EudesVoiceWidget.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -671,6 +680,7 @@
 				CA4E0A0000000000000004 /* EudesTests/PrivacyUsageTests.swift in Sources */,
 				81BCCB00A0460D5366E46209 /* EudesTests/PrivateStorageTests.swift in Sources */,
 				EA9A00000000000000000025 /* EudesTests/PersonaTests.swift in Sources */,
+				EA9A00000000000000000027 /* EudesTests/QuickControlIntentsTests.swift in Sources */,
 				EF3B3812E247F20060112D9A /* EudesTests/SSEDecoderTests.swift in Sources */,
 				D1A6C0DE0000000000000004 /* EudesTests/DiagnosticLogTests.swift in Sources */,
 				A1C0DE000000000000000003 /* EudesTests/AccentColorTests.swift in Sources */,
