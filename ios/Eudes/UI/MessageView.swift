@@ -51,7 +51,10 @@ struct MessageView: View {
                     }
                 }.foregroundStyle(Palette.muted)
                 if showsReasoning, let reasoning = message.reasoning, !reasoning.isEmpty {
-                    ReasoningPanel(reasoning: reasoning)
+                    ReasoningPanel(
+                        reasoning: reasoning,
+                        isStreaming: message.state == .streaming && message.text.isEmpty
+                    )
                     if !message.text.isEmpty { Divider().overlay(Palette.border) }
                 }
                 if message.text.isEmpty && message.state == .streaming {
@@ -600,36 +603,106 @@ private struct AbandonPendingResponseButton: View {
 /// Reasoning remains separate from the final response and is collapsed by default.
 struct ReasoningPanel: View {
     let reasoning: String
+    var isStreaming = false
     @State private var isExpanded = false
+    @State private var copied = false
+
+    private var headerTitle: String {
+        if isStreaming { return "Réfléchit…" }
+        return isExpanded ? "Raisonnement" : "Voir le raisonnement"
+    }
+
+    private var latestPreviewLine: String? {
+        reasoning
+            .split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .last(where: { !$0.isEmpty })
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             Button {
                 isExpanded.toggle()
             } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                        .font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
-                    Text("Raisonnement").font(.subheadline.weight(.medium)).foregroundStyle(Palette.ink)
+                    if isStreaming {
+                        ProgressView()
+                            .controlSize(.mini)
+                    } else {
+                        Circle()
+                            .fill(Palette.accent)
+                            .frame(width: 7, height: 7)
+                    }
+                    Text(headerTitle)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(Palette.ink)
                     Spacer(minLength: 0)
+                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Palette.muted)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(isStreaming ? "Eudes réfléchit" : "Raisonnement")
             .accessibilityValue(isExpanded ? "Déplié" : "Replié")
+            .accessibilityHint(isExpanded ? "Touchez deux fois pour replier" : "Touchez deux fois pour ouvrir")
             .accessibilityIdentifier("message.reasoning")
+
+            if isStreaming, !isExpanded, let preview = latestPreviewLine {
+                Text(preview)
+                    .font(.caption)
+                    .foregroundStyle(Palette.muted)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .padding(.bottom, 8)
+            }
+
             if isExpanded {
-                Text(reasoning)
-                    .font(.callout).italic().foregroundStyle(Palette.muted)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.bottom, 4)
+                HStack(alignment: .top, spacing: 10) {
+                    Rectangle()
+                        .fill(Palette.border)
+                        .frame(width: 2)
+                    Text(reasoning)
+                        .font(.callout)
+                        .foregroundStyle(Palette.muted)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                Divider().overlay(Palette.border)
+
+                HStack(spacing: 8) {
+                    Text("Raisonnement non renvoyé au tour suivant")
+                        .font(.caption2)
+                        .foregroundStyle(Palette.muted)
+                    Spacer(minLength: 0)
+                    Button {
+                        // Local-only clipboard avoids Universal Clipboard; short expiry.
+                        UIPasteboard.general.setItems([["public.utf8-plain-text": reasoning]],
+                            options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])
+                        copied = true
+                    } label: {
+                        Label(copied ? "Copié" : "Copier", systemImage: copied ? "checkmark" : "doc.on.doc")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Palette.muted)
+                            .padding(.vertical, 4)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(copied ? "Raisonnement copié" : "Copier le raisonnement")
+                }
+                .padding(.bottom, 6)
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 2)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 2)
         .background(Palette.userBubble, in: RoundedRectangle(cornerRadius: Palette.cornerRadius))
+        .overlay(
+            RoundedRectangle(cornerRadius: Palette.cornerRadius)
+                .stroke(isStreaming ? Palette.accent.opacity(0.45) : Palette.border.opacity(0.6), lineWidth: 1)
+        )
     }
 }
 
