@@ -1,6 +1,8 @@
+import CoreGraphics
 import Foundation
 import PDFKit
 import UniformTypeIdentifiers
+import Vision
 
 /// Reads a user-chosen document once and returns its bounded text.
 /// The original bytes never enter the workspace and are never sent.
@@ -63,6 +65,8 @@ enum DocumentImport {
 
     // MARK: - PDF
 
+    private static let maxOCRDimension = 2048
+
     private static func pdfAttachment(data: Data, name: String) throws -> DocumentAttachment {
         guard let document = PDFDocument(data: data) else { throw DocumentAttachmentError.unreadable }
         guard !document.isLocked else { throw DocumentAttachmentError.locked }
@@ -70,15 +74,64 @@ enum DocumentImport {
         guard document.pageCount <= maxPages else { throw DocumentAttachmentError.tooManyPages }
 
         var pages: [String] = []
+        var totalBytes = 0
         for index in 0..<document.pageCount {
             guard let page = document.page(at: index) else { continue }
-            let value = page.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            var value = page.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if value.isEmpty {
+                value = ocrText(for: page)
+            }
             guard !value.isEmpty else { continue }
-            pages.append("--- page \(index + 1) ---\n\(value)")
+            let entry = "--- page \(index + 1) ---\n\(value)"
+            totalBytes += entry.utf8.count + (pages.isEmpty ? 0 : 2)
+            guard totalBytes <= DocumentAttachment.maxTextBytes else { throw DocumentAttachmentError.tooLong }
+            pages.append(entry)
         }
         guard !pages.isEmpty else { throw DocumentAttachmentError.scanned }
         return try attachment(name: name, kind: .pdf, pageCount: document.pageCount,
                               sourceBytes: data.count, text: pages.joined(separator: "\n\n"))
+    }
+
+    /// Local fallback for pages without a text layer. The raster is bounded to
+    /// `maxOCRDimension` pixels per side (at most ~16 MB RGBA) and released after
+    /// each page; PDFKit text still takes priority whenever it exists.
+    private static func ocrText(for page: PDFPage) -> String {
+        autoreleasepool { () -> String in
+            guard let pageRef = page.pageRef else { return "" }
+            let box = pageRef.getBoxRect(.mediaBox)
+            let longestSide = max(box.width, box.height)
+            guard longestSide > 0 else { return "" }
+            let scale = min(4, CGFloat(maxOCRDimension) / longestSide)
+            let width = max(1, Int((box.width * scale).rounded(.up)))
+            let height = max(1, Int((box.height * scale).rounded(.up)))
+            guard let context = CGContext(data: nil, width: width, height: height,
+                                          bitsPerComponent: 8, bytesPerRow: 0,
+                                          space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+                return ""
+            }
+            context.setFillColor(CGColor(gray: 1, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            let target = CGRect(x: 0, y: 0, width: width, height: height)
+            context.concatenate(pageRef.getDrawingTransform(.mediaBox, rect: target, rotate: 0,
+                                                             preserveAspectRatio: true))
+            context.drawPDFPage(pageRef)
+            guard let image = context.makeImage() else { return "" }
+
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.usesLanguageCorrection = true
+            request.recognitionLanguages = ["fr-FR", "en-US"]
+            let handler = VNImageRequestHandler(cgImage: image, orientation: .up, options: [:])
+            do {
+                try handler.perform([request])
+            } catch {
+                return ""
+            }
+            let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+            return normalized(lines.joined(separator: "\n"))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
     }
 
     // MARK: - Text
