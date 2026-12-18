@@ -190,6 +190,8 @@ final class AppStore: ObservableObject {
     @Published var pendingEphemeralExit: PendingEphemeralExitAction?
     var hasEphemeralMessages: Bool { isEphemeralMode && !(ephemeralConversation?.messages.isEmpty ?? true) }
     @Published private(set) var isGenerating = false
+    @Published private(set) var deviceConditions = DeviceConditionSnapshot.nominal
+    private let deviceConditionsProvider: any DeviceConditionsProviding
     @Published private(set) var chatWebSearchMode: ChatWebSearchMode
     @Published private(set) var voiceWebSearchMode: VoiceWebSearchMode
     @Published private(set) var webSearchMasterEnabled: Bool
@@ -1422,6 +1424,7 @@ final class AppStore: ObservableObject {
     func resumeLocalAfterForegroundReturn() {
         guard localResumeTask == nil, !isGenerating, !isPreparingSend, applicationIsActive(), protectedDataAvailable(),
               let active = current, let profile = selectedServer, profile.isLocalLFM,
+              !localThermalGuardState.interruptsGeneration,
               let message = active.messages.last,
               message.role == .assistant, message.state == .interrupted,
               message.resumeLocalAfterUnlock == true,
@@ -1814,7 +1817,8 @@ final class AppStore: ObservableObject {
          biometricAuthenticator: any BiometricAuthenticating = LAContextAuthenticator(),
          isLocalModelInstalled: @escaping (LocalModelCatalog.Model) -> Bool = {
              LocalModelDownloads.isInstalled($0)
-         }) {
+         },
+         deviceConditions: (any DeviceConditionsProviding)? = nil) {
         if let responseContinuation { self.responseContinuation = responseContinuation }
         else if #available(iOS 26.0, *) { self.responseContinuation = SystemResponseContinuation() }
         else { self.responseContinuation = NoResponseContinuation() }
@@ -1841,6 +1845,9 @@ final class AppStore: ObservableObject {
         self.defaults = defaults
         self.releaseLocalModel = releaseLocalModel
         self.isLocalModelInstalled = isLocalModelInstalled
+        let conditionsProvider = deviceConditions ?? SystemDeviceConditions()
+        self.deviceConditionsProvider = conditionsProvider
+        self.deviceConditions = conditionsProvider.snapshot
         self.backgroundGrace = backgroundGrace
         voiceResponseInstruction = VoiceResponseInstruction.selected(defaults: defaults)
         chatWebSearchMode = ChatWebSearchMode(rawValue: defaults.string(forKey: "chatWebSearchMode") ?? "") ?? .perConversation
@@ -1864,6 +1871,43 @@ final class AppStore: ObservableObject {
         appLockOnBackground = defaults.object(forKey: Self.appLockBackgroundKey) as? Bool ?? false
         isAppLocked = lockEnabled
         reload()
+        conditionsProvider.observeChanges { [weak self] snapshot in
+            self?.deviceConditionsDidChange(snapshot)
+        }
+    }
+
+    /// Garde-fou actif uniquement quand le moteur choisi est un modèle GGUF local.
+    var localThermalGuardState: LocalThermalGuard.State {
+        LocalThermalGuard.evaluate(conditions: deviceConditions,
+                                   isLocalGGUFActive: selectedServer?.isLocalLFM == true)
+    }
+
+    /// Bascule proposée dans le bandeau : modèle Apple s'il est disponible, sinon
+    /// le premier serveur configuré.
+    var localThermalGuardAlternative: LocalThermalGuard.Alternative? {
+        LocalThermalGuard.alternative(appleAvailable: appleStatus == .available,
+                                      servers: data.servers)
+    }
+
+    private func deviceConditionsDidChange(_ snapshot: DeviceConditionSnapshot) {
+        deviceConditions = snapshot
+        guard selectedServer?.isLocalLFM == true else { return }
+        let state = LocalThermalGuard.evaluate(conditions: snapshot, isLocalGGUFActive: true)
+        guard state.interruptsGeneration else { return }
+        compactionTask?.cancel()
+        if isGenerating { stop(reason: .thermal) }
+    }
+
+    func switchToThermalGuardAlternative(_ alternative: LocalThermalGuard.Alternative? = nil) {
+        guard let alternative = alternative ?? localThermalGuardAlternative,
+              !isPreparingSend else { return }
+        if isGenerating { stop(reason: .user) }
+        switch alternative.destination {
+        case .apple:
+            selectServer(ServerProfile.appleID)
+        case .server(let id):
+            selectServer(id)
+        }
     }
 
     func setLiquidGlassEnabled(_ enabled: Bool) {
@@ -3052,6 +3096,10 @@ final class AppStore: ObservableObject {
         }
         guard let server = selectedServer else { notice = "Ajoute ou sélectionne un serveur local."; return false }
         guard !currentModel.isEmpty else { notice = EudesError.noModel.localizedDescription; return false }
+        if server.isLocalLFM, localThermalGuardState.interruptsGeneration {
+            notice = LocalThermalGuard.criticalMessage
+            return false
+        }
         do { try DocumentAttachment.validate(documents) } catch { notice = error.localizedDescription; return false }
         let messageBytes = text.utf8.count + documents.reduce(0) { $0 + $1.wireText.utf8.count }
         guard messageBytes <= 131_072 else { notice = "Ce message est trop long pour cette version (128 Ko maximum)."; return false }
@@ -3226,6 +3274,10 @@ final class AppStore: ObservableObject {
 
     private func retry() {
         guard !isGenerating, !hasPendingRemoteResponse, let active = current, selectedServer != nil else { return }
+        if selectedServer?.isLocalLFM == true, localThermalGuardState.interruptsGeneration {
+            notice = LocalThermalGuard.criticalMessage
+            return
+        }
         var hasUserMessage = false
         mutateConversation(active.id) { conversation in
             if conversation.messages.last?.role == .assistant {
@@ -3266,7 +3318,7 @@ final class AppStore: ObservableObject {
             switch detachedReason {
             case .user, .shortcutCancelled, .unknown:
                 Task { try? await recoverableClient.cancel(profile: profile, key: key, responseID: responseID) }
-            case .conversationChanged, .backgroundExpired, .protectedData: break
+            case .conversationChanged, .backgroundExpired, .protectedData, .thermal: break
             }
             throw CancellationError()
         }
@@ -3285,7 +3337,7 @@ final class AppStore: ObservableObject {
         if let detachedReason {
             switch detachedReason {
             case .user, .shortcutCancelled, .unknown: cancelPendingResponse(messageID: messageID)
-            case .conversationChanged, .backgroundExpired, .protectedData:
+            case .conversationChanged, .backgroundExpired, .protectedData, .thermal:
                 if applicationIsActive() { recoverPendingResponses() }
             }
             throw CancellationError()
@@ -3853,7 +3905,7 @@ final class AppStore: ObservableObject {
     }
 
     enum InterruptionReason {
-        case user, conversationChanged, protectedData, backgroundExpired, shortcutCancelled, unknown
+        case user, conversationChanged, protectedData, backgroundExpired, shortcutCancelled, thermal, unknown
 
         var detail: String {
             switch self {
@@ -3862,6 +3914,7 @@ final class AppStore: ObservableObject {
             case .protectedData: return "La génération a été interrompue avant le verrouillage des données protégées."
             case .backgroundExpired: return "Le délai d’exécution en arrière-plan accordé par iOS a expiré."
             case .shortcutCancelled: return "Le raccourci en cours a été annulé."
+            case .thermal: return LocalThermalGuard.criticalMessage
             case .unknown: return "La génération a été arrêtée avant la fin. La cause exacte n’a pas été enregistrée."
             }
         }
@@ -3904,7 +3957,7 @@ final class AppStore: ObservableObject {
                     case .user, .shortcutCancelled, .unknown:
                         remoteToCancel.append(data.conversations[ci].messages[mi].id)
                         data.conversations[ci].messages[mi].failureDetail = "Demande d’arrêt en cours…"
-                    case .backgroundExpired, .protectedData, .conversationChanged:
+                    case .backgroundExpired, .protectedData, .conversationChanged, .thermal:
                         data.conversations[ci].messages[mi].failureDetail = "La réponse peut continuer sur le serveur. Eudes essaiera de la récupérer."
                     }
                 } else {
@@ -3925,7 +3978,7 @@ final class AppStore: ObservableObject {
                             switch reason {
                             case .user, .shortcutCancelled, .unknown:
                                 data.conversations[ci].messages[mi].failureDetail = "Demande d’arrêt en cours…"
-                            case .backgroundExpired, .protectedData, .conversationChanged:
+                            case .backgroundExpired, .protectedData, .conversationChanged, .thermal:
                                 data.conversations[ci].messages[mi].failureDetail = "La réponse peut continuer sur le serveur. Eudes essaiera de la récupérer."
                             }
                         } else {
