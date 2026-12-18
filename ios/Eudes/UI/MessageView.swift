@@ -677,7 +677,7 @@ struct ReasoningPanel: View {
                 Divider().overlay(Palette.border)
 
                 HStack(spacing: 8) {
-                    Text("Raisonnement non renvoyé au tour suivant")
+                    Text("Raisonnement séparé non renvoyé au tour suivant")
                         .font(.caption2)
                         .foregroundStyle(Palette.muted)
                     Spacer(minLength: 0)
