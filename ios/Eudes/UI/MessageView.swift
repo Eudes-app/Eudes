@@ -53,11 +53,12 @@ struct MessageView: View {
                 if showsReasoning, let reasoning = message.reasoning, !reasoning.isEmpty {
                     ReasoningPanel(
                         reasoning: reasoning,
-                        isStreaming: message.state == .streaming && message.text.isEmpty
+                        isStreaming: message.state == .streaming
+                            && message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     )
                     if !message.text.isEmpty { Divider().overlay(Palette.border) }
                 }
-                if message.text.isEmpty && message.state == .streaming {
+                if message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && message.state == .streaming {
                     HStack(spacing: 10) {
                         ProgressView()
                         if isSearchingWeb {
@@ -657,6 +658,7 @@ struct ReasoningPanel: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .padding(.bottom, 8)
+                    .accessibilityHidden(true)
             }
 
             if isExpanded {
@@ -703,6 +705,10 @@ struct ReasoningPanel: View {
             RoundedRectangle(cornerRadius: Palette.cornerRadius)
                 .stroke(isStreaming ? Palette.accent.opacity(0.45) : Palette.border.opacity(0.6), lineWidth: 1)
         )
+        .onChange(of: isStreaming) { _, streaming in
+            if !streaming { isExpanded = false }
+        }
+        .onChange(of: reasoning) { _, _ in copied = false }
     }
 }
 
