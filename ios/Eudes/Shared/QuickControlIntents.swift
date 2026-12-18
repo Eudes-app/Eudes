@@ -8,6 +8,21 @@ enum QuickControlKind {
     static let persona = "fr.eudes.control.persona"
 }
 
+/// Erreur renvoyée à Shortcuts quand le persona demandé n’a pas pu être appliqué.
+enum QuickControlOpenError: Error, LocalizedError {
+    case personaUnavailable
+    case personaNotApplied
+
+    var errorDescription: String? {
+        switch self {
+        case .personaUnavailable:
+            return "Le persona configuré est introuvable. Ouvre Eudes pour vérifier les personas disponibles, puis reconfigure le contrôle rapide."
+        case .personaNotApplied:
+            return "Le persona demandé n’a pas pu être sélectionné pendant l’envoi. Réessaie depuis la conversation."
+        }
+    }
+}
+
 /// Démarre ou arrête la session vocale mains libres depuis un contrôle rapide iOS 18+.
 struct ToggleEudesVoiceControlIntent: AppIntent, LiveActivityIntent, AudioPlaybackIntent {
     static let title: LocalizedStringResource = "Assistant vocal Eudes"
@@ -31,8 +46,8 @@ struct ToggleEudesVoiceControlIntent: AppIntent, LiveActivityIntent, AudioPlayba
         } else {
             try await BackgroundVoiceSession.shared.start()
         }
-        return .result()
         #endif
+        return .result()
     }
 }
 
@@ -52,9 +67,11 @@ struct OpenNewConversationIntent: AppIntent {
     init() {}
 
     func perform() async throws -> some IntentResult {
-        #if !EUDES_WIDGET_EXTENSION
-        await MainActor.run {
-            store.openFromQuickControl(personaName: nil)
+        #if EUDES_WIDGET_EXTENSION
+        throw QuickControlUnavailable()
+        #else
+        _ = await MainActor.run {
+            store.openFromQuickControl()
         }
         #endif
         return .result()
@@ -65,14 +82,18 @@ struct OpenNewConversationIntent: AppIntent {
 @available(iOS 18.0, *)
 struct PersonaControlConfiguration: ControlConfigurationIntent {
     static let title: LocalizedStringResource = "Persona rapide"
-    static let description = IntentDescription("Choisis le nom du persona à ouvrir depuis ce contrôle rapide.")
+    static let description = IntentDescription("Choisis le persona à ouvrir depuis ce contrôle rapide.")
 
     @Parameter(title: "Persona")
     var personaName: String?
 
+    @Parameter(title: "Identifiant du persona")
+    var personaID: String?
+
     init() {}
 
-    init(personaName: String?) {
+    init(personaID: String? = nil, personaName: String? = nil) {
+        self.personaID = personaID
         self.personaName = personaName
     }
 }
@@ -86,21 +107,36 @@ struct OpenPersonaConversationIntent: AppIntent {
     @Parameter(title: "Persona")
     var personaName: String?
 
+    @Parameter(title: "Identifiant du persona")
+    var personaID: String?
+
     #if !EUDES_WIDGET_EXTENSION
     @Dependency private var store: AppStore
     #endif
 
     init() {}
 
-    init(personaName: String?) {
+    init(personaID: String? = nil, personaName: String? = nil) {
+        self.personaID = personaID
         self.personaName = personaName
     }
 
     func perform() async throws -> some IntentResult {
-        #if !EUDES_WIDGET_EXTENSION
+        #if EUDES_WIDGET_EXTENSION
+        throw QuickControlUnavailable()
+        #else
+        let targetID = personaID
         let targetName = personaName
-        await MainActor.run {
-            store.openFromQuickControl(personaName: targetName)
+        let outcome = await MainActor.run {
+            store.openFromQuickControl(personaID: targetID, personaName: targetName)
+        }
+        switch outcome {
+        case .personaUnavailable:
+            throw QuickControlOpenError.personaUnavailable
+        case .personaNotApplied:
+            throw QuickControlOpenError.personaNotApplied
+        case .opened, .awaitingEphemeralDecision:
+            break
         }
         #endif
         return .result()

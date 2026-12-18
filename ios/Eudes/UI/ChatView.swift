@@ -15,7 +15,6 @@ struct ChatView: View {
     @State private var showCreatePersona = false
     @State private var pendingEntryFocus = true
     @State private var showKeyboardIntroduction = false
-    @State private var draft = ""
     @State private var isImprovingPrompt = false
     @State private var improvementOriginal: String?
     @State private var improvementResult: String?
@@ -49,6 +48,12 @@ struct ChatView: View {
     @State private var composerFocused = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.layoutDirection) private var layoutDirection
+
+    /// Le brouillon texte vit dans AppStore pour survivre aux changements de conversation.
+    private var draft: String {
+        get { store.composerDraft }
+        nonmutating set { store.composerDraft = newValue }
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -210,7 +215,6 @@ struct ChatView: View {
         }) { KeyboardIntroductionView() }
 
          .onChange(of: store.data.selectedConversationID) { _, _ in
-            if store.restoredDraft == nil && !store.voiceAssistantRequested && store.draftImages.isEmpty && store.draftDocuments.isEmpty { draft = "" }
             followsLatest = true
             isAtTop = true
             contextWarningDismissed = false
@@ -220,8 +224,8 @@ struct ChatView: View {
         .onChange(of: store.restoredDraft) { _, value in
             guard value != nil else { return }
             Task { @MainActor in
-                if let restored = store.consumeRestoredDraft(), draft.isEmpty {
-                    draft = restored
+                if let restored = store.consumeRestoredDraft(), store.composerDraft.isEmpty {
+                    store.composerDraft = restored
                 }
             }
         }
@@ -241,7 +245,6 @@ struct ChatView: View {
         }
         .onChange(of: store.ephemeralSessionID) { oldSession, newSession in
             if oldSession != nil || newSession != nil {
-                if !store.voiceAssistantRequested { draft = "" }
                 followsLatest = true
             }
         }
@@ -748,7 +751,10 @@ struct ChatView: View {
                     .accessibilityLabel("Rétablir le message original")
                     Divider()
                 }
-                ImagePasteComposer(text: $draft, focused: $composerFocused,
+                ImagePasteComposer(text: Binding(
+                    get: { store.composerDraft },
+                    set: { store.composerDraft = $0 }
+                ), focused: $composerFocused,
                     spellCheckEnabled: store.spellCheckEnabled,
                     onImagePaste: pasteImageFromMenu, onProviders: importPastedImages,
                     onSuccessfulTextPaste: store.recordSuccessfulPaste)
@@ -911,7 +917,7 @@ struct ChatView: View {
                 }
                 .padding(.horizontal, 6).padding(.bottom, 6)
             }
-            .onChange(of: draft) { _, newValue in
+            .onChange(of: store.composerDraft) { _, newValue in
                 // Une modification manuelle du texte masque le bandeau « Rétablir ».
                 if let result = improvementResult, newValue != result {
                     improvementOriginal = nil

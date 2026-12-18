@@ -3,6 +3,35 @@ import XCTest
 
 @MainActor
 final class QuickControlIntentsTests: XCTestCase {
+    private func makeStore(client: any EudesAPIClient = QuickControlReplyFixture(),
+                           data: AppData = AppData()) throws -> (store: AppStore, directory: URL, suite: String, defaults: UserDefaults) {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("eudes.qc.\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let suite = "eudes.qc.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        if !data.conversations.isEmpty || !data.servers.isEmpty {
+            try PrivateStorage(directory: directory).save(data)
+        }
+        let store = AppStore(storageDirectory: directory, defaults: defaults, client: client, readKey: { _ in "" })
+        return (store, directory, suite, defaults)
+    }
+
+    private func cleanUp(_ fixture: (store: AppStore, directory: URL, suite: String, defaults: UserDefaults)) {
+        try? FileManager.default.removeItem(at: fixture.directory)
+        fixture.defaults.removePersistentDomain(forName: fixture.suite)
+    }
+
+    private func makePersona() -> Persona {
+        Persona(
+            name: "Rédacteur",
+            subtitle: "Écriture",
+            avatar: PersonaAvatar(),
+            systemInstruction: "Réponds avec clarté.",
+            creativity: 0.7,
+            modelTarget: .automatic(role: .conversation)
+        )
+    }
+
     func testControlIdentifiersAreDistinctAndStable() {
         let kinds = [
             QuickControlKind.voice,
@@ -23,38 +52,123 @@ final class QuickControlIntentsTests: XCTestCase {
     }
 
     func testOpenFromQuickControlStartsNewConversationAndSelectsPersonaCaseInsensitively() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes.qc.\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-
-        let suite = "eudes.qc.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-
-        let store = AppStore(storageDirectory: dir, defaults: defaults)
-        let persona = Persona(name: "Rédacteur", instruction: "Réponds avec clarté.")
+        let fixture = try makeStore()
+        defer { cleanUp(fixture) }
+        let store = fixture.store
+        let persona = makePersona()
         XCTAssertTrue(store.savePersona(persona, activate: false))
 
-        store.openFromQuickControl(personaName: "  redacteur  ", preloadLocalModel: false)
+        let outcome = store.openFromQuickControl(personaName: "  redacteur  ", preloadLocalModel: false)
 
+        XCTAssertEqual(outcome, .opened)
         XCTAssertNil(store.data.selectedConversationID)
         XCTAssertEqual(store.activePersona?.id, persona.id)
         XCTAssertNil(store.quickControlLoadingModelName)
     }
 
-    func testOpenFromQuickControlIgnoresUnknownPersonaGracefully() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("eudes.qc.\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
+    func testOpenFromQuickControlResolvesStablePersonaIdentifier() throws {
+        let fixture = try makeStore()
+        defer { cleanUp(fixture) }
+        let store = fixture.store
+        let persona = makePersona()
+        XCTAssertTrue(store.savePersona(persona, activate: false))
+        var renamed = persona
+        renamed.name = "Rédaction longue"
+        XCTAssertTrue(store.savePersona(renamed, activate: false))
 
-        let suite = "eudes.qc.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let outcome = store.openFromQuickControl(personaID: persona.id.uuidString, preloadLocalModel: false)
 
-        let store = AppStore(storageDirectory: dir, defaults: defaults)
-        store.openFromQuickControl(personaName: "Inconnu", preloadLocalModel: false)
+        XCTAssertEqual(outcome, .opened)
+        XCTAssertEqual(store.activePersona?.id, persona.id)
+    }
+
+    func testOpenFromQuickControlReportsUnavailablePersonaWithoutResettingConversation() throws {
+        let profile = ServerProfile(name: "Fixture", baseURL: "https://example.invalid/v1", model: "alpha")
+        let conversation = Conversation(serverID: profile.id, model: "alpha")
+        var data = AppData()
+        data.servers = [profile]
+        data.selectedServerID = profile.id
+        data.conversations = [conversation]
+        data.selectedConversationID = conversation.id
+        let fixture = try makeStore(data: data)
+        defer { cleanUp(fixture) }
+        let store = fixture.store
+
+        let outcome = store.openFromQuickControl(personaName: "Inconnu", preloadLocalModel: false)
+
+        XCTAssertEqual(outcome, .personaUnavailable)
+        XCTAssertNotNil(store.notice)
+        XCTAssertEqual(store.data.selectedConversationID, conversation.id)
+        XCTAssertNil(store.quickControlLoadingModelName)
+    }
+
+    func testOpenFromQuickControlConfirmsBeforeLeavingEphemeralConversation() async throws {
+        let profile = ServerProfile(name: "Fixture", baseURL: "https://example.invalid/v1", model: "alpha")
+        var data = AppData()
+        data.servers = [profile]
+        data.selectedServerID = profile.id
+        let fixture = try makeStore(data: data)
+        defer { cleanUp(fixture) }
+        let store = fixture.store
+        let persona = makePersona()
+        XCTAssertTrue(store.savePersona(persona, activate: false))
+        store.startEphemeralConversation()
+        let sent = await store.sendChecked("Question temporaire")
+        XCTAssertTrue(sent)
+        for _ in 0..<1000 where store.isGenerating { await Task.yield() }
+        XCTAssertTrue(store.hasEphemeralMessages)
+
+        let outcome = store.openFromQuickControl(personaName: persona.name, preloadLocalModel: false)
+
+        XCTAssertEqual(outcome, .awaitingEphemeralDecision)
+        XCTAssertEqual(store.pendingEphemeralExit,
+                       .openQuickControl(personaID: persona.id, preloadLocalModel: false))
+        XCTAssertTrue(store.isEphemeralMode)
+        XCTAssertEqual(store.current?.messages.count, 2)
+        XCTAssertNotEqual(store.activePersona?.id, persona.id)
+
+        store.confirmEphemeralExit(saveFirst: false)
+
+        XCTAssertNil(store.pendingEphemeralExit)
+        XCTAssertFalse(store.isEphemeralMode)
+        XCTAssertNil(store.data.selectedConversationID)
+        XCTAssertEqual(store.activePersona?.id, persona.id)
+        XCTAssertTrue(store.data.conversations.isEmpty)
+    }
+
+    func testNewConversationPreservesSavedDraftAndStartsBlankComposer() throws {
+        let profile = ServerProfile(name: "Fixture", baseURL: "https://example.invalid/v1", model: "alpha")
+        let conversation = Conversation(serverID: profile.id, model: "alpha")
+        var data = AppData()
+        data.servers = [profile]
+        data.selectedServerID = profile.id
+        data.conversations = [conversation]
+        data.selectedConversationID = conversation.id
+        let fixture = try makeStore(data: data)
+        defer { cleanUp(fixture) }
+        let store = fixture.store
+
+        store.composerDraft = "Brouillon en cours"
+        store.newConversation()
 
         XCTAssertNil(store.data.selectedConversationID)
-        XCTAssertNil(store.quickControlLoadingModelName)
+        XCTAssertEqual(store.composerDraft, "")
+
+        store.selectConversation(conversation)
+        XCTAssertEqual(store.data.selectedConversationID, conversation.id)
+        XCTAssertEqual(store.composerDraft, "Brouillon en cours")
+
+        store.newConversation()
+        store.composerDraft = "Texte du fil vierge"
+        store.newConversation()
+        XCTAssertEqual(store.composerDraft, "")
+    }
+}
+
+private actor QuickControlReplyFixture: EudesAPIClient {
+    func models(profile: ServerProfile, key: String) async throws -> [String] { ["alpha"] }
+    func stream(profile: ServerProfile, key: String, model: String, messages: [ChatMessage], systemPrompt: String,
+                temperature: Double, maxTokens: Int?, onText: @escaping @MainActor (String) -> Void) async throws {
+        await onText("Réponse fictive")
     }
 }

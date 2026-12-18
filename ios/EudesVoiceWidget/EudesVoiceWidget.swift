@@ -49,8 +49,12 @@ struct EudesPersonaControlWidget: ControlWidget {
             intent: PersonaControlConfiguration.self
         ) { configuration in
             let trimmed = configuration.personaName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let trimmedID = configuration.personaID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let label = trimmed.isEmpty ? "Persona rapide" : trimmed
-            ControlWidgetButton(action: OpenPersonaConversationIntent(personaName: trimmed.isEmpty ? nil : trimmed)) {
+            ControlWidgetButton(action: OpenPersonaConversationIntent(
+                personaID: trimmedID.isEmpty ? nil : trimmedID,
+                personaName: trimmed.isEmpty ? nil : trimmed
+            )) {
                 Label(label, systemImage: "person.crop.circle")
             }
         }

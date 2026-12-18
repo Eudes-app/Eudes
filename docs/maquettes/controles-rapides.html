@@ -10,7 +10,7 @@
     --background:#FFFFFF; --background-top:#FFFFFF; --background-middle:#FFFFFF;
     --surface:#F7F7F7; --user-bubble:#F0F0F0; --assistant-bubble:#FAFAFA; --ink:#171717;
     --accent:#171717; --on-accent:#FFFFFF;
-    --warning:#B42318; --muted:#777777; --border:#E8E8E8; --track:#D8D8DE;
+    --warning:#B42318; --muted:#6B6B6B; --border:#E8E8E8; --track:#D8D8DE;
     --page:#ECECEE; --page-ink:#171717; --page-muted:#6B6B6B; --card:#FFFFFF; --card-border:#DFDFDF;
     --scrim:rgba(0,0,0,.06); --field:#FFFFFF;
     --ios-bg:#F2F2F7; --ios-card:#FFFFFF; --ios-sep:#E5E5EA;
@@ -333,9 +333,9 @@
     Teste les contrôles dans le Centre de contrôle (fig. 1), l’Écran verrouillé (fig. 2), le Bouton Action (fig. 3) et l’état d’ouverture selon le moteur (fig. 4).
   </p>
   <div class="controls">
-    <div class="seg" role="tablist" aria-label="Thème de la maquette">
-      <button id="btn-light" class="on" type="button">Clair</button>
-      <button id="btn-dark" type="button">Sombre</button>
+    <div class="seg" role="group" aria-label="Thème de la maquette">
+      <button id="btn-light" class="on" type="button" aria-pressed="true">Clair</button>
+      <button id="btn-dark" type="button" aria-pressed="false">Sombre</button>
     </div>
     <span class="hint">Les figures 1 et 2 conservent le fond translucide système iOS ; les figures 3 et 4 suivent le thème clair/sombre.</span>
   </div>
@@ -410,7 +410,7 @@
           <span class="tag">ControlWidget</span>
         </div>
 
-        <button class="cc-eudes-btn cc-1x1" data-cc="voice" type="button" aria-label="Assistant vocal Eudes (1×1)">
+        <button class="cc-eudes-btn cc-1x1" data-cc="voice" type="button" aria-pressed="false" aria-label="Assistant vocal Eudes (1×1)">
           <svg width="24" height="24"><use href="#i-wave"/></svg>
           <span class="cap">Vocal</span>
         </button>
@@ -435,7 +435,7 @@
           <span class="tag">Configurable</span>
         </div>
 
-        <button class="cc-eudes-btn cc-2x1" data-cc="voice" type="button">
+        <button class="cc-eudes-btn cc-2x1" data-cc="voice" type="button" aria-pressed="false">
           <span class="ico-pill"><svg width="20" height="20"><use href="#i-wave"/></svg></span>
           <span class="txt">
             <span class="t1">Assistant vocal</span>
@@ -460,7 +460,7 @@
         </button>
       </div>
 
-      <div class="cc-toast" id="cc-toast">
+      <div class="cc-toast" id="cc-toast" role="status">
         <span class="dot"></span>
         <span id="cc-toast-txt">Touche un contrôle Eudes ci-dessus pour voir l’action déclenchée.</span>
       </div>
@@ -500,13 +500,13 @@
           <button class="la-stop" id="lock-stop" type="button">Arrêter</button>
         </div>
 
-        <div class="lock-hint" id="lock-hint">
+        <div class="lock-hint" id="lock-hint" role="status">
           Appui long sur un bouton en bas pour lancer Eudes
         </div>
 
         <div class="lock-bottom">
           <div class="lock-btn-wrap">
-            <button class="lock-btn on" id="lock-voice" type="button" aria-label="Assistant vocal Eudes">
+            <button class="lock-btn on" id="lock-voice" type="button" aria-pressed="true" aria-label="Assistant vocal Eudes">
               <svg width="24" height="24"><use href="#i-wave"/></svg>
             </button>
             <span class="lock-btn-lbl">Eudes vocal</span>
@@ -556,8 +556,8 @@
       </div>
 
       <div class="ios-group-head">Choisir un contrôle Eudes</div>
-      <div class="ios-group" id="ab-list">
-        <button class="ios-row on" data-ab="voice" type="button">
+      <div class="ios-group" id="ab-list" role="group" aria-label="Choisir un contrôle Eudes">
+        <button class="ios-row on" data-ab="voice" type="button" aria-pressed="true">
           <span class="r-ico"><svg width="18" height="18"><use href="#i-wave"/></svg></span>
           <span class="r-txt">
             <span class="r-t1">Assistant vocal Eudes</span>
@@ -566,7 +566,7 @@
           <span class="r-chk"><svg width="18" height="18"><use href="#i-check"/></svg></span>
         </button>
 
-        <button class="ios-row" data-ab="newchat" type="button">
+        <button class="ios-row" data-ab="newchat" type="button" aria-pressed="false">
           <span class="r-ico"><svg width="17" height="17"><use href="#i-compose"/></svg></span>
           <span class="r-txt">
             <span class="r-t1">Nouvelle conversation</span>
@@ -575,7 +575,7 @@
           <span class="r-chk"><svg width="18" height="18"><use href="#i-check"/></svg></span>
         </button>
 
-        <button class="ios-row" data-ab="persona" type="button">
+        <button class="ios-row" data-ab="persona" type="button" aria-pressed="false">
           <span class="r-ico"><svg width="17" height="17"><use href="#i-persona"/></svg></span>
           <span class="r-txt">
             <span class="r-t1">Persona rapide</span>
@@ -626,10 +626,10 @@
       </div>
 
       <!-- Sélecteur de moteur pour la maquette -->
-      <div class="engine-tabs" role="tablist" aria-label="Moteur actif">
-        <button class="on" data-eng="gguf" type="button">GGUF local</button>
-        <button data-eng="apple" type="button">Modèle Apple</button>
-        <button data-eng="api" type="button">Serveur API</button>
+      <div class="engine-tabs" role="group" aria-label="Moteur actif">
+        <button class="on" data-eng="gguf" type="button" aria-pressed="true">GGUF local</button>
+        <button data-eng="apple" type="button" aria-pressed="false">Modèle Apple</button>
+        <button data-eng="api" type="button" aria-pressed="false">Serveur API</button>
       </div>
 
       <!-- Bandeau de chargement GGUF local -->
@@ -699,6 +699,8 @@
     root.setAttribute('data-theme', t);
     btnLight.classList.toggle('on', t === 'light');
     btnDark.classList.toggle('on', t === 'dark');
+    btnLight.setAttribute('aria-pressed', String(t === 'light'));
+    btnDark.setAttribute('aria-pressed', String(t === 'dark'));
   }
   btnLight.addEventListener('click', () => setTheme('light'));
   btnDark.addEventListener('click', () => setTheme('dark'));
@@ -714,7 +716,10 @@
       const kind = btn.dataset.cc;
       if (kind === 'voice') {
         voiceOn = !voiceOn;
-        document.querySelectorAll('[data-cc="voice"]').forEach(b => b.classList.toggle('active', voiceOn));
+        document.querySelectorAll('[data-cc="voice"]').forEach(b => {
+          b.classList.toggle('active', voiceOn);
+          b.setAttribute('aria-pressed', String(voiceOn));
+        });
         ccVoiceSub.textContent = voiceOn ? 'Écoute en cours…' : 'Prêt · mains libres';
         ccToastTxt.textContent = voiceOn
           ? 'Assistant vocal démarré en arrière-plan (Activité en direct active).'
@@ -737,6 +742,7 @@
 
   function renderLock(){
     lockVoice.classList.toggle('on', lockSession);
+    lockVoice.setAttribute('aria-pressed', String(lockSession));
     lockLa.style.opacity = lockSession ? '1' : '.35';
     document.getElementById('lock-la-state').textContent = lockSession
       ? 'Écoute… (session mains libres)'
@@ -778,8 +784,12 @@
   };
   document.querySelectorAll('#ab-list .ios-row').forEach(row => {
     row.addEventListener('click', () => {
-      document.querySelectorAll('#ab-list .ios-row').forEach(r => r.classList.remove('on'));
+      document.querySelectorAll('#ab-list .ios-row').forEach(r => {
+        r.classList.remove('on');
+        r.setAttribute('aria-pressed', 'false');
+      });
       row.classList.add('on');
+      row.setAttribute('aria-pressed', 'true');
       const m = abMeta[row.dataset.ab];
       document.getElementById('ab-ico').innerHTML = `<svg width="26" height="26"><use href="${m.ico}"/></svg>`;
       document.getElementById('ab-title').textContent = m.title;
@@ -797,7 +807,10 @@
   const sendBtn = document.getElementById('send-btn');
 
   function setEngine(e){
-    engBtns.forEach(b => b.classList.toggle('on', b.dataset.eng === e));
+    engBtns.forEach(b => {
+      b.classList.toggle('on', b.dataset.eng === e);
+      b.setAttribute('aria-pressed', String(b.dataset.eng === e));
+    });
     if (e === 'gguf') {
       engDot.className = 'dot-load';
       engName.textContent = 'Qwen 2.5 3B · Local';
