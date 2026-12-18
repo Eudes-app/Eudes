@@ -454,12 +454,12 @@
     <ul>
       <li><b>Lecture locale.</b> Le PDF est transformé en texte sur l’iPhone. Le fichier d’origine n’est ni conservé ni joint ; la feuille ouverte depuis une puce montre exactement le texte envoyé.</li>
       <li><b>Tous les modèles texte.</b> Contrairement aux images, un document n’exige pas la vision : Apple Intelligence et les GGUF texte restent utilisables.</li>
-      <li><b>Des bornes visibles.</b> Trois documents, PDF ≤ 20 Mo et 200 pages, 32 Ko de texte extrait par document, 64 Ko au total. Un PDF sans couche texte est refusé : pas d’OCR dans cette version.</li>
+      <li><b>Des bornes visibles.</b> Trois documents, PDF ≤ 20 Mo et 200 pages, 32 Ko de texte extrait par document, 64 Ko au total. Un PDF sans couche texte passe par une reconnaissance optique locale, puis reste refusé si aucun texte n’est détecté.</li>
       <li><b>Rien d’implicite.</b> Le nom et la taille restent affichés, le texte se vérifie, et rien ne part avant l’envoi du message.</li>
     </ul>
     <h3>Hors périmètre</h3>
     <ul>
-      <li>OCR des PDF numérisés, DOCX/XLSX, transport natif de fichiers, conservation des originaux, choix d’une plage de pages.</li>
+      <li>DOCX/XLSX, transport natif de fichiers, conservation des originaux, choix d’une plage de pages.</li>
       <li>La sélection de fichiers est simulée ; aucun fichier réel n’est lu et aucune donnée ne quitte cette page.</li>
     </ul>
   </section>
@@ -563,13 +563,13 @@
     draft: 'Touche la puce du document pour vérifier le texte exact qui sera envoyé. Le bouton + permet d’en ajouter un autre.',
     markdown: 'Le Markdown est lu comme du texte brut : aucun rendu HTML, aucune image distante chargée.',
     sent: 'Après l’envoi, la puce reste dans la conversation et rouvre le texte extrait.',
-    scan: 'Choisis scan-contrat.pdf : un PDF sans couche texte est refusé, car Eudes ne fait pas d’OCR.',
+    scan: 'Choisis scan-contrat.pdf : un PDF sans texte lisible, même après reconnaissance optique locale, est refusé.',
     limit: 'Trois documents sont déjà joints ; l’ajout d’un quatrième est refusé.',
     text: 'LFM3 1.7B est un modèle purement textuel : contrairement aux images, les documents restent utilisables.'
   };
 
   const ALERTS = {
-    scanned: ['Aucun texte détecté', 'Ce PDF semble numérisé : il contient des images, pas de texte. Eudes ne fait pas d’OCR dans cette version. Joins une photo des pages ou un PDF avec du texte.'],
+    scanned: ['Aucun texte détecté', 'Ce PDF contient des images sans texte lisible, même après une reconnaissance optique locale des pages. Vérifie que le scan est lisible ou joins une photo nette des pages.'],
     heavy: ['Document trop volumineux', 'Ce PDF fait 24 Mo et 520 pages. La limite est de 20 Mo et 200 pages. Choisis un fichier plus petit, ou joins seulement les pages utiles.'],
     format: ['Format non pris en charge', 'Eudes lit le texte des PDF, Markdown, TXT, CSV, JSON et fichiers de code. Les archives et les documents Office ne sont pas encore pris en charge.'],
     limit: ['Trois documents maximum', 'Retire un document du brouillon pour en ajouter un autre. Chaque document est borné à 32 Ko de texte extrait, 64 Ko au total.'],
