@@ -163,6 +163,88 @@ final class QuickControlIntentsTests: XCTestCase {
         store.newConversation()
         XCTAssertEqual(store.composerDraft, "")
     }
+
+    func testAnswerShortcutPreservesOutgoingDraftAndStartsNewThreadBlank() async throws {
+        let profile = ServerProfile(name: "Fixture", baseURL: "https://example.invalid/v1", model: "alpha")
+        let conversation = Conversation(serverID: profile.id, model: "alpha")
+        var data = AppData()
+        data.servers = [profile]
+        data.selectedServerID = profile.id
+        data.conversations = [conversation]
+        data.selectedConversationID = conversation.id
+        let fixture = try makeStore(data: data)
+        defer { cleanUp(fixture) }
+        let store = fixture.store
+
+        store.composerDraft = "Brouillon du fil A"
+        _ = try await store.answerShortcut("Question vocale")
+
+        XCTAssertNotEqual(store.data.selectedConversationID, conversation.id)
+        XCTAssertEqual(store.composerDraft, "")
+
+        store.selectConversation(conversation)
+        XCTAssertEqual(store.composerDraft, "Brouillon du fil A")
+    }
+
+    func testDraftStorageFollowsDeletionAndHistoryErase() throws {
+        let profile = ServerProfile(name: "Fixture", baseURL: "https://example.invalid/v1", model: "alpha")
+        let first = Conversation(serverID: profile.id, model: "alpha")
+        let second = Conversation(serverID: profile.id, model: "alpha")
+        var data = AppData()
+        data.servers = [profile]
+        data.selectedServerID = profile.id
+        data.conversations = [first, second]
+        data.selectedConversationID = first.id
+        let fixture = try makeStore(data: data)
+        defer { cleanUp(fixture) }
+        let store = fixture.store
+
+        store.composerDraft = "Brouillon de A"
+        store.selectConversation(second)
+        store.composerDraft = "Brouillon de B"
+        store.confirmConversationDeletion(second, doNotAskAgain: false)
+
+        XCTAssertNil(store.data.selectedConversationID)
+        XCTAssertEqual(store.composerDraft, "")
+        store.selectConversation(first)
+        XCTAssertEqual(store.composerDraft, "Brouillon de A")
+
+        store.composerDraft = "Brouillon modifié"
+        store.eraseHistory()
+        XCTAssertTrue(store.data.conversations.isEmpty)
+        XCTAssertEqual(store.composerDraft, "")
+    }
+
+    func testReplaceAllDataClearsDraftStorage() throws {
+        let profile = ServerProfile(name: "Fixture", baseURL: "https://example.invalid/v1", model: "alpha")
+        let conversation = Conversation(serverID: profile.id, model: "alpha")
+        var data = AppData()
+        data.servers = [profile]
+        data.selectedServerID = profile.id
+        data.conversations = [conversation]
+        data.selectedConversationID = conversation.id
+        let fixture = try makeStore(data: data)
+        defer { cleanUp(fixture) }
+        let store = fixture.store
+
+        store.composerDraft = "Brouillon à ne pas réimporter"
+        store.newConversation()
+        var imported = AppData()
+        imported.servers = [profile]
+        imported.selectedServerID = profile.id
+        imported.conversations = [conversation]
+        imported.selectedConversationID = conversation.id
+
+        XCTAssertTrue(store.replaceAllData(imported))
+        XCTAssertEqual(store.composerDraft, "")
+        store.newConversation()
+        store.selectConversation(conversation)
+        XCTAssertEqual(store.composerDraft, "")
+    }
+
+    func testAwaitingEphemeralDecisionErrorIsReported() {
+        XCTAssertNotNil(QuickControlOpenError.awaitingEphemeralDecision.errorDescription)
+    }
 }
 
 private actor QuickControlReplyFixture: EudesAPIClient {

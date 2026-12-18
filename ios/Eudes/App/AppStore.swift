@@ -2088,6 +2088,8 @@ final class AppStore: ObservableObject {
         modelLoadID = nil
         loadingModels = false
         modelListNote = nil
+        quickControlLoadingToken = nil
+        quickControlLoadingModelName = nil
     }
     var sortedConversations: [Conversation] { data.conversations.sorted { $0.updatedAt > $1.updatedAt } }
 
@@ -2697,6 +2699,13 @@ final class AppStore: ObservableObject {
         }
     }
 
+    /// Passe le composeur au fil cible en conservant le brouillon du fil sortant.
+    private func transitionComposerDraft(to nextID: UUID?) {
+        guard !isEphemeralMode else { return }
+        stashComposerDraft()
+        composerDraft = nextID.flatMap { conversationDrafts[$0] } ?? ""
+    }
+
     func newConversation() {
         stashComposerDraft()
         restoredDraft = nil
@@ -3066,8 +3075,11 @@ final class AppStore: ObservableObject {
             notice = "Une réponse de cette conversation est encore suivie. Arrête-la ou abandonne son suivi avant de supprimer la conversation."
             return false
         }
-        if data.selectedConversationID == conversation.id { stop(); data.selectedConversationID = nil; draftWebSearchEnabled = false }
+        let wasSelected = data.selectedConversationID == conversation.id
+        if wasSelected { stop(); data.selectedConversationID = nil; draftWebSearchEnabled = false }
         data.conversations.removeAll { $0.id == conversation.id }
+        conversationDrafts.removeValue(forKey: conversation.id)
+        if wasSelected, !isEphemeralMode { composerDraft = "" }
         return persist()
     }
 
@@ -3089,6 +3101,10 @@ final class AppStore: ObservableObject {
         }
         data.conversations.removeAll { existing.contains($0.id) }
         guard persist() else { data = previous; return false }
+        for id in existing { conversationDrafts.removeValue(forKey: id) }
+        if !isEphemeralMode, let active = previous.selectedConversationID, existing.contains(active) {
+            composerDraft = ""
+        }
         return true
     }
 
@@ -3102,6 +3118,8 @@ final class AppStore: ObservableObject {
         data.conversations = []
         data.selectedConversationID = nil
         draftWebSearchEnabled = false
+        conversationDrafts.removeAll()
+        if !isEphemeralMode { composerDraft = "" }
         _ = persist()
     }
 
@@ -3129,6 +3147,8 @@ final class AppStore: ObservableObject {
             }
             data = historyOnly
             if persistOutcome() != .failed {
+                conversationDrafts = [:]
+                composerDraft = ""
                 personaSaveFailed = true
                 notice = "La restauration a conservé les personas enregistrés, illisibles dans cette version. L’historique a été restauré."
                 syncSiriConfiguration()
@@ -3147,6 +3167,8 @@ final class AppStore: ObservableObject {
             }
             return false
         }
+        conversationDrafts = [:]
+        composerDraft = ""
         syncSiriConfiguration()
         return true
     }
@@ -3310,6 +3332,8 @@ final class AppStore: ObservableObject {
         guard let profile = selectedServer, !currentModel.isEmpty else { throw EudesShortcutError.noModel }
         try Task.checkCancellation()
         let previous = data
+        let previousDrafts = conversationDrafts
+        let previousComposerDraft = composerDraft
         let conversation: Conversation
         if let conversationID,
            let existing = data.conversations.first(where: { $0.id == conversationID && $0.serverID == profile.id && $0.model == currentModel }) {
@@ -3321,11 +3345,14 @@ final class AppStore: ObservableObject {
             conversation = Conversation(serverID: profile.id, model: currentModel, personaID: personaID)
             data.conversations.append(conversation)
         }
+        transitionComposerDraft(to: conversation.id)
         data.selectedConversationID = conversation.id
         guard send(text, imagesOverride: [], allowContinuedProcessing: false,
                    useWeb: effectiveVoiceWebSearchMode.shouldSearch(for: text), isVoiceRequest: true,
                    forcePersisted: true) else {
             data = previous
+            conversationDrafts = previousDrafts
+            composerDraft = previousComposerDraft
             throw EudesShortcutError.sendFailed
         }
         guard let task = generation, let shortcutGenerationID = generationID else { throw EudesShortcutError.sendFailed }
