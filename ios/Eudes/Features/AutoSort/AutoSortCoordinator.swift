@@ -27,6 +27,7 @@ final class AutoSortCoordinator: ObservableObject {
     private var lastParentsSnapshot: [String: String?]?
     private let defaults: UserDefaults
     private var analysisTask: Task<AutoSortPlan, Error>?
+    private var settlingTask: Task<AutoSortPlan, Error>?
     private var analysisID: UUID?
     private var analysisUsesLocalGGUF = false
     private var analysisCancelledForThermal = false
@@ -76,6 +77,12 @@ final class AutoSortCoordinator: ObservableObject {
         case .idle, .error, .applied: break
         }
         let usesLocalGGUF = store.selectedServer?.isLocalLFM == true
+        if let settlingTask {
+            state = .analyzing
+            _ = try? await settlingTask.value
+            self.settlingTask = nil
+            guard case .analyzing = state else { return }
+        }
         if usesLocalGGUF,
            LocalThermalGuard.evaluate(conditions: store.deviceConditions,
                                       isLocalGGUFActive: true).interruptsGeneration {
@@ -141,6 +148,7 @@ final class AutoSortCoordinator: ObservableObject {
     }
 
     func dismissPlan() {
+        settlingTask = analysisTask
         analysisTask?.cancel()
         analysisID = nil
         analysisTask = nil
