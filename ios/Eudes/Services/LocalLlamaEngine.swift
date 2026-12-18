@@ -134,6 +134,22 @@ actor LocalLlamaEngine {
                            baseThreads: baseThreads)
     }
 
+    /// Applique la politique courante sans solliciter le contexte tant que rien ne change.
+    /// Appelée aussi pendant la génération pour réagir à un passage en état sérieux.
+    private func refreshPolicy() -> ThermalPolicy {
+        let policy = Self.currentPolicy()
+        if policy.threads != activeThreads {
+            llama_set_n_threads(context, policy.threads, policy.threads)
+            activeThreads = policy.threads
+            if policy.reduced {
+                DiagnosticLog.log(.model,
+                                  "Réglages réduits (\(policy.threads) threads, réponses plafonnées à \(policy.answerCap) tokens) : téléphone chaud ou mode économie d’énergie.",
+                                  level: .warning)
+            }
+        }
+        return policy
+    }
+
     static func contextParameters(useGPU: Bool, contextTokens: Int = LocalModelCatalog.allocatedContextTokens) -> llama_context_params {
         var parameters = llama_context_default_params()
         if !useGPU {
@@ -247,19 +263,7 @@ actor LocalLlamaEngine {
         defer { generating = false }
         try Task.checkCancellation()
         let vocab = llama_model_get_vocab(model)
-        let policy = Self.currentPolicy()
-        if policy.threads != activeThreads {
-            // Le contexte garde ses threads tant que l'état du téléphone ne change
-            // pas : inutile de le solliciter à chaque réponse.
-            llama_set_n_threads(context, policy.threads, policy.threads)
-            activeThreads = policy.threads
-            if policy.reduced {
-                // Sans cette ligne, une réponse plus courte passerait pour un bug.
-                DiagnosticLog.log(.model,
-                                  "Réglages réduits (\(policy.threads) threads, réponses plafonnées à \(policy.answerCap) tokens) : téléphone chaud ou mode économie d’énergie.",
-                                  level: .warning)
-            }
-        }
+        let policy = refreshPolicy()
         let answerLimit = max(1, min(maxTokens, policy.answerCap))
         let prefillStart = Date()
         let inputTokens: Int
@@ -314,6 +318,10 @@ actor LocalLlamaEngine {
         let decodeStart = Date()
         for _ in 0..<outputLimit {
             try Task.checkCancellation()
+            if outputTokens > 0, outputTokens % 32 == 0 {
+                let livePolicy = refreshPolicy()
+                if outputTokens >= min(maxTokens, livePolicy.answerCap) { break }
+            }
             let token = llama_sampler_sample(sampler, context, -1)
             if llama_vocab_is_eog(vocab, token) { break }
             outputTokens += 1

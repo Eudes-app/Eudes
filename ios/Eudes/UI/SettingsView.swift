@@ -688,7 +688,7 @@ private struct AdvancedModelSettingsView: View {
             Section {
                 LabeledContent("Modèle utilisé", value: engineLabel)
             } header: { Text("Qui répond") }
-            footer: { Text("Sur cet iPhone, rien ne quitte l'appareil. Une API envoie les messages au serveur configuré.") }
+            footer: { Text("Sur cet iPhone, rien ne quitte l'appareil. Une API envoie les messages au serveur configuré. Avec un modèle GGUF, Eudes réduit la génération si l'iPhone chauffe ou en mode économie d'énergie, avertit si la batterie est faible, et l'arrête s'il devient trop chaud.") }
             .listRowBackground(Palette.surface)
             .listRowSeparatorTint(Palette.border)
 
