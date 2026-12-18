@@ -173,6 +173,16 @@ enum PendingEphemeralExitAction: Equatable {
 
 @MainActor
 final class AppStore: ObservableObject {
+    /// Tâche auxiliaire associée au moteur qui l'a lancée : seul un moteur GGUF
+    /// local est interrompu par le garde-fou thermique, même après changement de modèle.
+    private struct TrackedLocalTask<Success> {
+        let task: Task<Success, Error>
+        let isLocalGGUF: Bool
+
+        func cancelIfLocalGGUF() {
+            if isLocalGGUF { task.cancel() }
+        }
+    }
     @Published private(set) var data = AppData()
     private struct EphemeralRoute {
         var personaID: UUID? = nil
@@ -1195,9 +1205,9 @@ final class AppStore: ObservableObject {
     private var generation: Task<Void, Never>?
     private var generationID: UUID?
     private var cancelledLocalGeneration: Task<Void, Never>?
-    private var compactionTask: Task<String, Error>?
-    private var improvePromptTask: Task<String?, Error>?
-    private var voicePlanTask: Task<VoiceAction, Error>?
+    private var compactionTask: TrackedLocalTask<String>?
+    private var improvePromptTask: TrackedLocalTask<String?>?
+    private var voicePlanTask: TrackedLocalTask<VoiceAction>?
     private var isCheckingSend = false
     private var localResumeTask: Task<Void, Never>?
     private var generationIsRemote = false
@@ -1317,7 +1327,7 @@ final class AppStore: ObservableObject {
         // including transient system sheets; other transports retain their policy.
         if phase != .active || startupError == nil { saveNow() }
         if phase != .active, selectedServer?.isLocalLFM == true {
-            compactionTask?.cancel()
+            compactionTask?.task.cancel()
             if isGenerating {
                 pauseLocalForForegroundLoss()
             }
@@ -1372,7 +1382,7 @@ final class AppStore: ObservableObject {
 
     func protectedDataWillBecomeUnavailable() {
         cancelRecoveryPolling()
-        compactionTask?.cancel()
+        compactionTask?.task.cancel()
         for task in cancellationTasks.values { task.cancel() }
         cancellationTasks.removeAll()
         cancellationTickets.removeAll()
@@ -1564,9 +1574,13 @@ final class AppStore: ObservableObject {
                 try Task.checkCancellation()
                 return Self.cleanedImprovement(result, original: trimmed)
             }
-            improvePromptTask = task
+            improvePromptTask = TrackedLocalTask(task: task, isLocalGGUF: server.isLocalLFM)
             defer { improvePromptTask = nil }
-            let improved = try await task.value
+            let improved = try await withTaskCancellationHandler {
+                try await task.value
+            } onCancel: {
+                task.cancel()
+            }
             guard !isLocalThermalBlocked(for: server) else { return nil }
             return improved
         } catch {
@@ -1907,19 +1921,24 @@ final class AppStore: ObservableObject {
                                       servers: data.servers)
     }
 
+    private var localConditionsInterruptGeneration: Bool {
+        LocalThermalGuard.evaluate(conditions: deviceConditions,
+                                   isLocalGGUFActive: true).interruptsGeneration
+    }
+
     private func isLocalThermalBlocked(for profile: ServerProfile) -> Bool {
-        profile.isLocalLFM && localThermalGuardState.interruptsGeneration
+        profile.isLocalLFM && localConditionsInterruptGeneration
     }
 
     private func deviceConditionsDidChange(_ snapshot: DeviceConditionSnapshot) {
         deviceConditions = snapshot
-        guard selectedServer?.isLocalLFM == true else { return }
-        let state = LocalThermalGuard.evaluate(conditions: snapshot, isLocalGGUFActive: true)
-        guard state.interruptsGeneration else { return }
-        compactionTask?.cancel()
-        improvePromptTask?.cancel()
-        voicePlanTask?.cancel()
-        if isGenerating { stop(reason: .thermal) }
+        if localConditionsInterruptGeneration {
+            compactionTask?.cancelIfLocalGGUF()
+            improvePromptTask?.cancelIfLocalGGUF()
+            voicePlanTask?.cancelIfLocalGGUF()
+            if selectedServer?.isLocalLFM == true, isGenerating { stop(reason: .thermal) }
+        }
+        resumeLocalAfterForegroundReturn()
     }
 
     func switchToThermalGuardAlternative(_ alternative: LocalThermalGuard.Alternative? = nil) {
@@ -2989,6 +3008,10 @@ final class AppStore: ObservableObject {
     /// Classifieur du rangement automatique (issue #45) : seul endroit avec client + clé.
     func makeAutoSortClassifier() -> AutoSortClassifier? {
         guard let profile = selectedServer, !currentModel.isEmpty else { return nil }
+        if isLocalThermalBlocked(for: profile) {
+            notice = LocalThermalGuard.criticalMessage
+            return nil
+        }
         let key = (try? credential(for: profile)) ?? ""
         return AutoSortClassifier(client: engine(for: profile), profile: profile, key: key, model: currentModel)
     }
@@ -3242,7 +3265,7 @@ final class AppStore: ObservableObject {
             throw EudesShortcutError.sendFailed
         }
         let model = currentModel
-        let apiKey = profile.isOnDevice ? "" : key(for: profile)
+        let apiKey = try credential(for: profile)
         let streamEngine = engine(for: profile)
         let task = Task<VoiceAction, Error> {
             var output = ""
@@ -3259,9 +3282,18 @@ final class AppStore: ObservableObject {
             try Task.checkCancellation()
             return try VoiceAction.decode(output)
         }
-        voicePlanTask = task
+        voicePlanTask = TrackedLocalTask(task: task, isLocalGGUF: profile.isLocalLFM)
         defer { voicePlanTask = nil }
-        return try await task.value
+        let action = try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        guard !isLocalThermalBlocked(for: profile) else {
+            notice = LocalThermalGuard.criticalMessage
+            throw EudesShortcutError.sendFailed
+        }
+        return action
     }
 
     /// Voice requests use the same store and transport as the UI without consuming the draft.
@@ -3796,7 +3828,7 @@ final class AppStore: ObservableObject {
                 }
                 return summary
             }
-            compactionTask = task
+            compactionTask = TrackedLocalTask(task: task, isLocalGGUF: profile.isLocalLFM)
             let summary = try await task.value
             var proposed = original
             proposed.contextSummary = summary
