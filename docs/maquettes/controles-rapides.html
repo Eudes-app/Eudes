@@ -1,0 +1,826 @@
+<!doctype html>
+<html lang="fr" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Eudes — Contrôles rapides iOS (Centre de contrôle, Écran verrouillé, Bouton Action)</title>
+<style>
+  /* ===== Tokens DesignSystem.swift ===== */
+  html[data-theme="light"]{
+    --background:#FFFFFF; --background-top:#FFFFFF; --background-middle:#FFFFFF;
+    --surface:#F7F7F7; --user-bubble:#F0F0F0; --assistant-bubble:#FAFAFA; --ink:#171717;
+    --accent:#171717; --on-accent:#FFFFFF;
+    --warning:#B42318; --muted:#777777; --border:#E8E8E8; --track:#D8D8DE;
+    --page:#ECECEE; --page-ink:#171717; --page-muted:#6B6B6B; --card:#FFFFFF; --card-border:#DFDFDF;
+    --scrim:rgba(0,0,0,.06); --field:#FFFFFF;
+    --ios-bg:#F2F2F7; --ios-card:#FFFFFF; --ios-sep:#E5E5EA;
+  }
+  html[data-theme="dark"]{
+    --background:#171717; --background-top:#303030; --background-middle:#242424;
+    --surface:#242424; --user-bubble:#343434; --assistant-bubble:#252525; --ink:#FFFFFF;
+    --accent:#FFFFFF; --on-accent:#000000;
+    --warning:#FF6961; --muted:#A3A3A3; --border:#383838; --track:#414146;
+    --page:#0D0D0D; --page-ink:#F2F2F2; --page-muted:#9A9A9A; --card:#1D1D1D; --card-border:#2E2E2E;
+    --scrim:rgba(255,255,255,.08); --field:#171717;
+    --ios-bg:#000000; --ios-card:#1C1C1E; --ios-sep:#38383A;
+  }
+
+  *{box-sizing:border-box; -webkit-font-smoothing:antialiased;}
+  body{
+    margin:0;
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;
+    background:var(--page); color:var(--page-ink);
+    transition:background .25s, color .25s;
+  }
+  .wrap{max-width:1180px; margin:0 auto; padding:28px 20px 80px;}
+  h1{font-size:26px; margin:0 0 6px; letter-spacing:-.02em;}
+  .page-sub{color:var(--page-muted); font-size:14.5px; line-height:1.5; margin:0 0 18px; max-width:900px;}
+  .page-sub code{background:var(--scrim); border-radius:5px; padding:1px 5px; font-size:12.5px;}
+
+  .controls{display:flex; align-items:center; gap:12px; margin-bottom:26px; flex-wrap:wrap;}
+  .seg{display:inline-flex; background:var(--card); border:1px solid var(--card-border); border-radius:12px; padding:3px;}
+  .seg button{font:inherit; font-size:13px; font-weight:600; border:0; background:transparent; color:var(--page-muted); padding:7px 15px; border-radius:9px; cursor:pointer; transition:background .15s, color .15s;}
+  .seg button.on{background:var(--accent); color:var(--on-accent);}
+  .hint{font-size:12.5px; color:var(--page-muted);}
+
+  .figs{display:grid; grid-template-columns:repeat(auto-fit,minmax(350px,1fr)); gap:42px 32px;}
+  figure.fig{margin:0;}
+  figcaption.fig-title{font-size:15.5px; font-weight:700; margin-bottom:14px; letter-spacing:-.01em;}
+  figcaption.fig-title small{display:block; font-weight:400; color:var(--page-muted); margin-top:3px; font-size:12.5px; line-height:1.4;}
+
+  /* ===== Châssis iPhone ===== */
+  .phone{
+    width:340px; max-width:100%; margin:0 auto;
+    background:#0B0B0C; border-radius:56px; padding:11px;
+    box-shadow:0 24px 50px -12px rgba(0,0,0,.45), 0 0 0 1px rgba(128,128,128,.18);
+  }
+  .screen{
+    background:linear-gradient(180deg,var(--background-top) 0%,var(--background-middle) 55%,var(--background) 100%);
+    border-radius:46px; overflow:hidden; position:relative; height:716px;
+    display:flex; flex-direction:column; color:var(--ink);
+  }
+  .sb{display:flex; justify-content:space-between; align-items:center; padding:14px 26px 4px; flex:none; z-index:4;}
+  .sb .time{font-size:15px; font-weight:600;}
+  .sb .icons{display:flex; gap:6px; align-items:center;}
+  .island{position:absolute; top:11px; left:50%; transform:translateX(-50%); width:118px; height:34px; background:#000; border-radius:20px; z-index:5;}
+  .home-bar{position:absolute; bottom:8px; left:50%; transform:translateX(-50%); width:124px; height:4.5px; border-radius:99px; background:currentColor; opacity:.28; z-index:5;}
+
+  /* ===== Fond système iOS (Centre de contrôle / Écran verrouillé) ===== */
+  .screen.wallpaper{
+    background:
+      radial-gradient(circle at 20% 18%, rgba(112,128,158,.55) 0%, transparent 48%),
+      radial-gradient(circle at 82% 76%, rgba(86,98,122,.48) 0%, transparent 52%),
+      linear-gradient(165deg, #1b2029 0%, #12151c 48%, #0c0e13 100%);
+    color:#FFFFFF;
+  }
+  .screen.wallpaper .home-bar{background:#FFFFFF; opacity:.45;}
+
+  /* ===== FIG 1 : Centre de contrôle iOS 18+ ===== */
+  .cc-top{display:flex; justify-content:space-between; align-items:center; padding:8px 20px 6px; font-size:13px; color:rgba(255,255,255,.78);}
+  .cc-plus{width:28px; height:28px; border-radius:50%; background:rgba(255,255,255,.14); display:flex; align-items:center; justify-content:center; font-size:18px; font-weight:400;}
+  .cc-grid{padding:10px 18px 0; display:grid; grid-template-columns:repeat(4,1fr); gap:12px; align-content:start;}
+
+  .cc-tile{
+    border-radius:22px; background:rgba(255,255,255,.14);
+    backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
+    border:1px solid rgba(255,255,255,.14);
+    color:#FFFFFF; position:relative;
+  }
+  .cc-2x2{grid-column:span 2; height:128px; padding:12px; display:grid; grid-template-columns:1fr 1fr; gap:8px; place-items:center;}
+  .cc-mini-btn{width:42px; height:42px; border-radius:50%; background:rgba(255,255,255,.16); display:flex; align-items:center; justify-content:center; color:#fff;}
+  .cc-mini-btn.blue{background:#0A84FF;}
+  .cc-mini-btn.green{background:#30D158;}
+
+  .cc-media{grid-column:span 2; height:128px; padding:14px; display:flex; flex-direction:column; justify-content:space-between;}
+  .cc-media .m-lbl{font-size:11px; color:rgba(255,255,255,.65); font-weight:600;}
+  .cc-media .m-title{font-size:13px; font-weight:600; color:rgba(255,255,255,.9);}
+  .cc-media .m-ctrls{display:flex; justify-content:space-around; opacity:.85;}
+
+  .cc-section-lbl{
+    grid-column:span 4; font-size:10.5px; font-weight:700; letter-spacing:.08em;
+    text-transform:uppercase; color:rgba(255,255,255,.55); padding:4px 2px 0;
+    display:flex; align-items:center; justify-content:space-between;
+  }
+  .cc-section-lbl span.tag{background:rgba(255,255,255,.14); color:#fff; padding:2px 7px; border-radius:999px; font-size:9.5px; letter-spacing:.04em;}
+
+  /* Contrôles Eudes (1x1 et 2x1) */
+  .cc-eudes-btn{
+    border:1px solid rgba(255,255,255,.22);
+    background:rgba(255,255,255,.16);
+    color:#FFFFFF; cursor:pointer; font-family:inherit; text-align:left;
+    transition:transform .12s, background .18s, border-color .18s, color .18s;
+  }
+  .cc-eudes-btn:active{transform:scale(.96);}
+  .cc-eudes-btn.active{
+    background:#FFFFFF; color:#171717; border-color:#FFFFFF;
+    box-shadow:0 6px 20px rgba(0,0,0,.28);
+  }
+  .cc-1x1{
+    grid-column:span 1; aspect-ratio:1; border-radius:50%;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; padding:6px;
+  }
+  .cc-1x1 .cap{font-size:9.5px; font-weight:600; opacity:.88; text-align:center; line-height:1.1;}
+  .cc-2x1{
+    grid-column:span 2; height:64px; border-radius:32px;
+    display:flex; align-items:center; gap:10px; padding:8px 14px 8px 10px;
+  }
+  .cc-2x1 .ico-pill{
+    width:44px; height:44px; border-radius:50%; flex:none;
+    background:rgba(255,255,255,.16); display:flex; align-items:center; justify-content:center;
+  }
+  .cc-eudes-btn.active .ico-pill{background:#171717; color:#FFFFFF;}
+  .cc-2x1 .txt{min-width:0; flex:1;}
+  .cc-2x1 .t1{font-size:12.5px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block;}
+  .cc-2x1 .t2{font-size:10.5px; opacity:.72; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block; margin-top:1px;}
+
+  .cc-4x1{
+    grid-column:span 4; height:64px; border-radius:32px;
+    display:flex; align-items:center; gap:12px; padding:8px 16px 8px 10px;
+  }
+  .cc-4x1 .ico-pill{
+    width:44px; height:44px; border-radius:50%; flex:none;
+    background:rgba(255,255,255,.16); display:flex; align-items:center; justify-content:center;
+  }
+  .cc-eudes-btn.active .ico-pill{background:#171717; color:#FFFFFF;}
+
+  .cc-toast{
+    margin:14px 18px 0; padding:10px 14px; border-radius:16px;
+    background:rgba(0,0,0,.46); border:1px solid rgba(255,255,255,.16);
+    font-size:12px; line-height:1.4; color:rgba(255,255,255,.92);
+    display:flex; align-items:center; gap:10px;
+  }
+  .cc-toast .dot{width:8px; height:8px; border-radius:50%; background:#30D158; flex:none;}
+
+  /* ===== FIG 2 : Écran verrouillé ===== */
+  .lock-body{flex:1; display:flex; flex-direction:column; align-items:center; padding:18px 20px 28px;}
+  .lock-date{font-size:15px; font-weight:600; color:rgba(255,255,255,.88); margin-top:8px;}
+  .lock-time{font-size:74px; font-weight:700; letter-spacing:-.04em; line-height:1; margin-top:2px; color:#FFFFFF;}
+  .lock-la{
+    width:100%; margin-top:24px; padding:14px 16px; border-radius:24px;
+    background:rgba(28,28,32,.78); border:1px solid rgba(255,255,255,.16);
+    backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
+    display:flex; align-items:center; gap:12px;
+  }
+  .lock-la .la-ico{
+    width:40px; height:40px; border-radius:12px; background:rgba(255,255,255,.12);
+    display:flex; align-items:center; justify-content:center; flex:none;
+  }
+  .lock-la .la-txt{flex:1; min-width:0;}
+  .lock-la .la-txt b{display:block; font-size:14.5px;}
+  .lock-la .la-txt span{display:block; font-size:12.5px; color:rgba(255,255,255,.7); margin-top:1px;}
+  .lock-la .la-stop{
+    padding:7px 12px; border-radius:999px; background:rgba(255,255,255,.16);
+    color:#fff; border:0; font:inherit; font-size:12px; font-weight:600; cursor:pointer;
+  }
+  .lock-hint{
+    margin-top:auto; margin-bottom:26px; font-size:11.5px; text-align:center;
+    color:rgba(255,255,255,.68); background:rgba(0,0,0,.3); padding:7px 12px; border-radius:999px;
+  }
+  .lock-bottom{
+    width:100%; display:flex; justify-content:space-between; align-items:center; padding:0 16px 8px;
+  }
+  .lock-btn-wrap{display:flex; flex-direction:column; align-items:center; gap:6px;}
+  .lock-btn{
+    width:52px; height:52px; border-radius:50%;
+    background:rgba(255,255,255,.18); border:1.5px solid rgba(255,255,255,.28);
+    backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px);
+    color:#FFFFFF; display:flex; align-items:center; justify-content:center;
+    cursor:pointer; transition:transform .12s, background .15s, color .15s;
+  }
+  .lock-btn:active{transform:scale(.94);}
+  .lock-btn.on{background:#FFFFFF; color:#171717;}
+  .lock-btn-lbl{font-size:10.5px; font-weight:600; color:rgba(255,255,255,.85);}
+
+  /* ===== FIG 3 : Réglages iOS → Bouton Action ===== */
+  .screen.ios-settings{background:var(--ios-bg); color:var(--ink);}
+  .ios-nav{display:flex; align-items:center; padding:4px 14px 8px; font-size:16px; font-weight:700;}
+  .ios-nav .back{font-size:15px; font-weight:500; color:#007AFF; display:flex; align-items:center; gap:3px; width:82px;}
+  .ios-nav .title{flex:1; text-align:center;}
+  .ios-nav .sp{width:82px;}
+
+  .ab-hero{
+    margin:6px 16px 12px; padding:18px 16px; border-radius:20px;
+    background:linear-gradient(145deg, #1b1b1f 0%, #2b2b32 100%);
+    color:#FFFFFF; text-align:center; position:relative; overflow:hidden;
+  }
+  .ab-badge{
+    display:inline-flex; align-items:center; gap:6px;
+    font-size:10.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase;
+    background:rgba(255,255,255,.14); padding:4px 10px; border-radius:999px; margin-bottom:10px;
+  }
+  .ab-icon{
+    width:54px; height:54px; border-radius:16px; margin:0 auto 10px;
+    background:#FFFFFF; color:#171717; display:flex; align-items:center; justify-content:center;
+  }
+  .ab-hero h3{margin:0; font-size:17px; font-weight:700;}
+  .ab-hero p{margin:5px 0 0; font-size:12.5px; color:rgba(255,255,255,.74); line-height:1.4;}
+
+  .ios-group{margin:0 16px 14px; background:var(--ios-card); border-radius:14px; overflow:hidden; border:.5px solid var(--ios-sep);}
+  .ios-group-head{padding:0 20px 6px; font-size:11.5px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.04em;}
+  .ios-row{
+    display:flex; align-items:center; gap:12px; padding:11px 14px;
+    border-top:.5px solid var(--ios-sep); cursor:pointer; background:transparent;
+    width:100%; border-left:0; border-right:0; border-bottom:0; color:inherit; font-family:inherit; text-align:left;
+  }
+  .ios-row:first-child{border-top:0;}
+  .ios-row .r-ico{
+    width:32px; height:32px; border-radius:9px; background:var(--surface); border:1px solid var(--border);
+    display:flex; align-items:center; justify-content:center; flex:none; color:var(--ink);
+  }
+  .ios-row .r-txt{flex:1; min-width:0;}
+  .ios-row .r-t1{font-size:14px; font-weight:600; display:block;}
+  .ios-row .r-t2{font-size:11.5px; color:var(--muted); display:block; margin-top:1px;}
+  .ios-row .r-chk{color:#007AFF; opacity:0;}
+  .ios-row.on .r-chk{opacity:1;}
+
+  /* ===== FIG 4 : Ouverture d'Eudes & chargement 3 moteurs ===== */
+  .app-nav{display:flex; align-items:center; justify-content:space-between; padding:6px 16px 8px;}
+  .app-pill{
+    display:inline-flex; align-items:center; gap:6px;
+    padding:6px 12px; border-radius:999px;
+    background:var(--surface); border:1px solid var(--border);
+    font-size:12.5px; font-weight:600; color:var(--ink);
+  }
+  .app-pill .dot-ok{width:7px; height:7px; border-radius:50%; background:#30D158;}
+  .app-pill .dot-load{width:7px; height:7px; border-radius:50%; background:#F59E0B; animation:pulse 1.2s infinite;}
+  @keyframes pulse{0%,100%{opacity:1; transform:scale(1);} 50%{opacity:.4; transform:scale(.82);}}
+
+  .engine-tabs{
+    margin:4px 16px 10px; display:grid; grid-template-columns:repeat(3,1fr); gap:4px;
+    background:var(--surface); border:1px solid var(--border); border-radius:11px; padding:3px;
+  }
+  .engine-tabs button{
+    border:0; background:transparent; color:var(--muted); font:inherit; font-size:11.5px; font-weight:600;
+    padding:6px 4px; border-radius:8px; cursor:pointer;
+  }
+  .engine-tabs button.on{background:var(--accent); color:var(--on-accent);}
+
+  .load-banner{
+    margin:0 16px 10px; padding:11px 13px; border-radius:14px;
+    background:var(--surface); border:1px solid var(--border);
+    display:flex; flex-direction:column; gap:8px;
+  }
+  .load-banner.hidden{display:none;}
+  .load-top{display:flex; align-items:center; gap:9px; font-size:12.5px; font-weight:600;}
+  .spinner{
+    width:15px; height:15px; border-radius:50%;
+    border:2px solid var(--border); border-top-color:var(--ink);
+    animation:spin .85s linear infinite; flex:none;
+  }
+  @keyframes spin{to{transform:rotate(360deg);}}
+  .load-bar{height:4px; border-radius:99px; background:var(--track); overflow:hidden;}
+  .load-fill{height:100%; width:64%; background:var(--accent); border-radius:99px;}
+  .load-sub{font-size:11.5px; color:var(--muted); line-height:1.35;}
+
+  .ready-banner{
+    margin:0 16px 10px; padding:9px 12px; border-radius:12px;
+    background:var(--surface); border:1px solid var(--border);
+    display:flex; align-items:center; gap:8px; font-size:12px; color:var(--muted);
+  }
+  .ready-banner.hidden{display:none;}
+
+  .chat-empty{
+    flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    padding:16px 24px; text-align:center; gap:10px;
+  }
+  .brand-sq{
+    width:46px; height:46px; border-radius:12px; background:var(--accent); color:var(--on-accent);
+    display:flex; align-items:center; justify-content:center; font-size:20px; font-weight:800;
+  }
+  .chat-empty h4{margin:0; font-size:17px; letter-spacing:-.01em;}
+  .chat-empty p{margin:0; font-size:13px; color:var(--muted); line-height:1.45;}
+  .persona-chip{
+    display:inline-flex; align-items:center; gap:6px;
+    padding:5px 11px; border-radius:999px; background:var(--surface); border:1px solid var(--border);
+    font-size:12px; font-weight:600; color:var(--ink);
+  }
+
+  .composer{
+    margin:0 16px 22px; display:flex; align-items:center; gap:10px;
+    background:var(--surface); border:1px solid var(--border);
+    border-radius:999px; padding:8px 10px 8px 16px;
+  }
+  .composer .ph{flex:1; font-size:14px; color:var(--muted);}
+  .composer .send{
+    width:34px; height:34px; border-radius:50%; border:0;
+    background:var(--accent); color:var(--on-accent);
+    display:flex; align-items:center; justify-content:center; flex:none;
+  }
+  .composer .send.wait{opacity:.45;}
+
+  /* ===== Notes d'architecture ===== */
+  .notes{
+    background:var(--card); border:1px solid var(--card-border); border-radius:16px;
+    padding:16px 18px; margin-top:28px; font-size:13.5px; line-height:1.55;
+  }
+  .notes h2{font-size:15px; margin:0 0 10px;}
+  .notes ul{margin:0; padding-left:18px;}
+  .notes li{margin-bottom:7px;}
+  .notes li:last-child{margin-bottom:0;}
+  .notes code{background:var(--scrim); border-radius:5px; padding:1px 5px; font-size:12px;}
+
+  .foot{margin-top:34px; font-size:12.5px; color:var(--page-muted); line-height:1.6; border-top:1px solid var(--card-border); padding-top:16px;}
+  svg{display:block;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="page">
+  <h1>Contrôles rapides iOS</h1>
+  <p class="page-sub">
+    Maquette interactive pour les <b>Contrôles rapides iOS 18+</b> (<code>ControlWidget</code> dans <code>ios/EudesVoiceWidget</code> et <code>AppIntent</code> dans <code>ios/Eudes/Shared</code>), compatibles avec les 3 moteurs d’Eudes (<b>GGUF local</b>, <b>Modèle Apple</b>, <b>Serveur API</b>).
+    Teste les contrôles dans le Centre de contrôle (fig. 1), l’Écran verrouillé (fig. 2), le Bouton Action (fig. 3) et l’état d’ouverture selon le moteur (fig. 4).
+  </p>
+  <div class="controls">
+    <div class="seg" role="tablist" aria-label="Thème de la maquette">
+      <button id="btn-light" class="on" type="button">Clair</button>
+      <button id="btn-dark" type="button">Sombre</button>
+    </div>
+    <span class="hint">Les figures 1 et 2 conservent le fond translucide système iOS ; les figures 3 et 4 suivent le thème clair/sombre.</span>
+  </div>
+</header>
+
+<!-- Symboles vectoriels inspirés des SF Symbols -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-wave" viewBox="0 0 24 24"><path d="M4 12v0M8 8v8M12 5v14M16 8v8M20 12v0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+    <symbol id="i-compose" viewBox="0 0 24 24"><path d="M12 5H7a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5M18.5 3.5a2.1 2.1 0 0 1 3 3L12 16l-4 1 1-4 9.5-9.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-persona" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M5.5 19.5c1.2-3.2 3.7-4.8 6.5-4.8s5.3 1.6 6.5 4.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+    <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M4 9.5a11.5 11.5 0 0 1 16 0M7.5 13a6.5 6.5 0 0 1 9 0M11 16.5a1.5 1.5 0 0 1 2 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-bt" viewBox="0 0 24 24"><path d="M7 7l10 10-5 4V3l5 4L7 17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-plane" viewBox="0 0 24 24"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z" fill="currentColor"/></symbol>
+    <symbol id="i-cell" viewBox="0 0 24 24"><path d="M5 17v3M9.5 13v7M14 9v11M18.5 5v15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7V5z" fill="currentColor"/></symbol>
+    <symbol id="i-prev" viewBox="0 0 24 24"><path d="M18 6l-8 6 8 6V6zM6 6h2v12H6z" fill="currentColor"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M6 6l8 6-8 6V6zM16 6h2v12h-2z" fill="currentColor"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.8l4.2 4.2L19 6.8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="M15 5.5L8.5 12 15 18.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V6M6.5 11.5L12 6l5.5 5.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  </defs>
+</svg>
+
+<div class="figs">
+
+  <!-- ============ FIG 1 : Centre de contrôle iOS 18+ ============ -->
+  <figure class="fig">
+    <figcaption class="fig-title">
+      Fig. 1 · Centre de contrôle iOS 18+ (1×1 et 2×1)
+      <small>Trois <code>ControlWidget</code> ajoutables depuis la galerie iOS. Touche un contrôle Eudes pour simuler son activation.</small>
+    </figcaption>
+    <div class="phone"><div class="screen wallpaper">
+      <div class="island"></div>
+      <div class="sb">
+        <span class="time">9:41</span>
+        <span class="icons">
+          <svg width="18" height="12" viewBox="0 0 18 12"><rect x="0" y="7" width="3" height="5" rx="1" fill="currentColor"/><rect x="5" y="5" width="3" height="7" rx="1" fill="currentColor"/><rect x="10" y="2.5" width="3" height="9.5" rx="1" fill="currentColor"/><rect x="15" y="0" width="3" height="12" rx="1" fill="currentColor"/></svg>
+          <svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 11.5L.6 3.6a10.6 10.6 0 0114.8 0L8 11.5z" fill="currentColor"/></svg>
+          <svg width="26" height="12" viewBox="0 0 26 12"><rect x=".5" y=".5" width="21" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".38"/><rect x="2" y="2" width="15" height="8" rx="1.8" fill="currentColor"/><path d="M23 4v4a2.4 2.4 0 000-4z" fill="currentColor" opacity=".38"/></svg>
+        </span>
+      </div>
+
+      <div class="cc-top">
+        <span class="cc-plus" aria-hidden="true">+</span>
+        <span>Centre de contrôle</span>
+        <span style="width:28px"></span>
+      </div>
+
+      <div class="cc-grid">
+        <!-- Tuiles système de contexte -->
+        <div class="cc-tile cc-2x2" aria-hidden="true">
+          <span class="cc-mini-btn"><svg width="18" height="18"><use href="#i-plane"/></svg></span>
+          <span class="cc-mini-btn green"><svg width="18" height="18"><use href="#i-cell"/></svg></span>
+          <span class="cc-mini-btn blue"><svg width="18" height="18"><use href="#i-wifi"/></svg></span>
+          <span class="cc-mini-btn blue"><svg width="18" height="18"><use href="#i-bt"/></svg></span>
+        </div>
+        <div class="cc-tile cc-media" aria-hidden="true">
+          <span class="m-lbl">À l’écoute</span>
+          <span class="m-title">Aucune lecture</span>
+          <div class="m-ctrls">
+            <svg width="18" height="18"><use href="#i-prev"/></svg>
+            <svg width="18" height="18"><use href="#i-play"/></svg>
+            <svg width="18" height="18"><use href="#i-next"/></svg>
+          </div>
+        </div>
+
+        <!-- Section Eudes : tailles 1x1 -->
+        <div class="cc-section-lbl">
+          <span>Eudes · Format 1×1</span>
+          <span class="tag">ControlWidget</span>
+        </div>
+
+        <button class="cc-eudes-btn cc-1x1" data-cc="voice" type="button" aria-label="Assistant vocal Eudes (1×1)">
+          <svg width="24" height="24"><use href="#i-wave"/></svg>
+          <span class="cap">Vocal</span>
+        </button>
+
+        <button class="cc-eudes-btn cc-1x1" data-cc="newchat" type="button" aria-label="Nouvelle conversation Eudes (1×1)">
+          <svg width="22" height="22"><use href="#i-compose"/></svg>
+          <span class="cap">Nouveau</span>
+        </button>
+
+        <button class="cc-eudes-btn cc-1x1" data-cc="persona" type="button" aria-label="Persona rapide Eudes (1×1)">
+          <svg width="22" height="22"><use href="#i-persona"/></svg>
+          <span class="cap">Persona</span>
+        </button>
+
+        <div class="cc-tile cc-1x1" style="opacity:.32; border-style:dashed;" aria-hidden="true">
+          <span style="font-size:20px">+</span>
+        </div>
+
+        <!-- Section Eudes : tailles 2x1 -->
+        <div class="cc-section-lbl">
+          <span>Eudes · Format 2×1 (pilule)</span>
+          <span class="tag">Configurable</span>
+        </div>
+
+        <button class="cc-eudes-btn cc-2x1" data-cc="voice" type="button">
+          <span class="ico-pill"><svg width="20" height="20"><use href="#i-wave"/></svg></span>
+          <span class="txt">
+            <span class="t1">Assistant vocal</span>
+            <span class="t2" id="cc-voice-sub">Prêt · mains libres</span>
+          </span>
+        </button>
+
+        <button class="cc-eudes-btn cc-2x1" data-cc="newchat" type="button">
+          <span class="ico-pill"><svg width="19" height="19"><use href="#i-compose"/></svg></span>
+          <span class="txt">
+            <span class="t1">Nouveau chat</span>
+            <span class="t2">Ouvrir Eudes</span>
+          </span>
+        </button>
+
+        <button class="cc-eudes-btn cc-4x1" data-cc="persona" type="button">
+          <span class="ico-pill"><svg width="20" height="20"><use href="#i-persona"/></svg></span>
+          <span class="txt">
+            <span class="t1">Persona · Rédacteur</span>
+            <span class="t2">Nouvelle conversation avec ce persona</span>
+          </span>
+        </button>
+      </div>
+
+      <div class="cc-toast" id="cc-toast">
+        <span class="dot"></span>
+        <span id="cc-toast-txt">Touche un contrôle Eudes ci-dessus pour voir l’action déclenchée.</span>
+      </div>
+
+      <div class="home-bar"></div>
+    </div></div>
+  </figure>
+
+  <!-- ============ FIG 2 : Écran verrouillé ============ -->
+  <figure class="fig">
+    <figcaption class="fig-title">
+      Fig. 2 · Écran verrouillé (raccourcis bas d’écran)
+      <small>Remplace Lampe et/ou Appareil photo. L’assistant vocal démarre sans déverrouiller (Activité en direct) ; Nouvelle conversation ouvre Eudes.</small>
+    </figcaption>
+    <div class="phone"><div class="screen wallpaper">
+      <div class="island"></div>
+      <div class="sb">
+        <span class="time">9:41</span>
+        <span class="icons">
+          <svg width="18" height="12" viewBox="0 0 18 12"><rect x="0" y="7" width="3" height="5" rx="1" fill="currentColor"/><rect x="5" y="5" width="3" height="7" rx="1" fill="currentColor"/><rect x="10" y="2.5" width="3" height="9.5" rx="1" fill="currentColor"/><rect x="15" y="0" width="3" height="12" rx="1" fill="currentColor"/></svg>
+          <svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 11.5L.6 3.6a10.6 10.6 0 0114.8 0L8 11.5z" fill="currentColor"/></svg>
+          <svg width="26" height="12" viewBox="0 0 26 12"><rect x=".5" y=".5" width="21" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".38"/><rect x="2" y="2" width="15" height="8" rx="1.8" fill="currentColor"/><path d="M23 4v4a2.4 2.4 0 000-4z" fill="currentColor" opacity=".38"/></svg>
+        </span>
+      </div>
+
+      <div class="lock-body">
+        <div class="lock-date">Vendredi 18 décembre</div>
+        <div class="lock-time">09:41</div>
+
+        <!-- Aperçu Activité en direct déjà existante (EudesVoiceActivityWidget) -->
+        <div class="lock-la" id="lock-la">
+          <div class="la-ico"><svg width="22" height="22"><use href="#i-wave"/></svg></div>
+          <div class="la-txt">
+            <b>Eudes</b>
+            <span id="lock-la-state">Écoute… (session mains libres)</span>
+          </div>
+          <button class="la-stop" id="lock-stop" type="button">Arrêter</button>
+        </div>
+
+        <div class="lock-hint" id="lock-hint">
+          Appui long sur un bouton en bas pour lancer Eudes
+        </div>
+
+        <div class="lock-bottom">
+          <div class="lock-btn-wrap">
+            <button class="lock-btn on" id="lock-voice" type="button" aria-label="Assistant vocal Eudes">
+              <svg width="24" height="24"><use href="#i-wave"/></svg>
+            </button>
+            <span class="lock-btn-lbl">Eudes vocal</span>
+          </div>
+
+          <div class="lock-btn-wrap">
+            <button class="lock-btn" id="lock-newchat" type="button" aria-label="Nouvelle conversation Eudes">
+              <svg width="22" height="22"><use href="#i-compose"/></svg>
+            </button>
+            <span class="lock-btn-lbl">Nouveau chat</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="home-bar"></div>
+    </div></div>
+  </figure>
+
+  <!-- ============ FIG 3 : Bouton Action (Réglages iOS) ============ -->
+  <figure class="fig">
+    <figcaption class="fig-title">
+      Fig. 3 · Bouton Action (Réglages iOS → Contrôles)
+      <small>Les mêmes <code>ControlWidget</code> apparaissent nativement dans « Choisir un contrôle » pour le Bouton Action.</small>
+    </figcaption>
+    <div class="phone"><div class="screen ios-settings">
+      <div class="island"></div>
+      <div class="sb">
+        <span class="time">9:41</span>
+        <span class="icons">
+          <svg width="18" height="12" viewBox="0 0 18 12"><rect x="0" y="7" width="3" height="5" rx="1" fill="currentColor"/><rect x="5" y="5" width="3" height="7" rx="1" fill="currentColor"/><rect x="10" y="2.5" width="3" height="9.5" rx="1" fill="currentColor"/><rect x="15" y="0" width="3" height="12" rx="1" fill="currentColor"/></svg>
+          <svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 11.5L.6 3.6a10.6 10.6 0 0114.8 0L8 11.5z" fill="currentColor"/></svg>
+          <svg width="26" height="12" viewBox="0 0 26 12"><rect x=".5" y=".5" width="21" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".38"/><rect x="2" y="2" width="15" height="8" rx="1.8" fill="currentColor"/><path d="M23 4v4a2.4 2.4 0 000-4z" fill="currentColor" opacity=".38"/></svg>
+        </span>
+      </div>
+
+      <div class="ios-nav">
+        <span class="back"><svg width="15" height="15"><use href="#i-chev"/></svg>Réglages</span>
+        <span class="title">Bouton Action</span>
+        <span class="sp"></span>
+      </div>
+
+      <div class="ab-hero">
+        <span class="ab-badge">Contrôles · Eudes</span>
+        <div class="ab-icon" id="ab-ico"><svg width="26" height="26"><use href="#i-wave"/></svg></div>
+        <h3 id="ab-title">Assistant vocal Eudes</h3>
+        <p id="ab-desc">Maintiens le bouton Action pour démarrer une session vocale mains libres (même écran verrouillé).</p>
+      </div>
+
+      <div class="ios-group-head">Choisir un contrôle Eudes</div>
+      <div class="ios-group" id="ab-list">
+        <button class="ios-row on" data-ab="voice" type="button">
+          <span class="r-ico"><svg width="18" height="18"><use href="#i-wave"/></svg></span>
+          <span class="r-txt">
+            <span class="r-t1">Assistant vocal Eudes</span>
+            <span class="r-t2">Session mains libres · Dynamic Island</span>
+          </span>
+          <span class="r-chk"><svg width="18" height="18"><use href="#i-check"/></svg></span>
+        </button>
+
+        <button class="ios-row" data-ab="newchat" type="button">
+          <span class="r-ico"><svg width="17" height="17"><use href="#i-compose"/></svg></span>
+          <span class="r-txt">
+            <span class="r-t1">Nouvelle conversation</span>
+            <span class="r-t2">Ouvre Eudes sur un chat vierge</span>
+          </span>
+          <span class="r-chk"><svg width="18" height="18"><use href="#i-check"/></svg></span>
+        </button>
+
+        <button class="ios-row" data-ab="persona" type="button">
+          <span class="r-ico"><svg width="17" height="17"><use href="#i-persona"/></svg></span>
+          <span class="r-txt">
+            <span class="r-t1">Persona rapide</span>
+            <span class="r-t2">Ouvre Eudes avec le persona choisi (ex. Rédacteur)</span>
+          </span>
+          <span class="r-chk"><svg width="18" height="18"><use href="#i-check"/></svg></span>
+        </button>
+      </div>
+
+      <div class="ios-group-head">Compatibilité</div>
+      <div class="ios-group">
+        <div class="ios-row" style="cursor:default;">
+          <span class="r-txt">
+            <span class="r-t1">Moteurs pris en charge</span>
+            <span class="r-t2">GGUF local, Modèle Apple et Serveur API — utilise le moteur actif dans Eudes.</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="home-bar"></div>
+    </div></div>
+  </figure>
+
+  <!-- ============ FIG 4 : Ouverture d'Eudes & 3 moteurs ============ -->
+  <figure class="fig">
+    <figcaption class="fig-title">
+      Fig. 4 · Ouverture d’Eudes depuis un contrôle (3 moteurs)
+      <small>Change de moteur ci-dessous : pour un modèle GGUF local non encore en RAM, un bandeau discret de chargement apparaît sans bloquer la saisie.</small>
+    </figcaption>
+    <div class="phone"><div class="screen">
+      <div class="island"></div>
+      <div class="sb">
+        <span class="time">9:41</span>
+        <span class="icons">
+          <svg width="18" height="12" viewBox="0 0 18 12"><rect x="0" y="7" width="3" height="5" rx="1" fill="currentColor"/><rect x="5" y="5" width="3" height="7" rx="1" fill="currentColor"/><rect x="10" y="2.5" width="3" height="9.5" rx="1" fill="currentColor"/><rect x="15" y="0" width="3" height="12" rx="1" fill="currentColor"/></svg>
+          <svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 11.5L.6 3.6a10.6 10.6 0 0114.8 0L8 11.5z" fill="currentColor"/></svg>
+          <svg width="26" height="12" viewBox="0 0 26 12"><rect x=".5" y=".5" width="21" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".38"/><rect x="2" y="2" width="15" height="8" rx="1.8" fill="currentColor"/><path d="M23 4v4a2.4 2.4 0 000-4z" fill="currentColor" opacity=".38"/></svg>
+        </span>
+      </div>
+
+      <div class="app-nav">
+        <svg width="20" height="20"><use href="#i-menu"/></svg>
+        <span class="app-pill" id="eng-pill">
+          <span class="dot-load" id="eng-dot"></span>
+          <span id="eng-name">Qwen 2.5 3B · Local</span>
+        </span>
+        <svg width="20" height="20"><use href="#i-compose"/></svg>
+      </div>
+
+      <!-- Sélecteur de moteur pour la maquette -->
+      <div class="engine-tabs" role="tablist" aria-label="Moteur actif">
+        <button class="on" data-eng="gguf" type="button">GGUF local</button>
+        <button data-eng="apple" type="button">Modèle Apple</button>
+        <button data-eng="api" type="button">Serveur API</button>
+      </div>
+
+      <!-- Bandeau de chargement GGUF local -->
+      <div class="load-banner" id="load-banner">
+        <div class="load-top">
+          <span class="spinner" aria-hidden="true"></span>
+          <span>Chargement du modèle en mémoire…</span>
+        </div>
+        <div class="load-bar"><div class="load-fill"></div></div>
+        <div class="load-sub">Tu peux déjà rédiger ta question ; l’envoi partira dès que Qwen 2.5 3B sera prêt (quelques secondes).</div>
+      </div>
+
+      <!-- Bandeau prêt instantané (Apple / API) -->
+      <div class="ready-banner hidden" id="ready-banner">
+        <svg width="16" height="16"><use href="#i-check"/></svg>
+        <span id="ready-txt">Modèle Apple prêt immédiatement sur l’appareil.</span>
+      </div>
+
+      <div class="chat-empty">
+        <div class="brand-sq">E</div>
+        <span class="persona-chip" id="chat-persona">
+          <svg width="14" height="14"><use href="#i-persona"/></svg>
+          <span>Persona · Rédacteur</span>
+        </span>
+        <h4>Nouvelle conversation</h4>
+        <p id="chat-sub">Ouverte depuis le contrôle rapide. Le clavier s’ouvre directement pour écrire ou dicter.</p>
+      </div>
+
+      <div class="composer">
+        <span class="ph">Écrire un message…</span>
+        <button class="send wait" id="send-btn" type="button" aria-label="Envoyer">
+          <svg width="18" height="18"><use href="#i-up"/></svg>
+        </button>
+      </div>
+
+      <div class="home-bar"></div>
+    </div></div>
+  </figure>
+
+</div>
+
+<section class="notes">
+  <h2>Alignement technique prévu (Phase 2 — après validation)</h2>
+  <ul>
+    <li><b>Target widget existant</b> : ajout des <code>ControlWidget</code> dans <code>ios/EudesVoiceWidget/EudesVoiceWidget.swift</code> (via <code>@available(iOS 18.0, *)</code> dans <code>EudesVoiceWidgetBundle</code>), sans créer de nouvelle extension.</li>
+    <li><b>Intents partagés</b> : ajout dans <code>ios/Eudes/Shared/</code> des <code>AppIntent</code> nécessaires :
+      <code>OpenNewConversationIntent</code> (<code>openAppWhenRun = true</code>),
+      <code>OpenPersonaConversationIntent</code> (avec paramètre configurable de persona),
+      et réutilisation de <code>StartEudesHandsFreeIntent</code> / <code>StopEudesVoiceIntent</code> pour le contrôle vocal.</li>
+    <li><b>Compatibilité des 3 moteurs</b> : aucune logique propre à un moteur dans les contrôles ; ils s’appuient sur le moteur actif dans Eudes (GGUF local, Modèle Apple ou Serveur API, ex. <code>192.168.1.20</code>). Si un modèle GGUF local n’est pas encore chargé en RAM à l’ouverture, Eudes affiche le bandeau non bloquant ci-dessus pendant le chargement.</li>
+    <li><b>Vie privée &amp; écran verrouillé</b> : les contrôles qui ouvrent l’app demandent le déverrouillage iOS standard ; seul l’assistant vocal mains libres fonctionne écran verrouillé si l’option explicite <i>Siri, écran verrouillé</i> est activée dans Eudes.</li>
+  </ul>
+</section>
+
+<footer class="foot">
+  Maquette autonome HTML/CSS — aucune donnée personnelle, aucun appel réseau. Tokens visuels alignés sur <code>ios/Eudes/UI/DesignSystem.swift</code>.
+</footer>
+
+</div>
+
+<script>
+  // ===== Bascule Clair / Sombre =====
+  const root = document.documentElement;
+  const btnLight = document.getElementById('btn-light');
+  const btnDark = document.getElementById('btn-dark');
+  function setTheme(t){
+    root.setAttribute('data-theme', t);
+    btnLight.classList.toggle('on', t === 'light');
+    btnDark.classList.toggle('on', t === 'dark');
+  }
+  btnLight.addEventListener('click', () => setTheme('light'));
+  btnDark.addEventListener('click', () => setTheme('dark'));
+
+  // ===== Interactions Fig. 1 (Centre de contrôle) =====
+  const ccBtns = document.querySelectorAll('.cc-eudes-btn');
+  const ccToastTxt = document.getElementById('cc-toast-txt');
+  const ccVoiceSub = document.getElementById('cc-voice-sub');
+  let voiceOn = false;
+
+  ccBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const kind = btn.dataset.cc;
+      if (kind === 'voice') {
+        voiceOn = !voiceOn;
+        document.querySelectorAll('[data-cc="voice"]').forEach(b => b.classList.toggle('active', voiceOn));
+        ccVoiceSub.textContent = voiceOn ? 'Écoute en cours…' : 'Prêt · mains libres';
+        ccToastTxt.textContent = voiceOn
+          ? 'Assistant vocal démarré en arrière-plan (Activité en direct active).'
+          : 'Session vocale arrêtée.';
+      } else if (kind === 'newchat') {
+        ccToastTxt.textContent = 'Ouverture d’Eudes sur une nouvelle conversation (voir fig. 4).';
+      } else if (kind === 'persona') {
+        ccToastTxt.textContent = 'Ouverture d’Eudes avec le persona configuré : Rédacteur.';
+      }
+    });
+  });
+
+  // ===== Interactions Fig. 2 (Écran verrouillé) =====
+  const lockVoice = document.getElementById('lock-voice');
+  const lockNewchat = document.getElementById('lock-newchat');
+  const lockLa = document.getElementById('lock-la');
+  const lockStop = document.getElementById('lock-stop');
+  const lockHint = document.getElementById('lock-hint');
+  let lockSession = true;
+
+  function renderLock(){
+    lockVoice.classList.toggle('on', lockSession);
+    lockLa.style.opacity = lockSession ? '1' : '.35';
+    document.getElementById('lock-la-state').textContent = lockSession
+      ? 'Écoute… (session mains libres)'
+      : 'Session arrêtée';
+  }
+  lockVoice.addEventListener('click', () => {
+    lockSession = !lockSession;
+    renderLock();
+    lockHint.textContent = lockSession
+      ? 'Session vocale lancée sans déverrouiller'
+      : 'Session vocale arrêtée';
+  });
+  lockStop.addEventListener('click', () => {
+    lockSession = false;
+    renderLock();
+    lockHint.textContent = 'Arrêté depuis l’Activité en direct';
+  });
+  lockNewchat.addEventListener('click', () => {
+    lockHint.textContent = 'Face ID requis pour ouvrir une nouvelle conversation';
+  });
+
+  // ===== Interactions Fig. 3 (Bouton Action) =====
+  const abMeta = {
+    voice: {
+      ico: '#i-wave',
+      title: 'Assistant vocal Eudes',
+      desc: 'Maintiens le bouton Action pour démarrer une session vocale mains libres (même écran verrouillé).'
+    },
+    newchat: {
+      ico: '#i-compose',
+      title: 'Nouvelle conversation',
+      desc: 'Maintiens le bouton Action pour ouvrir directement Eudes sur un nouveau chat.'
+    },
+    persona: {
+      ico: '#i-persona',
+      title: 'Persona rapide',
+      desc: 'Maintiens le bouton Action pour démarrer une conversation avec ton persona favori.'
+    }
+  };
+  document.querySelectorAll('#ab-list .ios-row').forEach(row => {
+    row.addEventListener('click', () => {
+      document.querySelectorAll('#ab-list .ios-row').forEach(r => r.classList.remove('on'));
+      row.classList.add('on');
+      const m = abMeta[row.dataset.ab];
+      document.getElementById('ab-ico').innerHTML = `<svg width="26" height="26"><use href="${m.ico}"/></svg>`;
+      document.getElementById('ab-title').textContent = m.title;
+      document.getElementById('ab-desc').textContent = m.desc;
+    });
+  });
+
+  // ===== Interactions Fig. 4 (3 moteurs) =====
+  const engBtns = document.querySelectorAll('.engine-tabs button');
+  const engDot = document.getElementById('eng-dot');
+  const engName = document.getElementById('eng-name');
+  const loadBanner = document.getElementById('load-banner');
+  const readyBanner = document.getElementById('ready-banner');
+  const readyTxt = document.getElementById('ready-txt');
+  const sendBtn = document.getElementById('send-btn');
+
+  function setEngine(e){
+    engBtns.forEach(b => b.classList.toggle('on', b.dataset.eng === e));
+    if (e === 'gguf') {
+      engDot.className = 'dot-load';
+      engName.textContent = 'Qwen 2.5 3B · Local';
+      loadBanner.classList.remove('hidden');
+      readyBanner.classList.add('hidden');
+      sendBtn.classList.add('wait');
+    } else if (e === 'apple') {
+      engDot.className = 'dot-ok';
+      engName.textContent = 'Modèle Apple · Local';
+      loadBanner.classList.add('hidden');
+      readyBanner.classList.remove('hidden');
+      readyTxt.textContent = 'Modèle Apple prêt immédiatement sur l’appareil.';
+      sendBtn.classList.remove('wait');
+    } else {
+      engDot.className = 'dot-ok';
+      engName.textContent = 'Serveur API · 192.168.1.20';
+      loadBanner.classList.add('hidden');
+      readyBanner.classList.remove('hidden');
+      readyTxt.textContent = 'Serveur API prêt immédiatement (aucun chargement local).';
+      sendBtn.classList.remove('wait');
+    }
+  }
+  engBtns.forEach(b => b.addEventListener('click', () => setEngine(b.dataset.eng)));
+</script>
+</body>
+</html>

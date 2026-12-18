@@ -183,6 +183,7 @@ final class AppStore: ObservableObject {
     @Published private(set) var isEphemeralMode = false
     @Published private(set) var ephemeralSessionID: UUID?
     @Published private var ephemeralConversation: Conversation?
+    @Published private(set) var quickControlLoadingModelName: String?
     @Published private var ephemeralRoute = EphemeralRoute()
     private var ephemeralSavedConversationID: UUID?
     @Published private var ephemeralDraftImages: [ImageAttachment] = []
@@ -2685,6 +2686,34 @@ final class AppStore: ObservableObject {
         personaModelOverridden = false
         refreshAppleAvailability()
         _ = persist()
+    }
+
+    /// Point d’entrée des contrôles rapides iOS 18+ (Centre de contrôle, Écran verrouillé, Bouton Action).
+    /// Ouvre un fil vierge, sélectionne le persona demandé le cas échéant, et précharge le modèle GGUF local
+    /// en arrière-plan sans bloquer la saisie.
+    func openFromQuickControl(personaName: String?, preloadLocalModel: Bool = true) {
+        newConversation()
+        if let rawName = personaName?.trimmingCharacters(in: .whitespacesAndNewlines), !rawName.isEmpty {
+            if let matched = personas.first(where: {
+                $0.name.compare(rawName, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+            }) {
+                _ = selectPersona(matched.id)
+            }
+        }
+        guard preloadLocalModel,
+              let profile = selectedServer, profile.isLocalLFM else {
+            quickControlLoadingModelName = nil
+            return
+        }
+        let modelID = profile.model
+        let displayName = LocalModelCatalog.all.first(where: { $0.id == modelID })?.name ?? modelID
+        let contextTokens = LocalModelCatalog.resolvedContextSize(profile.localContextTokens, modelID: modelID)
+        Task { [weak self] in
+            if await LocalModelRuntime.shared.loadedModelID() == modelID { return }
+            self?.quickControlLoadingModelName = displayName
+            defer { self?.quickControlLoadingModelName = nil }
+            try? await LocalModelRuntime.shared.prepare(modelID: modelID, useGPU: true, contextTokens: contextTokens)
+        }
     }
 
     func selectConversation(_ conversation: Conversation) {
