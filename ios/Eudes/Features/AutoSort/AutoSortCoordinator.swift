@@ -27,6 +27,7 @@ final class AutoSortCoordinator: ObservableObject {
     private var lastParentsSnapshot: [String: String?]?
     private let defaults: UserDefaults
     private var analysisTask: Task<AutoSortPlan, Error>?
+    private var analysisID: UUID?
     private var analysisUsesLocalGGUF = false
     private var analysisCancelledForThermal = false
     private var conditionsObserver: AnyCancellable?
@@ -100,11 +101,16 @@ final class AutoSortCoordinator: ObservableObject {
             try Task.checkCancellation()
             return plan
         }
+        let operationID = UUID()
+        analysisID = operationID
         analysisTask = task
         defer {
-            analysisTask = nil
-            analysisUsesLocalGGUF = false
-            analysisCancelledForThermal = false
+            if analysisID == operationID {
+                analysisID = nil
+                analysisTask = nil
+                analysisUsesLocalGGUF = false
+                analysisCancelledForThermal = false
+            }
         }
         do {
             let plan = try await withTaskCancellationHandler {
@@ -112,9 +118,11 @@ final class AutoSortCoordinator: ObservableObject {
             } onCancel: {
                 task.cancel()
             }
+            guard analysisID == operationID else { return }
             self.plan = plan
             state = .planReady
         } catch is CancellationError {
+            guard analysisID == operationID else { return }
             if analysisCancelledForThermal {
                 store.notice = LocalThermalGuard.criticalMessage
                 state = .error(LocalThermalGuard.criticalMessage)
@@ -122,11 +130,17 @@ final class AutoSortCoordinator: ObservableObject {
                 state = .idle
             }
         } catch {
+            guard analysisID == operationID else { return }
             state = .error(error.localizedDescription)
         }
     }
 
     func dismissPlan() {
+        analysisTask?.cancel()
+        analysisID = nil
+        analysisTask = nil
+        analysisUsesLocalGGUF = false
+        analysisCancelledForThermal = false
         plan = nil
         state = .idle
     }

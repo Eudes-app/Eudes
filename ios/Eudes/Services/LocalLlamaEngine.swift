@@ -361,15 +361,16 @@ actor LocalLlamaEngine {
         var pending = [UInt8]()
         var accounting = LocalAnswerAccounting(reasoningLimit: effectiveReasoning)
         let decodeStart = Date()
+        var livePolicy = policy
         for _ in 0..<outputLimit {
             try Task.checkCancellation()
             if accounting.outputTokens > 0, accounting.outputTokens % 32 == 0 {
-                let livePolicy = refreshPolicy()
-                if Self.shouldStopForLivePolicy(answerTokens: accounting.answerTokens,
-                                                maxTokens: maxTokens,
-                                                liveAnswerCap: livePolicy.answerCap) {
-                    break
-                }
+                livePolicy = refreshPolicy()
+            }
+            if Self.shouldStopForLivePolicy(answerTokens: accounting.answerTokens,
+                                            maxTokens: maxTokens,
+                                            liveAnswerCap: livePolicy.answerCap) {
+                break
             }
             let token = llama_sampler_sample(sampler, context, -1)
             if llama_vocab_is_eog(vocab, token) { break }
