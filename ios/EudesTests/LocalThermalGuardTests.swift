@@ -298,6 +298,61 @@ final class LocalThermalGuardTests: XCTestCase {
         XCTAssertEqual(fallback.selectedServer?.id, server.id)
         XCTAssertEqual(fallback.localThermalGuardState, .inactive)
     }
+
+    @MainActor
+    func testCriticalStateBlocksAuxiliaryLocalInference() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let suite = "EudesThermalAuxiliary." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { try? FileManager.default.removeItem(at: directory); defaults.removePersistentDomain(forName: suite) }
+        let local = ThermalGenerationFixture()
+        let conditions = FakeDeviceConditions(
+            DeviceConditionSnapshot(thermalState: .critical, batteryLevel: 0.8))
+        let store = AppStore(storageDirectory: directory, defaults: defaults,
+                             client: ForbiddenThermalNetwork(), localModelClient: local,
+                             appleAvailability: { .unsupportedOS }, readKey: { _ in "" },
+                             deviceConditions: conditions)
+        store.selectServer(ServerProfile.lfmTextID)
+        store.newConversation()
+        let conversationID = try XCTUnwrap(store.current?.id)
+
+        let improved = await store.improvePrompt("Bonjour le monde")
+        XCTAssertNil(improved)
+        XCTAssertEqual(store.notice, LocalThermalGuard.criticalMessage)
+
+        let compacted = await store.compactContext(conversationID: conversationID, retry: false)
+        XCTAssertFalse(compacted)
+        XCTAssertEqual(store.notice, LocalThermalGuard.criticalMessage)
+
+        do {
+            _ = try await store.planVoiceAction("Quelle heure est-il ?")
+            XCTFail("planVoiceAction doit être bloqué en état critique")
+        } catch EudesShortcutError.sendFailed {
+            XCTAssertEqual(store.notice, LocalThermalGuard.criticalMessage)
+        } catch {
+            XCTFail("Erreur inattendue : \(error)")
+        }
+
+        let sends = await local.sends
+        XCTAssertEqual(sends, 0)
+    }
+
+    func testLiveAnswerCapExcludesReasoningTokens() {
+        // Avec 480 tokens de raisonnement et 32 tokens de réponse visible,
+        // le plafond nominal (512) ne doit pas couper la réponse.
+        XCTAssertFalse(LocalLlamaEngine.shouldStopForLivePolicy(
+            answerTokens: 0, maxTokens: 512, liveAnswerCap: 1024))
+        XCTAssertFalse(LocalLlamaEngine.shouldStopForLivePolicy(
+            answerTokens: 32, maxTokens: 512, liveAnswerCap: 1024))
+        XCTAssertTrue(LocalLlamaEngine.shouldStopForLivePolicy(
+            answerTokens: 512, maxTokens: 512, liveAnswerCap: 1024))
+
+        // Après passage à un plafond réduit, la coupure s'applique aux tokens de réponse.
+        XCTAssertFalse(LocalLlamaEngine.shouldStopForLivePolicy(
+            answerTokens: 128, maxTokens: 512, liveAnswerCap: 256))
+        XCTAssertTrue(LocalLlamaEngine.shouldStopForLivePolicy(
+            answerTokens: 256, maxTokens: 512, liveAnswerCap: 256))
+    }
 }
 
 private struct ForbiddenThermalNetwork: EudesAPIClient {

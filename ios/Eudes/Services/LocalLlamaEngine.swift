@@ -313,6 +313,7 @@ actor LocalLlamaEngine {
         var output = ""
         var pending = [UInt8]()
         var outputTokens = 0
+        var answerTokens = 0
         var thinkingTokens = 0
         var closedThinking = false
         let decodeStart = Date()
@@ -320,8 +321,11 @@ actor LocalLlamaEngine {
             try Task.checkCancellation()
             if outputTokens > 0, outputTokens % 32 == 0 {
                 let livePolicy = refreshPolicy()
-                if outputTokens >= min(maxTokens, livePolicy.answerCap) { break }
+                if Self.shouldStopForLivePolicy(answerTokens: answerTokens, maxTokens: maxTokens, liveAnswerCap: livePolicy.answerCap) {
+                    break
+                }
             }
+            let startedOutsideThinking = effectiveReasoning == nil || closedThinking
             let token = llama_sampler_sample(sampler, context, -1)
             if llama_vocab_is_eog(vocab, token) { break }
             outputTokens += 1
@@ -381,8 +385,10 @@ actor LocalLlamaEngine {
                     }
                 } else if !"<think>".hasPrefix(trimmed) {
                     closedThinking = true
+                    answerTokens += 1
                 }
             }
+            if startedOutsideThinking { answerTokens += 1 }
             if outputTokens >= remaining { break }
         }
         llama_synchronize(context)
@@ -410,6 +416,10 @@ actor LocalLlamaEngine {
     /// Publie les mesures de la dernière réponse. Le journal ne reçoit une ligne que
     /// si quelque chose sort de la normale, ou si le traçage complet est activé :
     /// le tampon du journal est plafonné et ne doit pas être saturé par des mesures.
+    static func shouldStopForLivePolicy(answerTokens: Int, maxTokens: Int, liveAnswerCap: Int) -> Bool {
+        answerTokens >= max(1, min(maxTokens, liveAnswerCap))
+    }
+
     private func record(metricsForGeneration metrics: LocalGenerationMetrics) async {
         await MainActor.run { LocalEngineReport.shared.record(generation: metrics) }
         guard metrics.needsAttention || LocalEngineDiagnostics.tracesEveryGeneration else { return }
