@@ -23,6 +23,26 @@ final class DocumentAttachmentTests: XCTestCase {
         }
     }
 
+    /// A PDF whose page contains only a raster image of text, with no text layer.
+    private func scannedPDFData(text: String) -> Data {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 1224, height: 1584),
+                                           format: format).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 1224, height: 1584))
+            (text as NSString).draw(at: CGPoint(x: 90, y: 160),
+                                    withAttributes: [.font: UIFont.systemFont(ofSize: 72),
+                                                     .foregroundColor: UIColor.black])
+        }
+        let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 612, height: 792))
+        return renderer.pdfData { context in
+            context.beginPage()
+            image.draw(in: CGRect(x: 0, y: 0, width: 612, height: 792))
+        }
+    }
+
     // MARK: - Modèle
 
     func testDocumentTextIsDelimitedAndFramedAsData() {
@@ -144,6 +164,29 @@ final class DocumentAttachmentTests: XCTestCase {
         try pdfData(pages: 1, text: false).write(to: url)
         XCTAssertThrowsError(try DocumentImport.loadSync(url)) {
             XCTAssertEqual($0 as? DocumentAttachmentError, .scanned)
+        }
+    }
+
+    func testScannedPDFFallsBackToLocalOCR() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("scan-texte.pdf")
+        try scannedPDFData(text: "Décision jeudi").write(to: url)
+
+        let document = try DocumentImport.loadSync(url)
+        XCTAssertEqual(document.kind, .pdf)
+        XCTAssertEqual(document.pageCount, 1)
+        XCTAssertTrue(document.text.contains("--- page 1 ---"))
+        XCTAssertTrue(document.text.localizedCaseInsensitiveContains("jeudi"))
+    }
+
+    func testCorruptPDFIsRejected() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("corrompu.pdf")
+        try Data("%PDF-1.7\ncontenu invalide".utf8).write(to: url)
+        XCTAssertThrowsError(try DocumentImport.loadSync(url)) {
+            XCTAssertEqual($0 as? DocumentAttachmentError, .unreadable)
         }
     }
 
