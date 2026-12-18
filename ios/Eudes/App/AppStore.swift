@@ -169,6 +169,16 @@ enum PendingEphemeralExitAction: Equatable {
     case leaveToEmpty
     case startNewEphemeral
     case openConversation(Conversation)
+    case openQuickControl(personaID: UUID?, preloadLocalModel: Bool)
+}
+
+/// Résultat distinct d’une ouverture depuis un contrôle rapide : le fil peut être
+/// créé sans que le persona demandé ait pu être appliqué.
+enum QuickControlOpenOutcome: Equatable, Sendable {
+    case opened
+    case awaitingEphemeralDecision
+    case personaUnavailable
+    case personaNotApplied
 }
 
 @MainActor
@@ -184,6 +194,9 @@ final class AppStore: ObservableObject {
     @Published private(set) var ephemeralSessionID: UUID?
     @Published private var ephemeralConversation: Conversation?
     @Published private(set) var quickControlLoadingModelName: String?
+    private var quickControlLoadingToken: UUID?
+    private var conversationDrafts: [UUID: String] = [:]
+    @Published var composerDraft = ""
     @Published private var ephemeralRoute = EphemeralRoute()
     private var ephemeralSavedConversationID: UUID?
     @Published private var ephemeralDraftImages: [ImageAttachment] = []
@@ -287,6 +300,8 @@ final class AppStore: ObservableObject {
     @Published private(set) var personaModelOverridden = false
     @Published private(set) var personaSaveFailed = false
     static let personaSaveFailureMessage = "Les modifications de personas n’ont pas pu être enregistrées. L’historique et les autres réglages restent conservés."
+    static let quickControlPersonaUnavailableMessage = "Le persona configuré est introuvable. Ouvre Eudes pour vérifier les personas disponibles, puis reconfigure le contrôle rapide."
+    static let quickControlPersonaNotAppliedMessage = "Le persona demandé n’a pas pu être sélectionné pendant l’envoi. Réessaie depuis la conversation."
     static let personaMigrationFailureMessage = "Les personas n’ont pas encore pu être séparés de l’historique. Ils restent conservés ; la migration sera réessayée."
     static let personaUnavailableMessage = "Les personas enregistrés ne sont pas lisibles dans cette version. Ils restent conservés dans leur fichier et ne seront pas remplacés."
     static let personaQuarantinedMessage = "Les personas enregistrés étaient illisibles et ont été mis de côté. Les personas par défaut sont utilisés."
@@ -2673,13 +2688,24 @@ final class AppStore: ObservableObject {
         if !isEphemeralMode { _ = persist() }
     }
 
+    private func stashComposerDraft() {
+        guard !isEphemeralMode, let id = data.selectedConversationID else { return }
+        if composerDraft.isEmpty {
+            conversationDrafts.removeValue(forKey: id)
+        } else {
+            conversationDrafts[id] = composerDraft
+        }
+    }
+
     func newConversation() {
+        stashComposerDraft()
         restoredDraft = nil
         composerEntryID = UUID()
         resetModelLoading()
         stop(reason: .conversationChanged)
         clearEphemeralState()
         data.selectedConversationID = nil
+        composerDraft = ""
         draftWebSearchEnabled = false
         personaFallbackNotice = nil
         personaMissingModelID = nil
@@ -2689,40 +2715,91 @@ final class AppStore: ObservableObject {
     }
 
     /// Point d’entrée des contrôles rapides iOS 18+ (Centre de contrôle, Écran verrouillé, Bouton Action).
-    /// Ouvre un fil vierge, sélectionne le persona demandé le cas échéant, et précharge le modèle GGUF local
+    /// Confirme d’abord la sortie d’une conversation éphémère avec messages, ouvre un fil vierge,
+    /// sélectionne le persona demandé le cas échéant, et précharge le modèle GGUF local
     /// en arrière-plan sans bloquer la saisie.
-    func openFromQuickControl(personaName: String?, preloadLocalModel: Bool = true) {
-        newConversation()
-        if let rawName = personaName?.trimmingCharacters(in: .whitespacesAndNewlines), !rawName.isEmpty {
-            if let matched = personas.first(where: {
-                $0.name.compare(rawName, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
-            }) {
-                _ = selectPersona(matched.id)
+    @discardableResult
+    func openFromQuickControl(personaID: String? = nil, personaName: String? = nil,
+                              preloadLocalModel: Bool = true) -> QuickControlOpenOutcome {
+        let requestedID = personaID?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let requestedName = personaName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let nonEmptyID = requestedID.flatMap { $0.isEmpty ? nil : $0 }
+        let nonEmptyName = requestedName.flatMap { $0.isEmpty ? nil : $0 }
+        let matched: Persona?
+        if let nonEmptyID {
+            matched = UUID(uuidString: nonEmptyID).flatMap { id in
+                personas.first(where: { $0.id == id })
             }
+        } else if let nonEmptyName {
+            matched = personas.first(where: {
+                $0.name.compare(nonEmptyName, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+            })
+        } else {
+            matched = nil
         }
+        if nonEmptyID != nil || nonEmptyName != nil {
+            guard let matched else {
+                notice = Self.quickControlPersonaUnavailableMessage
+                return .personaUnavailable
+            }
+            return requestLeaveEphemeral(.openQuickControl(personaID: matched.id,
+                                                           preloadLocalModel: preloadLocalModel))
+                ?? .awaitingEphemeralDecision
+        }
+        return requestLeaveEphemeral(.openQuickControl(personaID: nil,
+                                                       preloadLocalModel: preloadLocalModel))
+            ?? .awaitingEphemeralDecision
+    }
+
+    private func openQuickControlNow(personaID: UUID?, preloadLocalModel: Bool) -> QuickControlOpenOutcome {
+        newConversation()
+        if let personaID, !selectPersona(personaID) {
+            if notice == nil { notice = Self.quickControlPersonaNotAppliedMessage }
+            return .personaNotApplied
+        }
+        scheduleQuickControlModelPreload(preloadLocalModel: preloadLocalModel)
+        return .opened
+    }
+
+    private func scheduleQuickControlModelPreload(preloadLocalModel: Bool) {
+        let token = UUID()
+        quickControlLoadingToken = token
         guard preloadLocalModel,
               let profile = selectedServer, profile.isLocalLFM else {
             quickControlLoadingModelName = nil
+            quickControlLoadingToken = nil
             return
         }
         let modelID = profile.model
-        let displayName = LocalModelCatalog.all.first(where: { $0.id == modelID })?.name ?? modelID
+        let displayName = LocalModelCatalog.models.first(where: { $0.id == modelID })?.title ?? modelID
         let contextTokens = LocalModelCatalog.resolvedContextSize(profile.localContextTokens, modelID: modelID)
         Task { [weak self] in
-            if await LocalModelRuntime.shared.loadedModelID() == modelID { return }
-            self?.quickControlLoadingModelName = displayName
-            defer { self?.quickControlLoadingModelName = nil }
+            guard let self else { return }
+            if await LocalModelRuntime.shared.loadedModelID() == modelID {
+                guard self.quickControlLoadingToken == token else { return }
+                self.quickControlLoadingModelName = nil
+                self.quickControlLoadingToken = nil
+                return
+            }
+            guard self.quickControlLoadingToken == token else { return }
+            self.quickControlLoadingModelName = displayName
             try? await LocalModelRuntime.shared.prepare(modelID: modelID, useGPU: true, contextTokens: contextTokens)
+            guard self.quickControlLoadingToken == token else { return }
+            self.quickControlLoadingModelName = nil
+            self.quickControlLoadingToken = nil
         }
     }
 
     func selectConversation(_ conversation: Conversation) {
+        stashComposerDraft()
+        let restored = conversationDrafts[conversation.id] ?? ""
         restoredDraft = nil
         composerEntryID = UUID()
         resetModelLoading()
         stop(reason: .conversationChanged)
         clearEphemeralState()
         data.selectedConversationID = conversation.id
+        composerDraft = restored
         draftWebSearchEnabled = false
         data.selectedServerID = conversation.serverID
         data.selectedPersonaID = conversation.personaID
@@ -2739,6 +2816,8 @@ final class AppStore: ObservableObject {
 
     /// Ouvre une conversation éphémère en mémoire uniquement, jamais écrite dans `workspace.json`.
     func startEphemeralConversation() {
+        stashComposerDraft()
+        composerDraft = ""
         composerEntryID = UUID()
         resetModelLoading()
         stop(reason: .conversationChanged)
@@ -2762,6 +2841,7 @@ final class AppStore: ObservableObject {
     /// Purge la conversation éphémère en mémoire et revient à une conversation normale vide.
     func discardEphemeralConversation() {
         guard isEphemeralMode else { return }
+        composerDraft = ""
         composerEntryID = UUID()
         resetModelLoading()
         stop(reason: .conversationChanged)
@@ -2808,50 +2888,62 @@ final class AppStore: ObservableObject {
         clearEphemeralState()
         // Le composeur repart de zéro : un résultat d’amélioration lancé dans la
         // session éphémère ne doit pas réapparaître dans un brouillon normal.
+        composerDraft = ""
         composerEntryID = UUID()
         syncSiriConfiguration()
         return true
     }
 
     /// Demande de quitter le mode éphémère : confirme uniquement si au moins un message existe.
-    func requestLeaveEphemeral(_ action: PendingEphemeralExitAction) {
+    @discardableResult
+    func requestLeaveEphemeral(_ action: PendingEphemeralExitAction) -> QuickControlOpenOutcome? {
         if hasEphemeralMessages {
             pendingEphemeralExit = action
-        } else {
-            performEphemeralExit(action, saveFirst: false)
+            return nil
         }
+        return performEphemeralExit(action, saveFirst: false)
     }
 
     func confirmEphemeralExit(saveFirst: Bool) {
         guard let action = pendingEphemeralExit else { return }
         pendingEphemeralExit = nil
-        performEphemeralExit(action, saveFirst: saveFirst)
+        _ = performEphemeralExit(action, saveFirst: saveFirst)
     }
 
     func cancelEphemeralExit() {
         pendingEphemeralExit = nil
     }
 
-    private func performEphemeralExit(_ action: PendingEphemeralExitAction, saveFirst: Bool) {
+    @discardableResult
+    private func performEphemeralExit(_ action: PendingEphemeralExitAction,
+                                      saveFirst: Bool) -> QuickControlOpenOutcome? {
         if saveFirst {
-            guard saveEphemeralConversationToHistory() else { return }
+            guard saveEphemeralConversationToHistory() else { return nil }
             switch action {
             case .leaveToEmpty:
-                break
+                return nil
             case .startNewEphemeral:
                 startEphemeralConversation()
+                return nil
             case .openConversation(let conversation):
                 selectConversation(conversation)
+                return nil
+            case .openQuickControl(let personaID, let preloadLocalModel):
+                return openQuickControlNow(personaID: personaID, preloadLocalModel: preloadLocalModel)
             }
-            return
         }
         switch action {
         case .leaveToEmpty:
             if isEphemeralMode { discardEphemeralConversation() } else { newConversation() }
+            return nil
         case .startNewEphemeral:
             startEphemeralConversation()
+            return nil
         case .openConversation(let conversation):
             selectConversation(conversation)
+            return nil
+        case .openQuickControl(let personaID, let preloadLocalModel):
+            return openQuickControlNow(personaID: personaID, preloadLocalModel: preloadLocalModel)
         }
     }
 

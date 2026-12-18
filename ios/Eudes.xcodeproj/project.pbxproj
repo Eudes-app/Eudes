@@ -53,8 +53,8 @@
 		DA6900000000000000000003 /* Eudes/Shared/VoiceActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6900000000000000000001 /* Eudes/Shared/VoiceActivityAttributes.swift */; };
 		DA6900000000000000000005 /* Eudes/Shared/StopEudesVoiceIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6900000000000000000004 /* Eudes/Shared/StopEudesVoiceIntent.swift */; };
 		DA6900000000000000000006 /* Eudes/Shared/StopEudesVoiceIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6900000000000000000004 /* Eudes/Shared/StopEudesVoiceIntent.swift */; };
-		DA6900000000000000000008 /* Eudes/Shared/QuickControlIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6900000000000000000007 /* Eudes/Shared/QuickControlIntents.swift */; };
-		DA6900000000000000000009 /* Eudes/Shared/QuickControlIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6900000000000000000007 /* Eudes/Shared/QuickControlIntents.swift */; };
+		DA6900000000000000000023 /* Eudes/Shared/QuickControlIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6900000000000000000022 /* Eudes/Shared/QuickControlIntents.swift */; };
+		DA6900000000000000000024 /* Eudes/Shared/QuickControlIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6900000000000000000022 /* Eudes/Shared/QuickControlIntents.swift */; };
 		DA6900000000000000000008 /* Eudes/Services/VoiceActivityController.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6900000000000000000007 /* Eudes/Services/VoiceActivityController.swift */; };
 		DA690000000000000000000A /* Eudes/Services/BackgroundVoiceSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6900000000000000000009 /* Eudes/Services/BackgroundVoiceSession.swift */; };
 		DA690000000000000000000C /* Eudes/Services/BackgroundVoiceAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA690000000000000000000B /* Eudes/Services/BackgroundVoiceAudio.swift */; };
@@ -184,7 +184,7 @@
 		D8FA2F47F3E7EC43D47ECE54 /* Eudes/App/AppStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/App/AppStore.swift; sourceTree = SOURCE_ROOT; };
 		DA6900000000000000000001 /* Eudes/Shared/VoiceActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Shared/VoiceActivityAttributes.swift; sourceTree = SOURCE_ROOT; };
 		DA6900000000000000000004 /* Eudes/Shared/StopEudesVoiceIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Shared/StopEudesVoiceIntent.swift; sourceTree = SOURCE_ROOT; };
-		DA6900000000000000000007 /* Eudes/Shared/QuickControlIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Shared/QuickControlIntents.swift; sourceTree = SOURCE_ROOT; };
+		DA6900000000000000000022 /* Eudes/Shared/QuickControlIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Shared/QuickControlIntents.swift; sourceTree = SOURCE_ROOT; };
 		DA6900000000000000000007 /* Eudes/Services/VoiceActivityController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/VoiceActivityController.swift; sourceTree = SOURCE_ROOT; };
 		DA6900000000000000000009 /* Eudes/Services/BackgroundVoiceSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/BackgroundVoiceSession.swift; sourceTree = SOURCE_ROOT; };
 		DA690000000000000000000B /* Eudes/Services/BackgroundVoiceAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/BackgroundVoiceAudio.swift; sourceTree = SOURCE_ROOT; };
@@ -458,7 +458,7 @@
 			children = (
 				DA6900000000000000000001 /* Eudes/Shared/VoiceActivityAttributes.swift */,
 				DA6900000000000000000004 /* Eudes/Shared/StopEudesVoiceIntent.swift */,
-				DA6900000000000000000007 /* Eudes/Shared/QuickControlIntents.swift */,
+				DA6900000000000000000022 /* Eudes/Shared/QuickControlIntents.swift */,
 			);
 			name = Shared;
 			sourceTree = "<group>";
@@ -646,7 +646,7 @@
 				DA6900000000000000000002 /* Eudes/Shared/VoiceActivityAttributes.swift in Sources */,
 				F03811FB309865AB00FF8BDE /* WebSearchClient.swift in Sources */,
 				DA6900000000000000000005 /* Eudes/Shared/StopEudesVoiceIntent.swift in Sources */,
-				DA6900000000000000000008 /* Eudes/Shared/QuickControlIntents.swift in Sources */,
+				DA6900000000000000000023 /* Eudes/Shared/QuickControlIntents.swift in Sources */,
 				DA6900000000000000000008 /* Eudes/Services/VoiceActivityController.swift in Sources */,
 				DA690000000000000000000A /* Eudes/Services/BackgroundVoiceSession.swift in Sources */,
 				F0DBAE3B30991E8C00C48281 /* WebResearchModelClient.swift in Sources */,
@@ -666,7 +666,7 @@
 			files = (
 				DA6900000000000000000003 /* Eudes/Shared/VoiceActivityAttributes.swift in Sources */,
 				DA6900000000000000000006 /* Eudes/Shared/StopEudesVoiceIntent.swift in Sources */,
-				DA6900000000000000000009 /* Eudes/Shared/QuickControlIntents.swift in Sources */,
+				DA6900000000000000000024 /* Eudes/Shared/QuickControlIntents.swift in Sources */,
 				DA6900000000000000000012 /* EudesVoiceWidget/EudesVoiceWidget.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
