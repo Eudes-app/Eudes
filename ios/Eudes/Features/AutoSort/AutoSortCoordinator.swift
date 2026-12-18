@@ -39,9 +39,9 @@ final class AutoSortCoordinator: ObservableObject {
         self.defaults = defaults
         self.settings = AutoSortSettings.load(defaults)
         conditionsObserver = store.$deviceConditions
-            .sink { [weak self] snapshot in
+            .sink { [weak self] _ in
                 Task { @MainActor [weak self] in
-                    self?.deviceConditionsDidChange(snapshot)
+                    self?.deviceConditionsDidChange()
                 }
             }
     }
@@ -63,9 +63,9 @@ final class AutoSortCoordinator: ObservableObject {
         settings.save(defaults)
     }
 
-    private func deviceConditionsDidChange(_ snapshot: DeviceConditionSnapshot) {
+    private func deviceConditionsDidChange() {
         guard analysisUsesLocalGGUF, analysisTask != nil,
-              LocalThermalGuard.evaluate(conditions: snapshot, isLocalGGUFActive: true).interruptsGeneration else { return }
+              LocalThermalGuard.evaluate(conditions: store.deviceConditions, isLocalGGUFActive: true).interruptsGeneration else { return }
         analysisCancelledForThermal = true
         analysisTask?.cancel()
     }
@@ -119,6 +119,11 @@ final class AutoSortCoordinator: ObservableObject {
                 task.cancel()
             }
             guard analysisID == operationID else { return }
+            if analysisCancelledForThermal {
+                store.notice = LocalThermalGuard.criticalMessage
+                state = .error(LocalThermalGuard.criticalMessage)
+                return
+            }
             self.plan = plan
             state = .planReady
         } catch is CancellationError {
