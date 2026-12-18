@@ -98,12 +98,15 @@ enum DocumentImport {
     private static func ocrText(for page: PDFPage) -> String {
         autoreleasepool { () -> String in
             guard let pageRef = page.pageRef else { return "" }
-            let box = pageRef.getBoxRect(.mediaBox)
+            let box = pageRef.getBoxRect(.cropBox)
             let longestSide = max(box.width, box.height)
             guard longestSide > 0 else { return "" }
+            let quarterTurn = pageRef.rotationAngle % 180 != 0
             let scale = min(4, CGFloat(maxOCRDimension) / longestSide)
-            let width = max(1, Int((box.width * scale).rounded(.up)))
-            let height = max(1, Int((box.height * scale).rounded(.up)))
+            let drawnWidth = quarterTurn ? box.height : box.width
+            let drawnHeight = quarterTurn ? box.width : box.height
+            let width = max(1, Int((drawnWidth * scale).rounded(.up)))
+            let height = max(1, Int((drawnHeight * scale).rounded(.up)))
             guard let context = CGContext(data: nil, width: width, height: height,
                                           bitsPerComponent: 8, bytesPerRow: 0,
                                           space: CGColorSpaceCreateDeviceRGB(),
@@ -113,8 +116,9 @@ enum DocumentImport {
             context.setFillColor(CGColor(gray: 1, alpha: 1))
             context.fill(CGRect(x: 0, y: 0, width: width, height: height))
             let target = CGRect(x: 0, y: 0, width: width, height: height)
-            context.concatenate(pageRef.getDrawingTransform(.mediaBox, rect: target, rotate: 0,
+            context.concatenate(pageRef.getDrawingTransform(.cropBox, rect: target, rotate: 0,
                                                              preserveAspectRatio: true))
+            context.clip(to: box)
             context.drawPDFPage(pageRef)
             guard let image = context.makeImage() else { return "" }
 
