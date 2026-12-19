@@ -1,4 +1,5 @@
 import XCTest
+import AppIntents
 @testable import Eudes
 
 @MainActor
@@ -240,6 +241,92 @@ final class QuickControlIntentsTests: XCTestCase {
         store.newConversation()
         store.selectConversation(conversation)
         XCTAssertEqual(store.composerDraft, "")
+    }
+
+    func testOpenFromQuickControlPreservesBlankThreadDraft() throws {
+        let fixture = try makeStore()
+        defer { cleanUp(fixture) }
+        let store = fixture.store
+        store.composerDraft = "Brouillon du fil vierge"
+
+        let outcome = store.openFromQuickControl(preloadLocalModel: false)
+
+        XCTAssertEqual(outcome, .opened)
+        XCTAssertNil(store.data.selectedConversationID)
+        XCTAssertEqual(store.composerDraft, "")
+        XCTAssertTrue(store.restoreBlankConversationDraft())
+        XCTAssertEqual(store.composerDraft, "Brouillon du fil vierge")
+        XCTAssertFalse(store.restoreBlankConversationDraft())
+    }
+
+    func testAnswerShortcutPreservesBlankThreadDraft() async throws {
+        let profile = ServerProfile(name: "Fixture", baseURL: "https://example.invalid/v1", model: "alpha")
+        var data = AppData()
+        data.servers = [profile]
+        data.selectedServerID = profile.id
+        let fixture = try makeStore(data: data)
+        defer { cleanUp(fixture) }
+        let store = fixture.store
+        store.composerDraft = "Brouillon du fil vierge"
+
+        _ = try await store.answerShortcut("Question vocale")
+
+        XCTAssertNotNil(store.data.selectedConversationID)
+        XCTAssertEqual(store.composerDraft, "")
+        store.newConversation()
+        XCTAssertEqual(store.composerDraft, "")
+        XCTAssertTrue(store.restoreBlankConversationDraft())
+        XCTAssertEqual(store.composerDraft, "Brouillon du fil vierge")
+    }
+
+    func testReplaceAllDataKeepsEphemeralComposerDraft() throws {
+        let profile = ServerProfile(name: "Fixture", baseURL: "https://example.invalid/v1", model: "alpha")
+        var data = AppData()
+        data.servers = [profile]
+        data.selectedServerID = profile.id
+        let fixture = try makeStore(data: data)
+        defer { cleanUp(fixture) }
+        let store = fixture.store
+        store.startEphemeralConversation()
+        store.composerDraft = "Brouillon éphémère"
+        var imported = AppData()
+        imported.servers = [profile]
+        imported.selectedServerID = profile.id
+
+        XCTAssertTrue(store.replaceAllData(imported))
+        XCTAssertTrue(store.isEphemeralMode)
+        XCTAssertEqual(store.composerDraft, "Brouillon éphémère")
+    }
+
+    func testOpenNewConversationIntentReportsAwaitingEphemeralDecision() async throws {
+        let profile = ServerProfile(name: "Fixture", baseURL: "https://example.invalid/v1", model: "alpha")
+        var data = AppData()
+        data.servers = [profile]
+        data.selectedServerID = profile.id
+        let fixture = try makeStore(data: data)
+        defer { cleanUp(fixture) }
+        let store = fixture.store
+        store.startEphemeralConversation()
+        let sent = await store.sendChecked("Question temporaire")
+        XCTAssertTrue(sent)
+        for _ in 0..<1000 where store.isGenerating { await Task.yield() }
+        XCTAssertTrue(store.hasEphemeralMessages)
+        AppDependencyManager.shared.add(dependency: store)
+
+        let intent = OpenNewConversationIntent()
+        do {
+            _ = try await intent.perform()
+            XCTFail("Expected awaitingEphemeralDecision")
+        } catch let error as QuickControlOpenError {
+            switch error {
+            case .awaitingEphemeralDecision:
+                break
+            default:
+                XCTFail("Unexpected error \(error)")
+            }
+        } catch {
+            XCTFail("Unexpected error \(error)")
+        }
     }
 
     func testAwaitingEphemeralDecisionErrorIsReported() {

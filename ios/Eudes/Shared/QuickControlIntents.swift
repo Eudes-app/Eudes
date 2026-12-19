@@ -21,7 +21,7 @@ enum QuickControlOpenError: Error, LocalizedError {
         case .personaNotApplied:
             return "Le persona demandé n’a pas pu être sélectionné pendant l’envoi. Réessaie depuis la conversation."
         case .awaitingEphemeralDecision:
-            return "Confirme la sortie de la conversation éphémère dans Eudes pour ouvrir le persona."
+            return "Confirme la sortie de la conversation éphémère dans Eudes pour continuer."
         }
     }
 }
@@ -73,8 +73,18 @@ struct OpenNewConversationIntent: AppIntent {
         #if EUDES_WIDGET_EXTENSION
         throw QuickControlUnavailable()
         #else
-        _ = await MainActor.run {
+        let outcome = await MainActor.run {
             store.openFromQuickControl()
+        }
+        switch outcome {
+        case .awaitingEphemeralDecision:
+            throw QuickControlOpenError.awaitingEphemeralDecision
+        case .personaUnavailable:
+            throw QuickControlOpenError.personaUnavailable
+        case .personaNotApplied:
+            throw QuickControlOpenError.personaNotApplied
+        case .opened:
+            break
         }
         #endif
         return .result()
