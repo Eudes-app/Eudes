@@ -660,7 +660,10 @@
       return;
     }
     if (currentState === 'streaming') {
-      voQuote.textContent = '« Eudes réfléchit, 3 secondes écoulées. »';
+      const expanded = thinkBox.classList.contains('open');
+      voQuote.textContent = expanded
+        ? '« Eudes réfléchit, 3 secondes écoulées, déplié. Touchez deux fois pour replier. »'
+        : '« Eudes réfléchit, 3 secondes écoulées, replié. Touchez deux fois pour ouvrir. »';
     } else if (thinkBox.classList.contains('open')) {
       voQuote.textContent = '« Raisonnement, 4 secondes, déplié. Touchez deux fois pour replier. »';
     } else {
