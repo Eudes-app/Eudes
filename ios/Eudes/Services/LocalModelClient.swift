@@ -73,7 +73,7 @@ struct LocalModelPrompt: Sendable {
 /// LFM3 may emit an explicit thinking section. Separate it before forwarding
 /// snapshots so Siri does not speak internal reasoning.
 enum LocalModelOutput {
-    private static let openTag = " thinking"
+    private static let openTag = "<think>"
     private static let closeTag = "</think>"
 
     static func split(_ snapshot: String) -> (text: String, reasoning: String) {
