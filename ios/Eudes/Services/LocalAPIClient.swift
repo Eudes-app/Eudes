@@ -536,7 +536,7 @@ struct LocalAPIClient: EudesAPIClient {
             let visibleText = ("<think>".hasPrefix(trimmedRaw) && trimmedRaw.count < "<think>".count) ? rawText : split.text
             let visibleReasoning = rawReasoning.isEmpty ? split.reasoning : (split.reasoning.isEmpty ? rawReasoning : rawReasoning + split.reasoning)
             if !visibleText.isEmpty && visibleText != lastSentText { await onText(visibleText) }
-            if !visibleReasoning.isEmpty && visibleReasoning != lastSentReasoning { await onReasoning(visibleReasoning) }
+            if visibleReasoning != lastSentReasoning { await onReasoning(visibleReasoning) }
             if !(error is CancellationError) {
                 DiagnosticLog.record(error, context: "flux interrompu")
             }
@@ -547,7 +547,7 @@ struct LocalAPIClient: EudesAPIClient {
         let visibleText = ("<think>".hasPrefix(trimmedRaw) && trimmedRaw.count < "<think>".count) ? rawText : split.text
         let visibleReasoning = rawReasoning.isEmpty ? split.reasoning : (split.reasoning.isEmpty ? rawReasoning : rawReasoning + split.reasoning)
         if !visibleText.isEmpty && visibleText != lastSentText { await onText(visibleText) }
-        if !visibleReasoning.isEmpty && visibleReasoning != lastSentReasoning { await onReasoning(visibleReasoning) }
+        if visibleReasoning != lastSentReasoning { await onReasoning(visibleReasoning) }
         guard finished else { throw EudesError.truncatedStream }
         if let usage { await onUsage(usage) }
         if outputLimitReached { throw EudesError.outputLimitReached }
