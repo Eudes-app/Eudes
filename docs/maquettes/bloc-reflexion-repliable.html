@@ -1,0 +1,737 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Maquette Eudes — Bloc de réflexion repliable</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif);
+    color: var(--foreground, #111827);
+    line-height: 1.45;
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 385px) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+  }
+  @media (max-width: 680px) {
+    .layout { grid-template-columns: 1fr; }
+  }
+
+  .controls {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .seg-btn {
+    appearance: none;
+    border: 1px solid var(--border, #e5e7eb);
+    background: var(--card, #ffffff);
+    color: var(--muted-foreground, #6b7280);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 6px 11px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .seg-btn:hover { color: var(--foreground, #111827); border-color: var(--foreground, #111827); }
+  .seg-btn.active {
+    background: var(--primary, #2563eb);
+    color: var(--primary-foreground, #ffffff);
+    border-color: var(--primary, #2563eb);
+  }
+
+  .phone {
+    background: var(--card, #ffffff);
+    border: 1px solid var(--border, #e5e7eb);
+    border-radius: 34px;
+    padding: 14px;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.12);
+  }
+  .phone-screen {
+    background: var(--background, #f9fafb);
+    border: 1px solid var(--border, #e5e7eb);
+    border-radius: 24px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .status-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 18px 6px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted-foreground, #6b7280);
+  }
+  .notch {
+    width: 76px;
+    height: 18px;
+    background: var(--border, #e5e7eb);
+    border-radius: 999px;
+    opacity: 0.55;
+  }
+  .nav-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 16px 10px;
+    border-bottom: 1px solid var(--border, #e5e7eb);
+  }
+  .nav-title {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .nav-title strong { font-size: 13px; letter-spacing: 0.02em; }
+  .nav-title span { font-size: 11px; color: var(--muted-foreground, #6b7280); }
+  .nav-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted-foreground, #6b7280);
+    font-size: 14px;
+  }
+
+  .chat-body {
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+  }
+  .user-row {
+    display: flex;
+    justify-content: flex-end;
+  }
+  .user-bubble {
+    background: var(--secondary, #f3f4f6);
+    color: var(--foreground, #111827);
+    padding: 10px 14px;
+    border-radius: 18px;
+    font-size: 13.5px;
+    max-width: 84%;
+  }
+
+  .assistant-msg {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .assistant-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: var(--muted-foreground, #6b7280);
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .brand-mark {
+    width: 22px;
+    height: 22px;
+    border-radius: 7px;
+    background: var(--primary, #2563eb);
+    color: var(--primary-foreground, #ffffff);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .brand-name {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+  }
+  .copy-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    font-size: 11.5px;
+    color: var(--muted-foreground, #6b7280);
+    cursor: pointer;
+    padding: 3px 7px;
+    border-radius: 6px;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .copy-btn:hover { background: var(--muted, #f3f4f6); color: var(--foreground, #111827); }
+  .copy-btn.copied { color: var(--success, #16a34a); font-weight: 600; }
+
+  .think-box {
+    border: 1px solid var(--border, #e5e7eb);
+    background: var(--muted, #f3f4f6);
+    border-radius: 12px;
+    overflow: hidden;
+    transition: border-color 0.2s ease;
+  }
+  .think-box.streaming {
+    border-color: var(--primary, #2563eb);
+  }
+  .think-trigger {
+    width: 100%;
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--foreground, #111827);
+    padding: 9px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+    text-align: left;
+  }
+  .think-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .think-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--primary, #2563eb);
+    flex-shrink: 0;
+  }
+  .think-dot.pulse {
+    animation: pulse 1.3s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.35; transform: scale(0.75); }
+  }
+  .think-label {
+    font-size: 12.5px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .think-meta {
+    font-size: 11.5px;
+    color: var(--muted-foreground, #6b7280);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .think-chevron {
+    font-size: 11px;
+    color: var(--muted-foreground, #6b7280);
+    transition: transform 0.2s ease;
+    flex-shrink: 0;
+  }
+  .think-box.open .think-chevron {
+    transform: rotate(90deg);
+  }
+
+  .stream-preview {
+    display: none;
+    padding: 0 12px 9px 28px;
+    font-size: 11.5px;
+    color: var(--muted-foreground, #6b7280);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .think-box.streaming:not(.open) .stream-preview {
+    display: block;
+  }
+
+  .think-content {
+    display: none;
+    padding: 0 12px 10px;
+  }
+  .think-box.open .think-content {
+    display: block;
+  }
+  .think-inner {
+    border-left: 2px solid var(--border, #e5e7eb);
+    padding-left: 10px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--muted-foreground, #6b7280);
+  }
+  .think-inner p + p { margin-top: 6px; }
+  .think-cursor {
+    display: inline-block;
+    width: 6px;
+    height: 12px;
+    background: var(--primary, #2563eb);
+    vertical-align: -2px;
+    margin-left: 2px;
+    animation: blink 0.9s steps(1) infinite;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  .think-footer {
+    margin-top: 8px;
+    padding-top: 7px;
+    border-top: 1px dashed var(--border, #e5e7eb);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--muted-foreground, #6b7280);
+  }
+  .mini-btn {
+    appearance: none;
+    border: 1px solid var(--border, #e5e7eb);
+    background: var(--card, #ffffff);
+    color: var(--foreground, #111827);
+    font-size: 10.5px;
+    padding: 2px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .mini-btn:hover { border-color: var(--primary, #2563eb); }
+
+  .answer-text {
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: var(--foreground, #111827);
+  }
+  .answer-text p + p { margin-top: 8px; }
+  .answer-text ul { margin: 6px 0 0 18px; }
+  .answer-text li + li { margin-top: 4px; }
+
+  .badge-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-top: 2px;
+  }
+  .badge {
+    font-size: 10.5px;
+    color: var(--muted-foreground, #6b7280);
+    background: var(--muted, #f3f4f6);
+    border: 1px solid var(--border, #e5e7eb);
+    padding: 3px 8px;
+    border-radius: 999px;
+  }
+  .badge.saved {
+    color: var(--success, #16a34a);
+    border-color: color-mix(in srgb, var(--success, #16a34a) 35%, var(--border, #e5e7eb));
+  }
+
+  .input-bar {
+    margin: 0 12px 12px;
+    padding: 8px 10px 8px 14px;
+    border-radius: 999px;
+    border: 1px solid var(--border, #e5e7eb);
+    background: var(--card, #ffffff);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12.5px;
+    color: var(--muted-foreground, #6b7280);
+  }
+  .send-dot {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--primary, #2563eb);
+    color: var(--primary-foreground, #ffffff);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  .side-col {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .info-card {
+    background: var(--card, #ffffff);
+    border: 1px solid var(--border, #e5e7eb);
+    border-radius: var(--radius, 12px);
+    padding: 16px;
+  }
+  .info-card h3 {
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 10px;
+  }
+
+  .pref-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .pref-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .pref-text strong {
+    display: block;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .pref-text span {
+    font-size: 11px;
+    color: var(--muted-foreground, #6b7280);
+  }
+  .switch {
+    position: relative;
+    width: 38px;
+    height: 22px;
+    flex-shrink: 0;
+  }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute;
+    inset: 0;
+    background: var(--border, #e5e7eb);
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.2s ease;
+  }
+  .slider::before {
+    content: "";
+    position: absolute;
+    width: 16px;
+    height: 16px;
+    left: 3px;
+    top: 3px;
+    background: var(--background, #ffffff);
+    border-radius: 50%;
+    transition: transform 0.2s ease;
+  }
+  .switch input:checked + .slider { background: var(--primary, #2563eb); }
+  .switch input:checked + .slider::before { transform: translateX(16px); }
+  .switch input:focus-visible + .slider {
+    outline: 2px solid var(--primary, #2563eb);
+    outline-offset: 2px;
+  }
+
+  .vo-box {
+    background: var(--muted, #f3f4f6);
+    border: 1px solid var(--border, #e5e7eb);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 12px;
+    color: var(--foreground, #111827);
+  }
+  .vo-label {
+    font-size: 10.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted-foreground, #6b7280);
+    margin-bottom: 4px;
+  }
+  .vo-quote {
+    font-style: italic;
+  }
+
+  .bar-group {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .bar-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .bar-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11.5px;
+  }
+  .bar-label span:first-child { color: var(--muted-foreground, #6b7280); }
+  .bar-label strong { font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; }
+  .bar-track {
+    height: 9px;
+    border-radius: 999px;
+    background: var(--muted, #f3f4f6);
+    overflow: hidden;
+    display: flex;
+  }
+  .seg-prompt { background: var(--chart-1, #3b82f6); }
+  .seg-think { background: var(--warning, #f59e0b); }
+  .seg-answer { background: var(--success, #16a34a); }
+
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<div class="controls" role="group" aria-label="États du bloc de réflexion">
+  <button class="seg-btn active" data-state="collapsed" type="button">1. Terminé (replié)</button>
+  <button class="seg-btn" data-state="expanded" type="button">2. Terminé (déplié)</button>
+  <button class="seg-btn" data-state="streaming" type="button">3. En cours (aperçu 1 ligne)</button>
+</div>
+
+<div class="layout">
+  <div class="phone">
+    <div class="phone-screen">
+      <div class="status-bar">
+        <span>9:41</span>
+        <div class="notch"></div>
+        <span>5G · 100%</span>
+      </div>
+      <div class="nav-bar">
+        <div class="nav-icon">☰</div>
+        <div class="nav-title">
+          <strong>Eudes</strong>
+          <span>Qwen3.5-4B · Sur l'iPhone</span>
+        </div>
+        <div class="nav-icon">＋</div>
+      </div>
+
+      <div class="chat-body">
+        <div class="user-row">
+          <div class="user-bubble">
+            Comment conserver du basilic frais plus longtemps ?
+          </div>
+        </div>
+
+        <div class="assistant-msg">
+          <div class="assistant-head">
+            <div class="brand">
+              <div class="brand-mark">E</div>
+              <span class="brand-name">EUDES</span>
+            </div>
+            <button class="copy-btn" id="copyMainBtn" type="button" title="Copier uniquement la réponse finale">Copier</button>
+          </div>
+
+          <div class="think-box" id="thinkBox">
+            <button class="think-trigger" id="thinkTrigger" type="button" aria-expanded="false">
+              <div class="think-left">
+                <span class="think-dot" id="thinkDot"></span>
+                <span class="think-label" id="thinkLabel">Voir le raisonnement</span>
+                <span class="think-meta" id="thinkMeta">· 4 s</span>
+              </div>
+              <span class="think-chevron">▸</span>
+            </button>
+            <div class="stream-preview" id="streamPreview" aria-hidden="true">
+              Éviter le frigo car le froid noircit les feuilles…
+            </div>
+            <div class="think-content">
+              <div class="think-inner">
+                <p>Le basilic craint le froid : le réfrigérateur fait noircir ses feuilles rapidement.</p>
+                <p>Meilleure méthode simple : couper les tiges et le mettre dans un verre d'eau à température ambiante, comme un bouquet, loin du soleil direct.</p>
+                <p>Option longue durée : congeler les feuilles dans un peu d'huile d'olive.<span class="think-cursor" id="thinkCursor" style="display:none"></span></p>
+              </div>
+              <div class="think-footer">
+                <span>Raisonnement séparé non renvoyé au tour suivant</span>
+                <button class="mini-btn" id="copyThinkBtn" type="button">Copier</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="answer-text" id="answerText">
+            <p>Le secret, c’est d’<strong>éviter le réfrigérateur</strong> (le froid noircit les feuilles) :</p>
+            <ul>
+              <li><strong>Comme un bouquet</strong> : coupez le bas des tiges et placez-les dans un verre d’eau à température ambiante, à l’abri du soleil direct.</li>
+              <li><strong>Pour plusieurs semaines</strong> : ciselez les feuilles et congelez-les dans un bac à glaçons avec un filet d’huile d’olive.</li>
+            </ul>
+          </div>
+
+          <div class="badge-row" id="badgeRow">
+            <span class="badge">Sur l'iPhone · Qwen3.5</span>
+            <span class="badge saved hidden" id="techBadge">−184 tokens au tour suivant</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="input-bar">
+        <span>Écrire à Eudes…</span>
+        <div class="send-dot">↑</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="side-col">
+    <div class="info-card">
+      <h3>Préférences (test en direct)</h3>
+      <div class="pref-list">
+        <label class="pref-row">
+          <div class="pref-text">
+            <strong>Afficher le raisonnement</strong>
+            <span>Masque complètement le bloc pour ceux qui n'en veulent pas</span>
+          </div>
+          <span class="switch">
+            <input type="checkbox" id="prefShowReasoning" checked />
+            <span class="slider"></span>
+          </span>
+        </label>
+        <label class="pref-row">
+          <div class="pref-text">
+            <strong>Détails techniques</strong>
+            <span>Affiche les tokens économisés (désactivé par défaut)</span>
+          </div>
+          <span class="switch">
+            <input type="checkbox" id="prefTechDetails" />
+            <span class="slider"></span>
+          </span>
+        </label>
+      </div>
+    </div>
+
+    <div class="info-card">
+      <h3>Accessibilité (VoiceOver)</h3>
+      <div class="vo-box">
+        <div class="vo-label">Annonce lue à l'utilisateur</div>
+        <div class="vo-quote" id="voQuote">« Raisonnement, 4 secondes, replié. Touchez deux fois pour ouvrir. »</div>
+      </div>
+    </div>
+
+    <div class="info-card">
+      <h3>Mémoire préservée (invisible pour l'utilisateur)</h3>
+      <div class="bar-group">
+        <div class="bar-row">
+          <div class="bar-label">
+            <span>Si le brouillon était gardé</span>
+            <strong>412 / 4096</strong>
+          </div>
+          <div class="bar-track">
+            <div class="seg-prompt" style="width: 14%"></div>
+            <div class="seg-think" style="width: 45%"></div>
+            <div class="seg-answer" style="width: 24%"></div>
+          </div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-label">
+            <span>Avec Eudes (brouillon exclu)</span>
+            <strong>228 / 4096 (−45 %)</strong>
+          </div>
+          <div class="bar-track">
+            <div class="seg-prompt" style="width: 14%"></div>
+            <div class="seg-answer" style="width: 24%"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const buttons = document.querySelectorAll('.seg-btn');
+  const thinkBox = document.getElementById('thinkBox');
+  const thinkTrigger = document.getElementById('thinkTrigger');
+  const thinkDot = document.getElementById('thinkDot');
+  const thinkLabel = document.getElementById('thinkLabel');
+  const thinkMeta = document.getElementById('thinkMeta');
+  const thinkCursor = document.getElementById('thinkCursor');
+  const answerText = document.getElementById('answerText');
+  const badgeRow = document.getElementById('badgeRow');
+  const techBadge = document.getElementById('techBadge');
+  const copyMainBtn = document.getElementById('copyMainBtn');
+  const copyThinkBtn = document.getElementById('copyThinkBtn');
+  const prefShowReasoning = document.getElementById('prefShowReasoning');
+  const prefTechDetails = document.getElementById('prefTechDetails');
+  const voQuote = document.getElementById('voQuote');
+
+  let currentState = 'collapsed';
+
+  function updateVisibility() {
+    const show = prefShowReasoning.checked;
+    thinkBox.classList.toggle('hidden', !show);
+    techBadge.classList.toggle('hidden', !prefTechDetails.checked || !show);
+    if (prefTechDetails.checked) {
+      thinkMeta.textContent = currentState === 'streaming' ? '· 3 s' : '· 4 s · 184 tok';
+    } else {
+      thinkMeta.textContent = currentState === 'streaming' ? '· 3 s' : '· 4 s';
+    }
+    updateVoiceOver();
+  }
+
+  function updateVoiceOver() {
+    if (!prefShowReasoning.checked) {
+      voQuote.textContent = '« Bloc de raisonnement masqué — lecture directe de la réponse. »';
+      return;
+    }
+    if (currentState === 'streaming') {
+      const expanded = thinkBox.classList.contains('open');
+      voQuote.textContent = expanded
+        ? '« Eudes réfléchit, 3 secondes écoulées, déplié. Touchez deux fois pour replier. »'
+        : '« Eudes réfléchit, 3 secondes écoulées, replié. Touchez deux fois pour ouvrir. »';
+    } else if (thinkBox.classList.contains('open')) {
+      voQuote.textContent = '« Raisonnement, 4 secondes, déplié. Touchez deux fois pour replier. »';
+    } else {
+      voQuote.textContent = '« Raisonnement, 4 secondes, replié. Touchez deux fois pour ouvrir. »';
+    }
+  }
+
+  function setState(state) {
+    currentState = state;
+    buttons.forEach(b => b.classList.toggle('active', b.dataset.state === state));
+    if (state === 'collapsed') {
+      thinkBox.classList.remove('open', 'streaming');
+      thinkTrigger.setAttribute('aria-expanded', 'false');
+      thinkDot.classList.remove('pulse');
+      thinkLabel.textContent = 'Voir le raisonnement';
+      thinkCursor.style.display = 'none';
+      answerText.style.display = 'block';
+      badgeRow.style.display = 'flex';
+      copyMainBtn.style.visibility = 'visible';
+    } else if (state === 'expanded') {
+      thinkBox.classList.add('open');
+      thinkBox.classList.remove('streaming');
+      thinkTrigger.setAttribute('aria-expanded', 'true');
+      thinkDot.classList.remove('pulse');
+      thinkLabel.textContent = 'Raisonnement';
+      thinkCursor.style.display = 'none';
+      answerText.style.display = 'block';
+      badgeRow.style.display = 'flex';
+      copyMainBtn.style.visibility = 'visible';
+    } else if (state === 'streaming') {
+      thinkBox.classList.remove('open');
+      thinkBox.classList.add('streaming');
+      thinkTrigger.setAttribute('aria-expanded', 'false');
+      thinkDot.classList.add('pulse');
+      thinkLabel.textContent = 'Réfléchit…';
+      thinkCursor.style.display = 'inline-block';
+      answerText.style.display = 'none';
+      badgeRow.style.display = 'none';
+      copyMainBtn.style.visibility = 'hidden';
+    }
+    updateVisibility();
+  }
+
+  buttons.forEach(btn => btn.addEventListener('click', () => setState(btn.dataset.state)));
+  thinkTrigger.addEventListener('click', () => {
+    const isOpen = thinkBox.classList.toggle('open');
+    thinkTrigger.setAttribute('aria-expanded', String(isOpen));
+    if (currentState !== 'streaming') {
+      thinkLabel.textContent = isOpen ? 'Raisonnement' : 'Voir le raisonnement';
+    }
+    updateVoiceOver();
+  });
+
+  prefShowReasoning.addEventListener('change', updateVisibility);
+  prefTechDetails.addEventListener('change', updateVisibility);
+
+  copyMainBtn.addEventListener('click', () => {
+    copyMainBtn.textContent = 'Copié ✓';
+    copyMainBtn.classList.add('copied');
+    setTimeout(() => {
+      copyMainBtn.textContent = 'Copier';
+      copyMainBtn.classList.remove('copied');
+    }, 1500);
+  });
+  copyThinkBtn.addEventListener('click', () => {
+    copyThinkBtn.textContent = 'Copié ✓';
+    setTimeout(() => { copyThinkBtn.textContent = 'Copier'; }, 1500);
+  });
+</script>
+</body>
+</html>
