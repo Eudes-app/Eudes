@@ -532,7 +532,8 @@ struct LocalAPIClient: EudesAPIClient {
             }
         } catch {
             let split = LocalModelOutput.split(rawText)
-            let visibleText = split.text
+            let trimmedRaw = rawText.drop(while: { $0.isWhitespace })
+            let visibleText = ("<think>".hasPrefix(trimmedRaw) && trimmedRaw.count < "<think>".count) ? rawText : split.text
             let visibleReasoning = rawReasoning.isEmpty ? split.reasoning : (split.reasoning.isEmpty ? rawReasoning : rawReasoning + split.reasoning)
             if !visibleText.isEmpty && visibleText != lastSentText { await onText(visibleText) }
             if !visibleReasoning.isEmpty && visibleReasoning != lastSentReasoning { await onReasoning(visibleReasoning) }
@@ -542,7 +543,8 @@ struct LocalAPIClient: EudesAPIClient {
             throw error
         }
         let split = LocalModelOutput.split(rawText)
-        let visibleText = split.text
+        let trimmedRaw = rawText.drop(while: { $0.isWhitespace })
+        let visibleText = ("<think>".hasPrefix(trimmedRaw) && trimmedRaw.count < "<think>".count) ? rawText : split.text
         let visibleReasoning = rawReasoning.isEmpty ? split.reasoning : (split.reasoning.isEmpty ? rawReasoning : rawReasoning + split.reasoning)
         if !visibleText.isEmpty && visibleText != lastSentText { await onText(visibleText) }
         if !visibleReasoning.isEmpty && visibleReasoning != lastSentReasoning { await onReasoning(visibleReasoning) }
