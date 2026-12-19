@@ -267,6 +267,18 @@ extension LocalEndpointTests {
         XCTAssertEqual(value.text, "Réponse finale")
         XCTAssertThrowsError(try OpenAIRecoverableResponseClient.parseSnapshot(Data(#"{"id":"resp_123","status":"invented"}"#.utf8)))
     }
+
+    func testRecoverableSnapshotSeparatesHiddenReasoningFromAnswer() throws {
+        let withThink = #"{"id":"resp_123","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Avant<think>secret</think>Réponse"}]}]}"#
+        let value = try OpenAIRecoverableResponseClient.parseSnapshot(Data(withThink.utf8))
+        XCTAssertEqual(value.text, "AvantRéponse")
+        XCTAssertEqual(value.reasoning, "secret")
+
+        let combined = #"{"id":"resp_123","status":"completed","output":[{"type":"reasoning","summary":[{"type":"summary_text","text":"déjà "}]},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"<think>ajouté</think>Réponse"}]}]}"#
+        let merged = try OpenAIRecoverableResponseClient.parseSnapshot(Data(combined.utf8))
+        XCTAssertEqual(merged.text, "Réponse")
+        XCTAssertEqual(merged.reasoning, "déjà ajouté")
+    }
 }
 
 extension LocalEndpointTests {
@@ -919,6 +931,14 @@ final class LocalModelPromptTests: XCTestCase {
         XCTAssertEqual(split.reasoning, "réflexion")
         XCTAssertEqual(split.text, "Réponse")
         XCTAssertEqual(LocalModelOutput.split("Réponse directe").text, "Réponse directe")
+        let embedded = LocalModelOutput.split("Avant<think>secret</think>Réponse")
+        XCTAssertEqual(embedded.text, "AvantRéponse")
+        XCTAssertEqual(embedded.reasoning, "secret")
+        let multiple = LocalModelOutput.split("<think>un</think>Milieu<think>deux</think>Fin")
+        XCTAssertEqual(multiple.text, "MilieuFin")
+        XCTAssertEqual(multiple.reasoning, "undeux")
+        XCTAssertEqual(LocalModelOutput.split("Avant<thi").text, "Avant")
+        XCTAssertEqual(LocalModelOutput.split("Avant<think>secret</thi").text, "Avant")
     }
 }
 

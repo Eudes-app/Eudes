@@ -807,10 +807,22 @@ struct OpenAIRecoverableResponseClient: RecoverableResponseClient {
            let string = String(data: wrapped, encoding: .utf8) {
             usage = LocalAPIClient.parseUsage(string, protocolKind: .responses)
         } else { usage = nil }
-        if status == .completed && (!hasText || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
+        let split = LocalModelOutput.split(text)
+        let normalizedText = split.text
+        let normalizedReasoning: String
+        if reasoning.isEmpty {
+            normalizedReasoning = split.reasoning
+        } else if split.reasoning.isEmpty {
+            normalizedReasoning = reasoning
+        } else {
+            normalizedReasoning = reasoning + split.reasoning
+        }
+        if status == .completed && (!hasText || normalizedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
             throw EudesError.emptyResponse
         }
-        return RecoverableSnapshot(status: status, text: hasText ? text : nil,
-                                   reasoning: hasReasoning ? reasoning : nil, usage: usage)
+        return RecoverableSnapshot(status: status,
+                                   text: hasText && !normalizedText.isEmpty ? normalizedText : nil,
+                                   reasoning: (hasReasoning || !split.reasoning.isEmpty) ? normalizedReasoning : nil,
+                                   usage: usage)
     }
 }
