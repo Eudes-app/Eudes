@@ -169,6 +169,16 @@ enum PendingEphemeralExitAction: Equatable {
     case leaveToEmpty
     case startNewEphemeral
     case openConversation(Conversation)
+    case openQuickControl(personaID: UUID?, preloadLocalModel: Bool)
+}
+
+/// Résultat distinct d’une ouverture depuis un contrôle rapide : le fil peut être
+/// créé sans que le persona demandé ait pu être appliqué.
+enum QuickControlOpenOutcome: Equatable, Sendable {
+    case opened
+    case awaitingEphemeralDecision
+    case personaUnavailable
+    case personaNotApplied
 }
 
 @MainActor
@@ -183,6 +193,11 @@ final class AppStore: ObservableObject {
     @Published private(set) var isEphemeralMode = false
     @Published private(set) var ephemeralSessionID: UUID?
     @Published private var ephemeralConversation: Conversation?
+    @Published private(set) var quickControlLoadingModelName: String?
+    private var quickControlLoadingToken: UUID?
+    private var conversationDrafts: [UUID: String] = [:]
+    private var blankConversationDraft = ""
+    @Published var composerDraft = ""
     @Published private var ephemeralRoute = EphemeralRoute()
     private var ephemeralSavedConversationID: UUID?
     @Published private var ephemeralDraftImages: [ImageAttachment] = []
@@ -286,6 +301,8 @@ final class AppStore: ObservableObject {
     @Published private(set) var personaModelOverridden = false
     @Published private(set) var personaSaveFailed = false
     static let personaSaveFailureMessage = "Les modifications de personas n’ont pas pu être enregistrées. L’historique et les autres réglages restent conservés."
+    static let quickControlPersonaUnavailableMessage = "Le persona configuré est introuvable. Ouvre Eudes pour vérifier les personas disponibles, puis reconfigure le contrôle rapide."
+    static let quickControlPersonaNotAppliedMessage = "Le persona demandé n’a pas pu être sélectionné pendant l’envoi. Réessaie depuis la conversation."
     static let personaMigrationFailureMessage = "Les personas n’ont pas encore pu être séparés de l’historique. Ils restent conservés ; la migration sera réessayée."
     static let personaUnavailableMessage = "Les personas enregistrés ne sont pas lisibles dans cette version. Ils restent conservés dans leur fichier et ne seront pas remplacés."
     static let personaQuarantinedMessage = "Les personas enregistrés étaient illisibles et ont été mis de côté. Les personas par défaut sont utilisés."
@@ -2072,6 +2089,8 @@ final class AppStore: ObservableObject {
         modelLoadID = nil
         loadingModels = false
         modelListNote = nil
+        quickControlLoadingToken = nil
+        quickControlLoadingModelName = nil
     }
     var sortedConversations: [Conversation] { data.conversations.sorted { $0.updatedAt > $1.updatedAt } }
 
@@ -2672,13 +2691,51 @@ final class AppStore: ObservableObject {
         if !isEphemeralMode { _ = persist() }
     }
 
+    private func stashComposerDraft() {
+        guard !isEphemeralMode else { return }
+        guard let id = data.selectedConversationID else {
+            blankConversationDraft = composerDraft
+            return
+        }
+        if composerDraft.isEmpty {
+            conversationDrafts.removeValue(forKey: id)
+        } else {
+            conversationDrafts[id] = composerDraft
+        }
+    }
+
+    /// Passe le composeur au fil cible en conservant le brouillon du fil sortant.
+    private func transitionComposerDraft(to nextID: UUID?) {
+        guard !isEphemeralMode else { return }
+        stashComposerDraft()
+        composerDraft = nextID.flatMap { conversationDrafts[$0] } ?? ""
+    }
+
+    /// Restaure le brouillon conservé d’un fil vierge non enregistré, sans
+    /// écraser une saisie en cours dans le fil vierge courant.
+    @discardableResult
+    func restoreBlankConversationDraft() -> Bool {
+        guard !isEphemeralMode, data.selectedConversationID == nil,
+              composerDraft.isEmpty, !blankConversationDraft.isEmpty else { return false }
+        composerDraft = blankConversationDraft
+        blankConversationDraft = ""
+        return true
+    }
+
+    private func currentLocalPreloadIsStillNeeded(modelID: String, contextTokens: Int) -> Bool {
+        guard let profile = selectedServer, profile.isLocalLFM, currentModel == modelID else { return false }
+        return LocalModelCatalog.resolvedContextSize(profile.localContextTokens, modelID: modelID) == contextTokens
+    }
+
     func newConversation() {
+        stashComposerDraft()
         restoredDraft = nil
         composerEntryID = UUID()
         resetModelLoading()
         stop(reason: .conversationChanged)
         clearEphemeralState()
         data.selectedConversationID = nil
+        composerDraft = ""
         draftWebSearchEnabled = false
         personaFallbackNotice = nil
         personaMissingModelID = nil
@@ -2687,13 +2744,97 @@ final class AppStore: ObservableObject {
         _ = persist()
     }
 
+    /// Point d’entrée des contrôles rapides iOS 18+ (Centre de contrôle, Écran verrouillé, Bouton Action).
+    /// Confirme d’abord la sortie d’une conversation éphémère avec messages, ouvre un fil vierge,
+    /// sélectionne le persona demandé le cas échéant, et précharge le modèle GGUF local
+    /// en arrière-plan sans bloquer la saisie.
+    @discardableResult
+    func openFromQuickControl(personaID: String? = nil, personaName: String? = nil,
+                              preloadLocalModel: Bool = true) -> QuickControlOpenOutcome {
+        let requestedID = personaID?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let requestedName = personaName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let nonEmptyID = requestedID.flatMap { $0.isEmpty ? nil : $0 }
+        let nonEmptyName = requestedName.flatMap { $0.isEmpty ? nil : $0 }
+        let matched: Persona?
+        if let nonEmptyID {
+            matched = UUID(uuidString: nonEmptyID).flatMap { id in
+                personas.first(where: { $0.id == id })
+            }
+        } else if let nonEmptyName {
+            matched = personas.first(where: {
+                $0.name.compare(nonEmptyName, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+            })
+        } else {
+            matched = nil
+        }
+        if nonEmptyID != nil || nonEmptyName != nil {
+            guard let matched else {
+                notice = Self.quickControlPersonaUnavailableMessage
+                return .personaUnavailable
+            }
+            return requestLeaveEphemeral(.openQuickControl(personaID: matched.id,
+                                                           preloadLocalModel: preloadLocalModel))
+                ?? .awaitingEphemeralDecision
+        }
+        return requestLeaveEphemeral(.openQuickControl(personaID: nil,
+                                                       preloadLocalModel: preloadLocalModel))
+            ?? .awaitingEphemeralDecision
+    }
+
+    private func openQuickControlNow(personaID: UUID?, preloadLocalModel: Bool) -> QuickControlOpenOutcome {
+        newConversation()
+        if let personaID, !selectPersona(personaID) {
+            if notice == nil { notice = Self.quickControlPersonaNotAppliedMessage }
+            return .personaNotApplied
+        }
+        scheduleQuickControlModelPreload(preloadLocalModel: preloadLocalModel)
+        return .opened
+    }
+
+    private func scheduleQuickControlModelPreload(preloadLocalModel: Bool) {
+        let token = UUID()
+        quickControlLoadingToken = token
+        guard preloadLocalModel,
+              let profile = selectedServer, profile.isLocalLFM else {
+            quickControlLoadingModelName = nil
+            quickControlLoadingToken = nil
+            return
+        }
+        let modelID = profile.model
+        let displayName = LocalModelCatalog.models.first(where: { $0.id == modelID })?.title ?? modelID
+        let contextTokens = LocalModelCatalog.resolvedContextSize(profile.localContextTokens, modelID: modelID)
+        Task { [weak self] in
+            guard let self else { return }
+            if await LocalModelRuntime.shared.loadedContext(for: modelID) == contextTokens {
+                guard self.quickControlLoadingToken == token else { return }
+                self.quickControlLoadingModelName = nil
+                self.quickControlLoadingToken = nil
+                return
+            }
+            guard self.quickControlLoadingToken == token else { return }
+            self.quickControlLoadingModelName = displayName
+            try? await LocalModelRuntime.shared.prepare(modelID: modelID, useGPU: true, contextTokens: contextTokens)
+            guard self.quickControlLoadingToken == token else {
+                if !self.currentLocalPreloadIsStillNeeded(modelID: modelID, contextTokens: contextTokens) {
+                    await LocalModelRuntime.shared.releaseIfLoaded(modelID: modelID, contextTokens: contextTokens)
+                }
+                return
+            }
+            self.quickControlLoadingModelName = nil
+            self.quickControlLoadingToken = nil
+        }
+    }
+
     func selectConversation(_ conversation: Conversation) {
+        stashComposerDraft()
+        let restored = conversationDrafts[conversation.id] ?? ""
         restoredDraft = nil
         composerEntryID = UUID()
         resetModelLoading()
         stop(reason: .conversationChanged)
         clearEphemeralState()
         data.selectedConversationID = conversation.id
+        composerDraft = restored
         draftWebSearchEnabled = false
         data.selectedServerID = conversation.serverID
         data.selectedPersonaID = conversation.personaID
@@ -2710,6 +2851,8 @@ final class AppStore: ObservableObject {
 
     /// Ouvre une conversation éphémère en mémoire uniquement, jamais écrite dans `workspace.json`.
     func startEphemeralConversation() {
+        stashComposerDraft()
+        composerDraft = ""
         composerEntryID = UUID()
         resetModelLoading()
         stop(reason: .conversationChanged)
@@ -2733,6 +2876,7 @@ final class AppStore: ObservableObject {
     /// Purge la conversation éphémère en mémoire et revient à une conversation normale vide.
     func discardEphemeralConversation() {
         guard isEphemeralMode else { return }
+        composerDraft = ""
         composerEntryID = UUID()
         resetModelLoading()
         stop(reason: .conversationChanged)
@@ -2779,50 +2923,62 @@ final class AppStore: ObservableObject {
         clearEphemeralState()
         // Le composeur repart de zéro : un résultat d’amélioration lancé dans la
         // session éphémère ne doit pas réapparaître dans un brouillon normal.
+        composerDraft = ""
         composerEntryID = UUID()
         syncSiriConfiguration()
         return true
     }
 
     /// Demande de quitter le mode éphémère : confirme uniquement si au moins un message existe.
-    func requestLeaveEphemeral(_ action: PendingEphemeralExitAction) {
+    @discardableResult
+    func requestLeaveEphemeral(_ action: PendingEphemeralExitAction) -> QuickControlOpenOutcome? {
         if hasEphemeralMessages {
             pendingEphemeralExit = action
-        } else {
-            performEphemeralExit(action, saveFirst: false)
+            return nil
         }
+        return performEphemeralExit(action, saveFirst: false)
     }
 
     func confirmEphemeralExit(saveFirst: Bool) {
         guard let action = pendingEphemeralExit else { return }
         pendingEphemeralExit = nil
-        performEphemeralExit(action, saveFirst: saveFirst)
+        _ = performEphemeralExit(action, saveFirst: saveFirst)
     }
 
     func cancelEphemeralExit() {
         pendingEphemeralExit = nil
     }
 
-    private func performEphemeralExit(_ action: PendingEphemeralExitAction, saveFirst: Bool) {
+    @discardableResult
+    private func performEphemeralExit(_ action: PendingEphemeralExitAction,
+                                      saveFirst: Bool) -> QuickControlOpenOutcome? {
         if saveFirst {
-            guard saveEphemeralConversationToHistory() else { return }
+            guard saveEphemeralConversationToHistory() else { return nil }
             switch action {
             case .leaveToEmpty:
-                break
+                return nil
             case .startNewEphemeral:
                 startEphemeralConversation()
+                return nil
             case .openConversation(let conversation):
                 selectConversation(conversation)
+                return nil
+            case .openQuickControl(let personaID, let preloadLocalModel):
+                return openQuickControlNow(personaID: personaID, preloadLocalModel: preloadLocalModel)
             }
-            return
         }
         switch action {
         case .leaveToEmpty:
             if isEphemeralMode { discardEphemeralConversation() } else { newConversation() }
+            return nil
         case .startNewEphemeral:
             startEphemeralConversation()
+            return nil
         case .openConversation(let conversation):
             selectConversation(conversation)
+            return nil
+        case .openQuickControl(let personaID, let preloadLocalModel):
+            return openQuickControlNow(personaID: personaID, preloadLocalModel: preloadLocalModel)
         }
     }
 
@@ -2945,8 +3101,11 @@ final class AppStore: ObservableObject {
             notice = "Une réponse de cette conversation est encore suivie. Arrête-la ou abandonne son suivi avant de supprimer la conversation."
             return false
         }
-        if data.selectedConversationID == conversation.id { stop(); data.selectedConversationID = nil; draftWebSearchEnabled = false }
+        let wasSelected = data.selectedConversationID == conversation.id
+        if wasSelected { stop(); data.selectedConversationID = nil; draftWebSearchEnabled = false }
         data.conversations.removeAll { $0.id == conversation.id }
+        conversationDrafts.removeValue(forKey: conversation.id)
+        if wasSelected, !isEphemeralMode { composerDraft = "" }
         return persist()
     }
 
@@ -2968,6 +3127,10 @@ final class AppStore: ObservableObject {
         }
         data.conversations.removeAll { existing.contains($0.id) }
         guard persist() else { data = previous; return false }
+        for id in existing { conversationDrafts.removeValue(forKey: id) }
+        if !isEphemeralMode, let active = previous.selectedConversationID, existing.contains(active) {
+            composerDraft = ""
+        }
         return true
     }
 
@@ -2981,6 +3144,11 @@ final class AppStore: ObservableObject {
         data.conversations = []
         data.selectedConversationID = nil
         draftWebSearchEnabled = false
+        conversationDrafts.removeAll()
+        if !isEphemeralMode {
+            composerDraft = ""
+            blankConversationDraft = ""
+        }
         _ = persist()
     }
 
@@ -3008,6 +3176,11 @@ final class AppStore: ObservableObject {
             }
             data = historyOnly
             if persistOutcome() != .failed {
+                conversationDrafts = [:]
+                if !isEphemeralMode {
+                    composerDraft = ""
+                    blankConversationDraft = ""
+                }
                 personaSaveFailed = true
                 notice = "La restauration a conservé les personas enregistrés, illisibles dans cette version. L’historique a été restauré."
                 syncSiriConfiguration()
@@ -3025,6 +3198,11 @@ final class AppStore: ObservableObject {
                 notice = "La restauration a échoué. L’historique précédent a été conservé."
             }
             return false
+        }
+        conversationDrafts = [:]
+        if !isEphemeralMode {
+            composerDraft = ""
+            blankConversationDraft = ""
         }
         syncSiriConfiguration()
         return true
@@ -3189,6 +3367,9 @@ final class AppStore: ObservableObject {
         guard let profile = selectedServer, !currentModel.isEmpty else { throw EudesShortcutError.noModel }
         try Task.checkCancellation()
         let previous = data
+        let previousDrafts = conversationDrafts
+        let previousBlankDraft = blankConversationDraft
+        let previousComposerDraft = composerDraft
         let conversation: Conversation
         if let conversationID,
            let existing = data.conversations.first(where: { $0.id == conversationID && $0.serverID == profile.id && $0.model == currentModel }) {
@@ -3200,11 +3381,15 @@ final class AppStore: ObservableObject {
             conversation = Conversation(serverID: profile.id, model: currentModel, personaID: personaID)
             data.conversations.append(conversation)
         }
+        transitionComposerDraft(to: conversation.id)
         data.selectedConversationID = conversation.id
         guard send(text, imagesOverride: [], allowContinuedProcessing: false,
                    useWeb: effectiveVoiceWebSearchMode.shouldSearch(for: text), isVoiceRequest: true,
                    forcePersisted: true) else {
             data = previous
+            conversationDrafts = previousDrafts
+            blankConversationDraft = previousBlankDraft
+            composerDraft = previousComposerDraft
             throw EudesShortcutError.sendFailed
         }
         guard let task = generation, let shortcutGenerationID = generationID else { throw EudesShortcutError.sendFailed }
