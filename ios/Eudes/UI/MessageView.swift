@@ -690,7 +690,8 @@ struct ReasoningPanel: View {
                         Label(copied ? "Copié" : "Copier", systemImage: copied ? "checkmark" : "doc.on.doc")
                             .font(.caption.weight(.medium))
                             .foregroundStyle(Palette.muted)
-                            .padding(.vertical, 4)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(copied ? "Raisonnement copié" : "Copier le raisonnement")
