@@ -81,6 +81,7 @@ struct OpenNewConversationIntent: AppIntent {
         return .result()
     }
 
+    #if !EUDES_WIDGET_EXTENSION
     static func validate(_ outcome: QuickControlOpenOutcome) throws {
         switch outcome {
         case .awaitingEphemeralDecision:
@@ -93,6 +94,7 @@ struct OpenNewConversationIntent: AppIntent {
             break
         }
     }
+    #endif
 }
 
 /// Configuration du contrôle « Persona rapide » dans le Centre de contrôle ou le Bouton Action.
