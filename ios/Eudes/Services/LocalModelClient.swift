@@ -171,6 +171,16 @@ actor LocalModelRuntime {
         loadedContextTokens = nil
     }
 
+    /// Libère un modèle resté chargé par une préparation devenue obsolète, sans
+    /// toucher à un modèle plus récent ni interrompre une génération en cours.
+    func releaseIfLoaded(modelID: String, contextTokens: Int) {
+        guard !busy, loadedID == modelID, loadedContextTokens == contextTokens else { return }
+        engine = nil
+        loadedID = nil
+        loadedGPU = false
+        loadedContextTokens = nil
+    }
+
     func generate(modelID: String, prompt: LocalModelPrompt, maxTokens: Int, useGPU: Bool,
                   contextTokens: Int = LocalModelCatalog.allocatedContextTokens, reasoningTokens: Int? = nil,
                   onUsage: @Sendable (TokenUsage) async -> Void = { _ in },
