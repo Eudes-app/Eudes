@@ -1,5 +1,4 @@
 import XCTest
-import AppIntents
 @testable import Eudes
 
 @MainActor
@@ -311,11 +310,11 @@ final class QuickControlIntentsTests: XCTestCase {
         XCTAssertTrue(sent)
         for _ in 0..<1000 where store.isGenerating { await Task.yield() }
         XCTAssertTrue(store.hasEphemeralMessages)
-        AppDependencyManager.shared.add(dependency: store)
 
-        let intent = OpenNewConversationIntent()
+        let outcome = store.openFromQuickControl(preloadLocalModel: false)
+        XCTAssertEqual(outcome, .awaitingEphemeralDecision)
         do {
-            _ = try await intent.perform()
+            try OpenNewConversationIntent.validate(outcome)
             XCTFail("Expected awaitingEphemeralDecision")
         } catch let error as QuickControlOpenError {
             switch error {
