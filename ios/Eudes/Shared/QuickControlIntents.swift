@@ -76,6 +76,12 @@ struct OpenNewConversationIntent: AppIntent {
         let outcome = await MainActor.run {
             store.openFromQuickControl()
         }
+        try Self.validate(outcome)
+        #endif
+        return .result()
+    }
+
+    static func validate(_ outcome: QuickControlOpenOutcome) throws {
         switch outcome {
         case .awaitingEphemeralDecision:
             throw QuickControlOpenError.awaitingEphemeralDecision
@@ -86,8 +92,6 @@ struct OpenNewConversationIntent: AppIntent {
         case .opened:
             break
         }
-        #endif
-        return .result()
     }
 }
 
