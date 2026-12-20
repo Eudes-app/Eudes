@@ -11,7 +11,7 @@ enum DocumentLibraryPresentation {
     }
 
     static func meta(_ document: DocumentLibraryItem, usage: Int) -> String {
-        "\(document.kind.title) · \(DocumentPresentation.bytes(document.sourceBytes)) · \(usage(usage))"
+        "\(document.kind.title) · \(DocumentPresentation.bytes(document.sourceBytes)) · \(Self.usage(usage))"
     }
 }
 
