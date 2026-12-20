@@ -286,7 +286,8 @@ final class DocumentLibraryStore {
         return (1...DocumentLibraryStore.maxAutoDeletionDays).contains(days)
     }
 
-    private func protect(_ url: URL) throws {
+    private func protect(_ value: URL) throws {
+        var url = value
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try url.setResourceValues(values)
