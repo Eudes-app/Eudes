@@ -55,7 +55,7 @@ struct SettingsView: View {
 }
 
 private enum SettingsDestination: String, Hashable {
-    case connections, personas, voice, web, appearance, conversations, privacy, backup, diagnostics, about
+    case connections, personas, voice, web, appearance, conversations, documents, privacy, backup, diagnostics, about
 
     var title: LocalizedStringResource {
         switch self {
@@ -65,6 +65,7 @@ private enum SettingsDestination: String, Hashable {
         case .web: "Recherche Web"
         case .appearance: "Apparence"
         case .conversations: "Conversations"
+        case .documents: "Bibliothèque"
         case .privacy: "Confidentialité"
         case .backup: "Sauvegarde"
         case .diagnostics: "Diagnostic"
@@ -80,6 +81,7 @@ private enum SettingsDestination: String, Hashable {
         case .web: "Chat et mode vocal"
         case .appearance: "Thème, icône et transparence"
         case .conversations: "Menu, clavier et historique"
+        case .documents: "Documents locaux réutilisables"
         case .privacy: "Verrouillage et écran"
         case .backup: "Export chiffré et iCloud"
         case .diagnostics: "Journaux techniques"
@@ -95,6 +97,7 @@ private enum SettingsDestination: String, Hashable {
         case .web: "globe"
         case .appearance: "circle.lefthalf.filled"
         case .conversations: "bubble.left"
+        case .documents: "books.vertical"
         case .privacy: "lock.shield"
         case .backup: "icloud.and.arrow.up"
         case .diagnostics: "ladybug"
@@ -121,6 +124,8 @@ private struct SettingsHomeView: View {
                     SettingsMenuRow(destination: .appearance)
                     SettingsMenuDivider()
                     SettingsMenuRow(destination: .conversations)
+                    SettingsMenuDivider()
+                    SettingsMenuRow(destination: .documents)
                     SettingsMenuDivider()
                     SettingsMenuRow(destination: .privacy)
                     SettingsMenuDivider()
@@ -246,6 +251,8 @@ private struct SettingsDestinationView: View {
             AppearanceSettingsView()
         case .conversations:
             ConversationSettingsView()
+        case .documents:
+            DocumentLibrarySettingsView()
         case .privacy:
             PrivacySettingsView()
         case .backup:
