@@ -1094,7 +1094,7 @@ final class LocalWebToolAdapterTests: XCTestCase {
         XCTAssertTrue(prompt.text.contains("<|im_start|>assistant\n" + searchReplay + "<|im_end|>\n"))
         // Jamais de rôle `tool` : les sorties sont groupées dans des messages user.
         XCTAssertFalse(prompt.text.contains("<|im_start|>tool"))
-        let userBlocks = prompt.text.components(separatedBy: "<|im_start|>user\n").dropFirst()
+        let userBlocks = Array(prompt.text.components(separatedBy: "<|im_start|>user\n").dropFirst())
         XCTAssertEqual(userBlocks.count, 3, "question + un message groupé par échange")
         XCTAssertEqual(userBlocks[1].components(separatedBy: "<tool_response>\n").count - 1, 1)
         XCTAssertEqual(userBlocks[2].components(separatedBy: "<tool_response>\n").count - 1, 2)
