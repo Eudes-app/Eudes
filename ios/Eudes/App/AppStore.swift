@@ -1829,6 +1829,10 @@ final class AppStore: ObservableObject {
     private let menuIntroductionKey = "conversationMenuIntroductionV1Completed"
     private let storageDirectory: URL?
     private let makeStorage: (URL?) throws -> PrivateStorage
+    private let makeDocumentLibrary: (URL?) throws -> DocumentLibraryStore
+    private var documentLibrary: DocumentLibraryStore?
+    @Published private(set) var libraryDocuments: [DocumentLibraryItem] = []
+    @Published private(set) var libraryLoadError: String?
     private let defaults: UserDefaults
     /// Case « Charger à l'ouverture d'Eudes », partagée avec l'écran Réglages.
     static let loadAtStartupKey = "lfm.loadAtStartup"
@@ -1867,7 +1871,8 @@ final class AppStore: ObservableObject {
          isLocalModelInstalled: @escaping (LocalModelCatalog.Model) -> Bool = {
              LocalModelDownloads.isInstalled($0)
          },
-         deviceConditions: (any DeviceConditionsProviding)? = nil) {
+         deviceConditions: (any DeviceConditionsProviding)? = nil,
+         documentLibraryFactory: ((URL?) throws -> DocumentLibraryStore)? = nil) {
         if let responseContinuation { self.responseContinuation = responseContinuation }
         else if #available(iOS 26.0, *) { self.responseContinuation = SystemResponseContinuation() }
         else { self.responseContinuation = NoResponseContinuation() }
@@ -1891,6 +1896,7 @@ final class AppStore: ObservableObject {
         siriWhileLockedEnabled = self.siriAssistant?.isEnabled ?? false
         self.storageDirectory = storageDirectory
         self.makeStorage = storageFactory ?? { try PrivateStorage(directory: $0) }
+        self.makeDocumentLibrary = documentLibraryFactory ?? { try DocumentLibraryStore(directory: $0) }
         self.defaults = defaults
         self.releaseLocalModel = releaseLocalModel
         self.isLocalModelInstalled = isLocalModelInstalled
@@ -2211,6 +2217,7 @@ final class AppStore: ObservableObject {
             }
             self.storage = storage
             data = loaded
+            reloadDocumentLibrary()
             needsReloadFromRecovery = false
             lastObservedPersonaSnapshot = PersonaStorageSnapshot(loaded)
             personaSaveFailed = storage.personaMigrationFailed || storage.personaRecoveryFailed
@@ -2237,6 +2244,9 @@ final class AppStore: ObservableObject {
         } catch {
             // Do not overwrite a protected, corrupted or newer database.
             storage = nil
+            documentLibrary = nil
+            libraryDocuments = []
+            libraryLoadError = nil
             reloadAfterUnlock = !protectedDataAvailable() || !applicationIsActive()
             retryPersonaReadAfterUnlock = false
             DiagnosticLog.record(error, context: "ouverture du stockage")
@@ -2609,21 +2619,118 @@ final class AppStore: ObservableObject {
         }
     }
 
+    var libraryTotalBytes: Int {
+        libraryDocuments.reduce(0) { $0 + $1.sourceBytes }
+    }
+
+    func refreshLibrary() {
+        reloadDocumentLibrary()
+    }
+
+    private func reloadDocumentLibrary() {
+        do {
+            let library = try makeDocumentLibrary(storageDirectory)
+            libraryDocuments = try library.load()
+            documentLibrary = library
+            libraryLoadError = nil
+        } catch {
+            documentLibrary = nil
+            libraryDocuments = []
+            libraryLoadError = friendlyError(error)
+        }
+    }
+
+    private func libraryOrNotice() -> DocumentLibraryStore? {
+        if let documentLibrary { return documentLibrary }
+        notice = libraryLoadError ?? DocumentLibraryError.unreadable.localizedDescription
+        return nil
+    }
+
+    @discardableResult
+    func importToLibrary(attachment: DocumentAttachment, original: DocumentImport.Original) -> DocumentLibraryItem? {
+        guard let library = libraryOrNotice() else { return nil }
+        do {
+            let item = try library.add(attachment: attachment, original: original)
+            libraryDocuments = library.documents
+            libraryLoadError = nil
+            return item
+        } catch {
+            notice = friendlyError(error)
+            return nil
+        }
+    }
+
+    @discardableResult
+    func renameLibraryDocument(id: UUID, name: String) -> Bool {
+        guard let library = libraryOrNotice() else { return false }
+        do {
+            _ = try library.rename(id: id, to: name)
+            libraryDocuments = library.documents
+            return true
+        } catch {
+            notice = friendlyError(error)
+            return false
+        }
+    }
+
+    @discardableResult
+    func setLibraryDocumentAutoDeletion(id: UUID, days: Int?) -> Bool {
+        guard let library = libraryOrNotice() else { return false }
+        do {
+            _ = try library.setAutoDeletion(id: id, days: days)
+            try library.purgeExpired()
+            libraryDocuments = library.documents
+            return true
+        } catch {
+            libraryDocuments = library.documents
+            notice = friendlyError(error)
+            return false
+        }
+    }
+
+    @discardableResult
+    func deleteLibraryDocument(id: UUID) -> Bool {
+        guard let library = libraryOrNotice() else { return false }
+        do {
+            try library.remove(id: id)
+            libraryDocuments = library.documents
+            return true
+        } catch {
+            libraryDocuments = library.documents
+            notice = friendlyError(error)
+            return false
+        }
+    }
+
+    func libraryUsageCount(id: UUID) -> Int {
+        var conversations = data.conversations
+        if let ephemeralConversation { conversations.append(ephemeralConversation) }
+        var counted: Set<UUID> = []
+        for conversation in conversations where !counted.contains(conversation.id) {
+            let used = conversation.messages.contains { message in
+                message.documents?.contains { $0.libraryID == id } == true
+            }
+            if used { counted.insert(conversation.id) }
+        }
+        return counted.count
+    }
+
     var draftDocuments: [DocumentAttachment] { isEphemeralMode ? ephemeralDraftDocuments : (data.documentDraft ?? []) }
     var documentExtractBytes: Int { draftDocuments.reduce(0) { $0 + $1.textBytes } }
     var canAttachDocuments: Bool { !isGenerating }
-    func addDocument(_ document: DocumentAttachment, fromEphemeralSession sessionID: UUID? = nil) {
-        if let sessionID, ephemeralSessionID != sessionID { return }
+    @discardableResult
+    func addDocument(_ document: DocumentAttachment, fromEphemeralSession sessionID: UUID? = nil) -> Bool {
+        if let sessionID, ephemeralSessionID != sessionID { return false }
         guard draftDocuments.count < DocumentAttachment.maxCount else {
-            notice = DocumentAttachmentError.limit.localizedDescription; return
+            notice = DocumentAttachmentError.limit.localizedDescription; return false
         }
         guard document.textBytes <= DocumentAttachment.maxTextBytes else {
-            notice = DocumentAttachmentError.tooLong.localizedDescription; return
+            notice = DocumentAttachmentError.tooLong.localizedDescription; return false
         }
         // Re-importing the same file must not duplicate its text in the message.
-        guard !draftDocuments.contains(where: { $0.name == document.name && $0.text == document.text }) else { return }
+        guard !draftDocuments.contains(where: { $0.name == document.name && $0.text == document.text }) else { return false }
         guard documentExtractBytes + document.textBytes <= DocumentAttachment.maxTotalTextBytes else {
-            notice = DocumentAttachmentError.limit.localizedDescription; return
+            notice = DocumentAttachmentError.limit.localizedDescription; return false
         }
         if isEphemeralMode {
             ephemeralDraftDocuments.append(document)
@@ -2631,6 +2738,7 @@ final class AppStore: ObservableObject {
             data.documentDraft = draftDocuments + [document]
             _ = persist()
         }
+        return true
     }
     func removeDocument(_ id: UUID) {
         if isEphemeralMode {
