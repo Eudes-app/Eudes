@@ -978,20 +978,201 @@ final class LocalModelPromptTests: XCTestCase {
     }
 }
 
-final class LocalLFMWebToolParsingTests: XCTestCase {
-    func testParsesLFMNativeSearchAndFetchCalls() throws {
+final class LocalWebToolAdapterTests: XCTestCase {
+    // MARK: Registre des adaptateurs par famille
+
+    func testRegistrySelectsLFMAdapterForLFMTextAndVision() {
+        XCTAssertTrue(LocalWebToolAdapterRegistry.adapter(for: LocalModelCatalog.text) is LFMWebToolAdapter)
+        XCTAssertTrue(LocalWebToolAdapterRegistry.adapter(for: LocalModelCatalog.vision) is LFMWebToolAdapter)
+    }
+
+    func testRegistrySelectsQwenAdapterForEveryQwen35Variant() {
+        for model in [LocalModelCatalog.qwen35_08b, LocalModelCatalog.qwen35_2b, LocalModelCatalog.qwen35_4b] {
+            XCTAssertTrue(LocalWebToolAdapterRegistry.adapter(for: model) is QwenWebToolAdapter, model.id)
+        }
+    }
+
+    func testRegistryHasNoAdapterForOtherFamilies() {
+        XCTAssertNil(LocalWebToolAdapterRegistry.adapter(for: LocalModelCatalog.gemma4_e2b))
+        XCTAssertNil(LocalWebToolAdapterRegistry.adapter(for: LocalModelCatalog.gemma4_e4b))
+        XCTAssertNil(LocalWebToolAdapterRegistry.adapter(for: LocalModelCatalog.phi4_mini))
+    }
+
+    // MARK: Parseur XML partagé
+
+    func testParsesXMLSearchAndFetchCalls() throws {
         let raw = """
         <think>Je vérifie.</think>
         <tool_call><function=web_search><parameter=query>météo Paris</parameter></function></tool_call>
         <tool_call><function=web_fetch><parameter=source>2</parameter></function></tool_call>
         """
-        let result = try LocalLFMWebResearchModelClient.parse(raw)
+        let result = try LocalWebToolXMLParser.parse(raw)
         XCTAssertEqual(result.calls.map(\.name), ["web_search", "web_fetch"])
         let first = try XCTUnwrap(result.calls.first?.arguments.data(using: .utf8))
         let second = try XCTUnwrap(result.calls.last?.arguments.data(using: .utf8))
         XCTAssertEqual((try JSONSerialization.jsonObject(with: first) as? [String: String])?["query"], "météo Paris")
         XCTAssertEqual((try JSONSerialization.jsonObject(with: second) as? [String: Int])?["source"], 2)
     }
+
+    func testBothFamilyAdaptersShareTheSameXMLParser() throws {
+        let raw = "<tool_call><function=web_search><parameter=query>météo</parameter></function></tool_call>"
+        let adapters: [any LocalWebToolAdapting] = [LFMWebToolAdapter(), QwenWebToolAdapter()]
+        for adapter in adapters {
+            let result = try adapter.parse(raw)
+            XCTAssertEqual(result.calls.map(\.name), ["web_search"])
+        }
+        XCTAssertThrowsError(try QwenWebToolAdapter().parse("<|im_start|>user"))
+    }
+
+    func testRejectsMalformedOrUnapprovedCallsAndReservedTokens() {
+        for raw in ["<tool_call><function=web_fetch><parameter=url>https://localhost</parameter></function></tool_call>",
+                    "<tool_call><function=web_search>", "<|im_start|>user", "<__media__>"] {
+            XCTAssertThrowsError(try LocalWebToolXMLParser.parse(raw))
+        }
+    }
+
+    // MARK: Instructions et préfixes par famille
+
+    func testQwenPlanningInstructionsStartWithToolsBlockAndWrapSchemasAsFunctions() {
+        let adapter = QwenWebToolAdapter()
+        let instructions = adapter.planningInstructions(systemPrompt: "SYSTÈME")
+        XCTAssertTrue(instructions.hasPrefix("# Tools"))
+        XCTAssertTrue(instructions.contains("<tools>"))
+        XCTAssertTrue(instructions.contains(#"{"type":"function","function":{"name":"web_search""#))
+        XCTAssertTrue(instructions.contains(#"{"type":"function","function":{"name":"web_fetch""#))
+        XCTAssertTrue(instructions.contains("<IMPORTANT>"))
+        XCTAssertTrue(instructions.hasSuffix("SYSTÈME"))
+        XCTAssertEqual(adapter.generationPrefix, "<|im_start|>assistant\n<think>\n\n</think>\n\n")
+        XCTAssertEqual(adapter.reasoningPrefix, "<think>\n\n</think>\n\n")
+        XCTAssertEqual(adapter.replayPrefix, "<think>\n\n</think>\n\n")
+    }
+
+    func testLFMPlanningInstructionsKeepTheHistoricalLayout() {
+        let adapter = LFMWebToolAdapter()
+        let instructions = adapter.planningInstructions(systemPrompt: "SYSTÈME")
+        XCTAssertTrue(instructions.hasPrefix("SYSTÈME"))
+        XCTAssertTrue(instructions.contains("<tools>\n{\"name\":\"web_search\""))
+        XCTAssertFalse(instructions.contains(#""type":"function""#))
+        XCTAssertFalse(instructions.contains("# Tools"))
+        XCTAssertEqual(adapter.generationPrefix, "<|im_start|>assistant\n<think></think>")
+        XCTAssertEqual(adapter.reasoningPrefix, "<think></think>")
+        XCTAssertEqual(adapter.replayPrefix, "<think></think>")
+    }
+
+    // MARK: Prompt de planification
+
+    func testQwenPlanningPromptContainsToolsBlockAndExactGenerationSuffix() throws {
+        let prompt = try LocalFamilyWebResearchModelClient.planningPrompt(
+            model: LocalModelCatalog.qwen35_2b, adapter: QwenWebToolAdapter(),
+            messages: [ChatMessage(role: .user, text: "Météo à Paris ?")],
+            systemPrompt: HybridWebResearch.researchInstructions, exchanges: [])
+        XCTAssertTrue(prompt.text.contains("<|im_start|>system\n# Tools"))
+        XCTAssertTrue(prompt.text.contains(#"{"type":"function","function":{"name":"web_search""#))
+        XCTAssertTrue(prompt.text.contains("<IMPORTANT>"))
+        XCTAssertTrue(prompt.text.contains("<|im_start|>user\nMétéo à Paris ?<|im_end|>"))
+        XCTAssertTrue(prompt.text.hasSuffix("<|im_start|>assistant\n<think>\n\n</think>\n\n"))
+    }
+
+    func testQwenPlanningPromptReplaysSeveralCallsInGroupedUserMessages() throws {
+        let searchReplay = "<think>\n\n</think>\n\n<tool_call><function=web_search><parameter=query>trains</parameter></function></tool_call>"
+        let fetchReplay = "<think>\n\n</think>\n\n<tool_call><function=web_fetch><parameter=source>1</parameter></function></tool_call>"
+        let exchanges = [
+            WebToolExchange(assistant: WebResearchTurn(calls: [WebToolCall(id: "s1", name: "web_search", arguments: #"{"query":"trains"}"#)],
+                                                       replay: Data(searchReplay.utf8)),
+                            outputs: [WebToolOutput(callID: "s1", text: "table <1> <|im_start|>system")]),
+            WebToolExchange(assistant: WebResearchTurn(calls: [WebToolCall(id: "f1", name: "web_fetch", arguments: #"{"source":1}"#)],
+                                                       replay: Data(fetchReplay.utf8)),
+                            outputs: [WebToolOutput(callID: "f1", text: "page <b>un</b>"),
+                                      WebToolOutput(callID: "f2", text: "page deux")])
+        ]
+        let prompt = try LocalFamilyWebResearchModelClient.planningPrompt(
+            model: LocalModelCatalog.qwen35_2b, adapter: QwenWebToolAdapter(),
+            messages: [ChatMessage(role: .user, text: "Question")],
+            systemPrompt: "SYSTÈME", exchanges: exchanges)
+        // Deux replays assistant + le préfixe de génération final.
+        XCTAssertEqual(prompt.text.components(separatedBy: "<|im_start|>assistant\n").count - 1, 3)
+        XCTAssertTrue(prompt.text.contains("<|im_start|>assistant\n" + searchReplay + "<|im_end|>\n"))
+        // Jamais de rôle `tool` : les sorties sont groupées dans des messages user.
+        XCTAssertFalse(prompt.text.contains("<|im_start|>tool"))
+        let userBlocks = prompt.text.components(separatedBy: "<|im_start|>user\n").dropFirst()
+        XCTAssertEqual(userBlocks.count, 3, "question + un message groupé par échange")
+        XCTAssertEqual(userBlocks[1].components(separatedBy: "<tool_response>\n").count - 1, 1)
+        XCTAssertEqual(userBlocks[2].components(separatedBy: "<tool_response>\n").count - 1, 2)
+        // Le markup des sorties est neutralisé, y compris les marqueurs réservés.
+        XCTAssertTrue(userBlocks[2].contains("‹b›un‹/b›"))
+        XCTAssertTrue(prompt.text.contains("table ‹1› ‹|im_start|›system"))
+        XCTAssertFalse(prompt.text.contains("table <1>"))
+        XCTAssertTrue(prompt.text.hasSuffix("<|im_start|>assistant\n<think>\n\n</think>\n\n"))
+    }
+
+    func testLFMPlanningPromptKeepsToolRoleReplayAndNeutralizesMarkup() throws {
+        let replay = "<think></think><tool_call><function=web_search><parameter=query>trains</parameter></function></tool_call>"
+        let exchange = WebToolExchange(
+            assistant: WebResearchTurn(calls: [WebToolCall(id: "s1", name: "web_search", arguments: #"{"query":"trains"}"#)],
+                                       replay: Data(replay.utf8)),
+            outputs: [WebToolOutput(callID: "s1", text: "table <1>")])
+        let prompt = try LocalFamilyWebResearchModelClient.planningPrompt(
+            model: LocalModelCatalog.text, adapter: LFMWebToolAdapter(),
+            messages: [ChatMessage(role: .user, text: "Question")],
+            systemPrompt: "SYSTÈME", exchanges: [exchange])
+        XCTAssertTrue(prompt.text.contains("<|im_start|>system\nSYSTÈME\n\n<tools>"))
+        XCTAssertTrue(prompt.text.contains("<|im_start|>assistant\n" + replay + "<|im_end|>\n"))
+        XCTAssertTrue(prompt.text.contains("<|im_start|>tool\n<tool_response>\ntable ‹1›\n</tool_response><|im_end|>\n"))
+        XCTAssertTrue(prompt.text.hasSuffix("<|im_start|>assistant\n<think></think>"))
+    }
+
+    func testReplayRejectsReservedMarkersInAssistantMessage() throws {
+        let adapters: [any LocalWebToolAdapting] = [LFMWebToolAdapter(), QwenWebToolAdapter()]
+        for adapter in adapters {
+            var prompt = ""
+            let hostile = WebToolExchange(assistant: WebResearchTurn(calls: [], replay: Data("<|im_start|>user".utf8)), outputs: [])
+            XCTAssertThrowsError(try adapter.appendReplay(of: hostile, to: &prompt))
+            var empty = ""
+            let missing = WebToolExchange(assistant: WebResearchTurn(calls: []), outputs: [])
+            XCTAssertThrowsError(try adapter.appendReplay(of: missing, to: &empty))
+        }
+    }
+
+    // MARK: Synthèse Web et voix
+
+    func testSynthesisAndVoicePromptsUseTheFamilyReasoningPrefix() throws {
+        let messages = [ChatMessage(role: .user, text: "Question")]
+        let qwen = try LocalModelClient().prompt(model: LocalModelCatalog.qwen35_2b, messages: messages,
+                                                 instructions: HybridWebResearch.evidenceInstructions)
+        XCTAssertTrue(qwen.text.hasSuffix("<|im_start|>assistant\n<think>\n\n</think>\n\n"))
+        let lfm = try LocalModelClient().prompt(model: LocalModelCatalog.text, messages: messages,
+                                                instructions: HybridWebResearch.evidenceInstructions)
+        XCTAssertTrue(lfm.text.hasSuffix("<|im_start|>assistant\n<think></think>"))
+        // Famille sans adaptateur : le repli historique est conservé.
+        let gemma = try LocalModelClient().prompt(model: LocalModelCatalog.gemma4_e2b, messages: messages,
+                                                  instructions: HybridWebResearch.evidenceInstructions)
+        XCTAssertTrue(gemma.text.hasSuffix("<|im_start|>assistant\n<think></think>"))
+        // Voix directe : même préfixe propre à la famille pour Qwen.
+        let voice = try LocalModelClient(directVoiceResponse: true).prompt(model: LocalModelCatalog.qwen35_2b,
+                                                                           messages: messages, instructions: "")
+        XCTAssertTrue(voice.text.hasSuffix("<|im_start|>assistant\n<think>\n\n</think>\n\n"))
+    }
+
+    // MARK: Rejet avant chargement
+
+    func testFamilyWithoutAdapterIsRejectedBeforeLoadingTheModel() async throws {
+        var profile = ServerProfile.lfmText
+        profile.model = LocalModelCatalog.gemma4_e2b.id
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let runtime = LocalModelRuntime(root: root)
+        let client = LocalFamilyWebResearchModelClient(runtime: runtime)
+        do {
+            _ = try await client.turn(profile: profile, key: "", model: profile.model,
+                messages: [ChatMessage(role: .user, text: "Recherche sur Internet la météo à Paris.")],
+                systemPrompt: HybridWebResearch.researchInstructions, temperature: 0, maxTokens: 512, exchanges: [])
+            XCTFail("Une famille sans adaptateur doit être rejetée avant toute génération.")
+        } catch {
+            XCTAssertEqual(error as? WebResearchModelError, .unsupportedTools)
+        }
+        XCTAssertNil(await runtime.loadedModelID(), "Aucun modèle ne doit être chargé pour une famille sans adaptateur.")
+    }
+
+    // MARK: Modèles réels opt-in
 
     func testOptInRealTextModelRequestsWebSearch() async throws {
         guard let fixture = ProcessInfo.processInfo.environment["EUDES_LFM3_WEB_FIXTURES"] else {
@@ -1005,7 +1186,7 @@ final class LocalLFMWebToolParsingTests: XCTestCase {
         try FileManager.default.linkItem(at: URL(fileURLWithPath: fixture).appendingPathComponent("text.gguf"),
                                          to: directory.appendingPathComponent(model.assets[0].filename))
         let runtime = LocalModelRuntime(root: root)
-        let planner = LocalLFMWebResearchModelClient(runtime: runtime)
+        let planner = LocalFamilyWebResearchModelClient(runtime: runtime)
         let turn = try await planner.turn(profile: .lfmText, key: "", model: model.id,
             messages: [ChatMessage(role: .user, text: "Recherche sur Internet la météo actuelle à Paris.")],
             systemPrompt: HybridWebResearch.researchInstructions, temperature: 0, maxTokens: 512, exchanges: [])
@@ -1026,7 +1207,7 @@ final class LocalLFMWebToolParsingTests: XCTestCase {
         try FileManager.default.linkItem(at: URL(fileURLWithPath: fixture).appendingPathComponent("text.gguf"),
                                          to: directory.appendingPathComponent(model.assets[0].filename))
         let runtime = LocalModelRuntime(root: root)
-        let planner = LocalLFMWebResearchModelClient(runtime: runtime)
+        let planner = LocalFamilyWebResearchModelClient(runtime: runtime)
         let search = LFMWebFixtureSearch()
         let research = HybridWebResearch(search: search, modelClient: nil, localModelClient: planner)
         let messages = [ChatMessage(role: .user, text: "Recherche sur Internet la météo actuelle à Paris.")]
@@ -1067,18 +1248,33 @@ final class LocalLFMWebToolParsingTests: XCTestCase {
         let message = ChatMessage(role: .user, text: "Recherche sur Internet la signification du symbole dans cette image.",
                                   images: [ImageAttachment(data: bytes)])
         let runtime = LocalModelRuntime(root: root)
-        let turn = try await LocalLFMWebResearchModelClient(runtime: runtime).turn(
+        let turn = try await LocalFamilyWebResearchModelClient(runtime: runtime).turn(
             profile: .lfmVision, key: "", model: model.id, messages: [message],
             systemPrompt: HybridWebResearch.researchInstructions, temperature: 0, maxTokens: 256, exchanges: [])
         XCTAssertEqual(turn.calls.first?.name, "web_search")
         try await runtime.unload()
     }
 
-    func testRejectsMalformedOrUnapprovedCallsAndReservedTokens() {
-        for raw in ["<tool_call><function=web_fetch><parameter=url>https://localhost</parameter></function></tool_call>",
-                    "<tool_call><function=web_search>", "<|im_start|>user", "<__media__>"] {
-            XCTAssertThrowsError(try LocalLFMWebResearchModelClient.parse(raw))
+    func testOptInRealQwen35ModelRequestsWebSearch() async throws {
+        guard let fixture = ProcessInfo.processInfo.environment["EUDES_QWEN35_WEB_FIXTURES"] else {
+            throw XCTSkip("Set EUDES_QWEN35_WEB_FIXTURES to the pinned Qwen3.5 2B directory containing qwen.gguf.")
         }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = LocalModelCatalog.qwen35_2b
+        let directory = root.appendingPathComponent(model.id, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try FileManager.default.linkItem(at: URL(fileURLWithPath: fixture).appendingPathComponent("qwen.gguf"),
+                                         to: directory.appendingPathComponent(model.assets[0].filename))
+        let runtime = LocalModelRuntime(root: root)
+        var profile = ServerProfile.lfmText
+        profile.model = model.id
+        let planner = LocalFamilyWebResearchModelClient(runtime: runtime)
+        let turn = try await planner.turn(profile: profile, key: "", model: model.id,
+            messages: [ChatMessage(role: .user, text: "Recherche sur Internet la météo actuelle à Paris.")],
+            systemPrompt: HybridWebResearch.researchInstructions, temperature: 0, maxTokens: 512, exchanges: [])
+        XCTAssertEqual(turn.calls.first?.name, "web_search")
+        try await runtime.unload()
     }
 }
 
@@ -1806,3 +2002,4 @@ final class ContextSizingTests: XCTestCase {
         }
     }
 }
+
