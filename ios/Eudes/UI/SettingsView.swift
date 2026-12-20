@@ -2754,6 +2754,17 @@ private struct DiagnosticsSettingsView: View {
             }
 
             Section {
+                ForEach(DefenseEvent.allCases) { event in
+                    LabeledContent(event.title, value: "\(log.defenseCounts[event] ?? 0)")
+                }
+            } header: {
+                Text("Rejets défensifs")
+            } footer: {
+                Text("Compteurs cumulés depuis l’ouverture de l’app : marqueurs réservés, recopies de données internes et actions hors whitelist. "
+                    + "Aucun contenu rejeté n’est conservé ni envoyé.")
+            }
+
+            Section {
                 if visibleEntries.isEmpty {
                     Text(log.entries.isEmpty ? "Aucun événement enregistré."
                         : "Aucun événement pour cette catégorie.")
