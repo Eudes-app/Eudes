@@ -569,6 +569,12 @@ struct ChatView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("conversation.quickControlModelLoading")
             }
+            if store.localThermalGuardState.isVisible, store.localThermalGuardState.message != nil {
+                LocalThermalGuardBanner(state: store.localThermalGuardState,
+                                        alternative: store.localThermalGuardAlternative,
+                                        onSwitch: { store.switchToThermalGuardAlternative() })
+                    .padding(.horizontal, 18)
+            }
             if let fallback = store.personaFallbackNotice {
                 PersonaFallbackBanner(message: fallback,
                                       missingModelID: store.personaMissingModelID,
@@ -1612,6 +1618,46 @@ private struct EmptyConversationView: View {
             }
             .frame(maxWidth: 280)
         }
+    }
+}
+
+/// Bandeau discret du garde-fou thermique et batterie, affiché uniquement avec un modèle GGUF local.
+private struct LocalThermalGuardBanner: View {
+    let state: LocalThermalGuard.State
+    let alternative: LocalThermalGuard.Alternative?
+    let onSwitch: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: state.severity == .critical ? "thermometer.sun.fill" : "thermometer.medium")
+                .font(.caption)
+                .foregroundStyle(Palette.warningText)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                if let message = state.message {
+                    Text(message)
+                        .font(.caption)
+                        .foregroundStyle(Palette.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let alternative {
+                    Button(alternative.buttonTitle, action: onSwitch)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Palette.accent)
+                        .frame(minHeight: 36, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .accessibilityIdentifier("thermal.switchEngine")
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(Palette.warningText.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .stroke(Palette.warningText.opacity(0.35), lineWidth: 0.5))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("thermal.banner")
     }
 }
 

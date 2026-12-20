@@ -14,6 +14,8 @@
 		D0C000000000000000000031 /* EudesTests/DocumentAttachmentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C000000000000000000032 /* EudesTests/DocumentAttachmentTests.swift */; };
 		BF3400000000000000000031 /* LocalModelClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF3400000000000000000032 /* LocalModelClient.swift */; };
 		BF3400000000000000000021 /* LocalLlamaEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF3400000000000000000022 /* LocalLlamaEngine.swift */; };
+		BF3500000000000000000011 /* LocalThermalGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF3500000000000000000012 /* LocalThermalGuard.swift */; };
+		BF3500000000000000000021 /* EudesTests/LocalThermalGuardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF3500000000000000000022 /* EudesTests/LocalThermalGuardTests.swift */; };
 		BF3400000000000000000011 /* EudesLlama in Frameworks */ = {isa = PBXBuildFile; productRef = BF3400000000000000000012 /* EudesLlama */; };
 		BF3400000000000000000005 /* LocalModelDownloads.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF3400000000000000000006 /* LocalModelDownloads.swift */; };
 		BF3400000000000000000003 /* LocalModelFileStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF3400000000000000000004 /* LocalModelFileStore.swift */; };
@@ -150,6 +152,8 @@
 		DE7200000000000000000001 /* Version.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Version.xcconfig; sourceTree = SOURCE_ROOT; };
 		BF3400000000000000000032 /* LocalModelClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/LocalModelClient.swift; sourceTree = SOURCE_ROOT; };
 		BF3400000000000000000022 /* LocalLlamaEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/LocalLlamaEngine.swift; sourceTree = SOURCE_ROOT; };
+		BF3500000000000000000012 /* LocalThermalGuard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/LocalThermalGuard.swift; sourceTree = SOURCE_ROOT; };
+		BF3500000000000000000022 /* EudesTests/LocalThermalGuardTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EudesTests/LocalThermalGuardTests.swift; sourceTree = SOURCE_ROOT; };
 		BF3400000000000000000006 /* LocalModelDownloads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/LocalModelDownloads.swift; sourceTree = SOURCE_ROOT; };
 		BF3400000000000000000004 /* LocalModelFileStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/LocalModelFileStore.swift; sourceTree = SOURCE_ROOT; };
 		BF3400000000000000000002 /* LocalModelCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/LocalModelCatalog.swift; sourceTree = SOURCE_ROOT; };
@@ -322,6 +326,7 @@
 				BF3400000000000000000004 /* LocalModelFileStore.swift */,
 				BF3400000000000000000006 /* LocalModelDownloads.swift */,
 				BF3400000000000000000022 /* LocalLlamaEngine.swift */,
+				BF3500000000000000000012 /* LocalThermalGuard.swift */,
 				BF3400000000000000000032 /* LocalModelClient.swift */,
 				C5682E994F93DF85DFE2B30F /* Eudes/Services/PrivateStorage.swift */,
 				CA1100000000000000000001 /* Eudes/Services/PocketCoreML/PocketCoreMLEngine.swift */,
@@ -414,6 +419,7 @@
 			isa = PBXGroup;
 			children = (
 				F75A93EDC15D2825D6C2080F /* EudesTests/LocalEndpointTests.swift */,
+				BF3500000000000000000022 /* EudesTests/LocalThermalGuardTests.swift */,
 				CA4E0A0000000000000003 /* EudesTests/PrivacyUsageTests.swift */,
 				D611D0843D71C392E985B599 /* EudesTests/PrivateStorageTests.swift */,
 				EA9A00000000000000000015 /* EudesTests/PersonaTests.swift */,
@@ -608,6 +614,7 @@
 				BF3400000000000000000003 /* LocalModelFileStore.swift in Sources */,
 				BF3400000000000000000005 /* LocalModelDownloads.swift in Sources */,
 				BF3400000000000000000021 /* LocalLlamaEngine.swift in Sources */,
+				BF3500000000000000000011 /* LocalThermalGuard.swift in Sources */,
 				BF3400000000000000000031 /* LocalModelClient.swift in Sources */,
 				2482AB39702F0648A047FAA5 /* Eudes/Services/PrivateStorage.swift in Sources */,
 				1CB145524D3AE6B9782F5096 /* Eudes/UI/ChatView.swift in Sources */,
@@ -677,6 +684,7 @@
 			files = (
 				F0381201309865B600FF8BDE /* WebSearchStoreTests.swift in Sources */,
 				42B6A222A95F1571ABD47F54 /* EudesTests/LocalEndpointTests.swift in Sources */,
+				BF3500000000000000000021 /* EudesTests/LocalThermalGuardTests.swift in Sources */,
 				CA4E0A0000000000000004 /* EudesTests/PrivacyUsageTests.swift in Sources */,
 				81BCCB00A0460D5366E46209 /* EudesTests/PrivateStorageTests.swift in Sources */,
 				EA9A00000000000000000025 /* EudesTests/PersonaTests.swift in Sources */,

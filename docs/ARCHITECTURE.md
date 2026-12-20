@@ -26,6 +26,7 @@ flowchart LR
 | Reprendre une réponse interrompue | `RecoverableResponseClient` | `OpenAIRecoverableResponseClient` |
 | Chercher sur le Web | `WebSearching` | `WebSearchClient` |
 | Transcrire la voix | `LocalSpeechTranscribing` | transcription Apple (`SpeechAnalyzer`) |
+| Lire l'état thermique et la batterie | `DeviceConditionsProviding` | `SystemDeviceConditions` (`ProcessInfo`, `UIDevice`) |
 
 ## État applicatif
 
@@ -57,7 +58,7 @@ flowchart LR
 
 - **Serveur** : Chat Completions par défaut, Responses en option, avec reprise des réponses interrompues quand le serveur l'expose.
 - **Apple** : `LanguageModelSession` sur iOS 26+, outils `web_search` et `web_fetch` déclarés en `@Generable`, résultats réinjectés dans une synthèse séparée.
-- **Local** : llama.cpp compilé via `EudesLlama`. `LocalChatTemplate` applique le gabarit du modèle, `LocalReasoningBoundary` sépare le raisonnement du texte affiché. GPU (`n_gpu_layers = 99`) au premier plan, CPU lorsque l'app n'est pas active, CPU sur simulateur.
+- **Local** : llama.cpp compilé via `EudesLlama`. `LocalChatTemplate` applique le gabarit du modèle, `LocalReasoningBoundary` sépare le raisonnement du texte affiché. GPU (`n_gpu_layers = 99`) au premier plan, CPU lorsque l'app n'est pas active, CPU sur simulateur. `LocalThermalGuard` évalue l'état thermique, le mode économie d'énergie et la batterie pour le seul moteur GGUF actif : bandeau et réduction de charge en état sérieux ou économie d'énergie, interruption propre en état critique, bascule proposée vers Apple puis un serveur configuré. `AppStore` écoute la source `DeviceConditionsProviding` ; `LocalLlamaEngine.ThermalPolicy` applique la réduction de threads et de longueur de réponse.
 - **Catalogue** : `LocalModelCatalog` décrit fichiers, tailles, empreintes SHA-256 et licences ; `LocalModelFileStore` télécharge et vérifie ; `LocalModelDownloads` suit la progression et l'annulation.
 
 ## Documents
