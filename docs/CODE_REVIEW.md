@@ -57,6 +57,7 @@ Plan de revue des pull requests, complémentaire de [CONTRIBUTING.md](../CONTRIB
 
 - Les trois moteurs restent interchangeables derrière `EudesAPIClient`.
 - Les réponses partielles ne sont pas réinjectées dans le contexte.
+- Modèles locaux : révisions et empreintes épinglées, re-vérification avant chargement (y compris PocketTTS avant Core ML), gabarits de prompt issus du bundle épinglé et non du GGUF, échec franc en `templateUnsupported` quand llama.cpp ne reconnaît pas le gabarit (Gemma 4 E2B/E4B), modèles de `deniedModels` hors catalogue. `python3 tools/model_security.py verify` doit passer ; voir [MODEL_SECURITY.md](MODEL_SECURITY.md).
 - Documents : limites appliquées à la lecture (20 Mo PDF, 2 Mo texte, 32 Ko par document, 64 Ko au total). Le fichier d'origine n'est conservé qu'après opt-in dans la bibliothèque privée (200 Mo au total), exclu des sauvegardes et jamais envoyé.
 
 ### Interface et accessibilité

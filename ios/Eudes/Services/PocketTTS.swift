@@ -252,11 +252,55 @@ final class PocketTTSModelManager {
         downloadStage = .listing
     }
 
+    /// Contrôle rapide (taille seule) pour l'état affiché et le marqueur : la
+    /// vérification cryptographique complète a lieu avant tout chargement Core ML.
     private func assetsExist() -> Bool {
         assets.allSatisfy { asset in
             guard let attributes = try? FileManager.default.attributesOfItem(atPath: repositoryDirectory.appendingPathComponent(asset.path).path),
                   let size = attributes[.size] as? NSNumber else { return false }
             return size.int64Value == asset.size
+        }
+    }
+
+    /// Cache persistant des empreintes PocketTTS, à côté du répertoire du modèle :
+    /// il détecte un remplacement (inode) ou une réécriture (ctime), même à taille identique.
+    private var verificationStoreURL: URL {
+        directory.appendingPathComponent("pockettts-model-verification.json")
+    }
+
+    /// Re-vérifie chaque asset installé contre son empreinte épinglée (SHA-256 ou
+    /// SHA-1 Git) avant tout chargement Core ML et avant toute synthèse. Le cache
+    /// évite de re-hacher les gigaoctets à chaque lancement quand rien n'a changé.
+    func verifyInstalledAssets() async throws {
+        try Task.checkCancellation()
+        let assets = self.assets
+        let root = repositoryDirectory
+        let storeURL = verificationStoreURL
+        let work = Task.detached(priority: .utility) {
+            var cache = LocalModelFileStore.VerificationCache(storeURL: storeURL)
+            for asset in assets {
+                let url = root.appendingPathComponent(asset.path)
+                let sha256 = asset.algorithm == "sha256" ? asset.digest : nil
+                let gitSHA1 = asset.algorithm == "gitSHA1" ? asset.digest : nil
+                try cache.verify(url, size: asset.size, sha256: sha256, gitSHA1: gitSHA1)
+            }
+        }
+        // Task.detached n'hérite pas de l'annulation : on la propage explicitement
+        // pour que `Task.checkCancellation()` lève bien un CancellationError.
+        try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+    }
+
+    /// Barrière avant chargement Core ML : une vérification qui échoue est
+    /// journalisée puis ramenée à `synthesisUnavailable` ; une annulation reste
+    /// une `CancellationError` et n'est jamais masquée.
+    private func requireVerifiedAssets() async throws {
+        do {
+            try await verifyInstalledAssets()
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            DiagnosticLog.record(error, context: "vérification des assets PocketTTS")
+            throw VoiceAssistantError.synthesisUnavailable
         }
     }
 
@@ -327,24 +371,20 @@ final class PocketTTSModelManager {
         isDownloading = false
     }
 
+    /// Une seule passe de hachage, mutualisée avec `LocalModelFileStore` : SHA-256
+    /// pour les gros fichiers LFS, SHA-1 Git (`blob <taille>\0<contenu>`) sinon.
+    /// Une taille ou un contenu qui ne correspond pas renvoie `false` ; seule une
+    /// erreur d'E/S ou une annulation est levée.
     nonisolated static func validAsset(_ url: URL, asset: PocketCoreMLManifest.Asset) throws -> Bool {
         guard asset.algorithm == "sha256" || asset.algorithm == "gitSHA1" else { return false }
-        let handle = try FileHandle(forReadingFrom: url)
-        defer { try? handle.close() }
-        var sha256 = SHA256()
-        var sha1 = Insecure.SHA1()
-        if asset.algorithm == "gitSHA1" { sha1.update(data: Data("blob \(asset.size)\0".utf8)) }
-        var size: Int64 = 0
-        while let block = try handle.read(upToCount: 1024 * 1024), !block.isEmpty {
-            try Task.checkCancellation()
-            size += Int64(block.count)
-            guard size <= asset.size else { return false }
-            if asset.algorithm == "sha256" { sha256.update(data: block) } else { sha1.update(data: block) }
+        let digests: (sha256: String, gitSHA1: String)
+        do {
+            digests = try LocalModelFileStore.digests(url, size: asset.size)
+        } catch LocalModelFileStore.StoreError.invalidSize {
+            return false
         }
-        guard size == asset.size else { return false }
-        let digest = asset.algorithm == "sha256" ? sha256.finalize().map { String(format: "%02x", $0) }.joined()
-            : sha1.finalize().map { String(format: "%02x", $0) }.joined()
-        return digest == asset.digest
+        let actual = asset.algorithm == "sha256" ? digests.sha256 : digests.gitSHA1
+        return actual == asset.digest.lowercased()
     }
 
     func cancelDownload() {
@@ -400,7 +440,9 @@ final class PocketTTSModelManager {
 
     private func playProgressively(text: String, voice: PocketTTSVoice, rate: Double,
                                    executionMode: PocketCoreMLEngine.ExecutionMode = .foreground) async throws {
-        guard isDownloaded, !isDownloading, assetsExist() else { throw VoiceAssistantError.synthesisUnavailable }
+        guard isDownloaded, !isDownloading else { throw VoiceAssistantError.synthesisUnavailable }
+        // Re-vérification cryptographique complète avant toute synthèse.
+        try await requireVerifiedAssets()
         guard generationTask == nil else { throw VoiceAssistantError.interrupted }
         let id = try player.beginStreaming(rate: rate)
         let streamPlayer = player
@@ -429,9 +471,11 @@ final class PocketTTSModelManager {
     func synthesize(text: String, voice: PocketTTSVoice, rate: Double,
                     executionMode: PocketCoreMLEngine.ExecutionMode = .foreground,
                     onSamples: (@MainActor ([Float]) -> Void)? = nil) async throws -> PocketTTSAudio {
-        guard isDownloaded, !isDownloading, assetsExist(), availableVoices.contains(voice) else {
+        guard isDownloaded, !isDownloading, availableVoices.contains(voice) else {
             throw VoiceAssistantError.synthesisUnavailable
         }
+        // Re-vérification cryptographique complète avant de charger le moteur Core ML.
+        try await requireVerifiedAssets()
         let normalized = PocketTTSFrenchText.normalize(text)
         guard !normalized.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw VoiceAssistantError.noSpeech }
         try Task.checkCancellation()

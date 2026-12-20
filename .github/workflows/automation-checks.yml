@@ -36,6 +36,11 @@ jobs:
       - name: Run Python unit tests
         if: steps.changed.outputs.changed == 'true'
         run: python3 -m unittest discover -s tests -v
+      # Contrôles statiques de sécurité des modèles, hors ligne : aucun modèle
+      # n'est téléchargé en CI (voir tools/model_security.py et docs/MODEL_SECURITY.md).
+      - name: Verify model security manifest (offline)
+        if: steps.changed.outputs.changed == 'true'
+        run: python3 tools/model_security.py verify
       - name: Syntax-check build-device.sh
         if: steps.changed.outputs.changed == 'true'
         run: bash -n tools/build-device.sh

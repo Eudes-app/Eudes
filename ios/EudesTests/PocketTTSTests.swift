@@ -107,6 +107,52 @@ final class PocketTTSTests: XCTestCase {
         XCTAssertTrue(try PocketTTSModelManager.validAsset(path, asset: git))
     }
 
+    func testVerifyInstalledAssetsFailsClosedWhenFilesAreMissing() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let manager = PocketTTSModelManager(directory: root)
+        do {
+            try await manager.verifyInstalledAssets()
+            XCTFail("une vérification sans fichiers installés doit échouer, jamais réussir")
+        } catch {
+            // fail closed : toute erreur de vérification bloque le chargement Core ML
+        }
+    }
+
+    func testVerifyInstalledAssetsRejectsWrongSizeAsset() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let manager = PocketTTSModelManager(directory: root)
+        // Un seul asset présent, à la mauvaise taille : la vérification échoue.
+        let first = PocketCoreMLManifest.assets[0]
+        let repository = root.appendingPathComponent("FluidAudio-v1/Models/pocket-tts", isDirectory: true)
+        let target = repository.appendingPathComponent(first.path)
+        try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: target)
+        do {
+            try await manager.verifyInstalledAssets()
+            XCTFail("un asset à la mauvaise taille doit être refusé")
+        } catch {
+            // fail closed : n'importe quelle erreur de vérification bloque le chargement
+        }
+    }
+
+    func testVerifyInstalledAssetsInCancelledTaskThrowsCancellationError() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let task = Task { @MainActor in
+            let manager = PocketTTSModelManager(directory: root)
+            try await manager.verifyInstalledAssets()
+        }
+        task.cancel()
+        do {
+            _ = try await task.value
+            XCTFail("une vérification annulée doit propager CancellationError")
+        } catch is CancellationError {
+            // propagation préservée : jamais masquée par une autre erreur
+        }
+    }
+
     func testDownloadStageProgressIsBoundedAndNeverRegresses() {
         var stage = ModelDownloadStage.listing
         stage.record(0.4)
