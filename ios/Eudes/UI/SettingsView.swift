@@ -688,7 +688,7 @@ private struct AdvancedModelSettingsView: View {
             Section {
                 LabeledContent("Modèle utilisé", value: engineLabel)
             } header: { Text("Qui répond") }
-            footer: { Text("Sur cet iPhone, rien ne quitte l'appareil. Une API envoie les messages au serveur configuré.") }
+            footer: { Text("Sur cet iPhone, rien ne quitte l'appareil. Une API envoie les messages au serveur configuré. Avec un modèle GGUF, Eudes réduit la génération si l'iPhone chauffe ou en mode économie d'énergie, avertit si la batterie est faible, et l'arrête s'il devient trop chaud.") }
             .listRowBackground(Palette.surface)
             .listRowSeparatorTint(Palette.border)
 
@@ -2751,6 +2751,17 @@ private struct DiagnosticsSettingsView: View {
                         }
                     }
                 }
+            }
+
+            Section {
+                ForEach(DefenseEvent.allCases) { event in
+                    LabeledContent(event.title, value: "\(log.defenseCounts[event] ?? 0)")
+                }
+            } header: {
+                Text("Rejets défensifs")
+            } footer: {
+                Text("Compteurs cumulés depuis l’ouverture de l’app : marqueurs réservés, recopies de données internes et actions hors whitelist. "
+                    + "Aucun contenu rejeté n’est conservé ni envoyé.")
             }
 
             Section {

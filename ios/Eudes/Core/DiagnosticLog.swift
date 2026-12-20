@@ -2,7 +2,7 @@ import Foundation
 
 /// Catégorie d'un événement du journal technique.
 enum DiagnosticCategory: String, CaseIterable, Identifiable, Sendable {
-    case session, generation, network, server, web, appleWeb, model, apple, voice, speech, storage, error
+    case session, generation, network, server, web, appleWeb, model, apple, voice, speech, storage, defense, error
 
     var id: String { rawValue }
 
@@ -19,7 +19,34 @@ enum DiagnosticCategory: String, CaseIterable, Identifiable, Sendable {
         case .voice: return "Synthèse vocale"
         case .speech: return "Dictée"
         case .storage: return "Stockage"
+        case .defense: return "Défense"
         case .error: return "Erreur"
+        }
+    }
+}
+
+/// Nature d'un rejet défensif. Seul le type est conservé : ni le contenu rejeté,
+/// ni la source qui l'a fourni n'entrent dans le journal.
+enum DefenseEvent: String, CaseIterable, Identifiable, Sendable {
+    case reservedMarker, webEcho, invalidAction
+
+    var id: String { rawValue }
+
+    /// Libellé court, repris dans le message du journal.
+    var label: String {
+        switch self {
+        case .reservedMarker: return "marqueur réservé"
+        case .webEcho: return "recopie de données internes"
+        case .invalidAction: return "action invalide"
+        }
+    }
+
+    /// Intitulé affiché dans Réglages › Diagnostic.
+    var title: String {
+        switch self {
+        case .reservedMarker: return "Marqueur réservé"
+        case .webEcho: return "Recopie de données internes"
+        case .invalidAction: return "Action hors whitelist"
         }
     }
 }
@@ -73,6 +100,7 @@ final class DiagnosticStore: @unchecked Sendable {
 
     private let lock = NSLock()
     private var buffer: [DiagnosticEntry] = []
+    private var defenses: [DefenseEvent: Int] = [:]
     private var sequence: UInt64 = 0
     private var publishPending = false
 
@@ -82,13 +110,18 @@ final class DiagnosticStore: @unchecked Sendable {
     @discardableResult
     func append(category: DiagnosticCategory, level: DiagnosticLevel = .info,
                 message: String, detail: String? = nil, date: Date = Date()) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return appendLocked(category: category, level: level, message: message, detail: detail, date: date)
+    }
+
+    private func appendLocked(category: DiagnosticCategory, level: DiagnosticLevel,
+                              message: String, detail: String?, date: Date) -> Bool {
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
         let text = String(trimmed.prefix(Self.maximumMessageLength))
         let cleanDetail = detail.map { String($0.prefix(Self.maximumMessageLength)) }
 
-        lock.lock()
-        defer { lock.unlock() }
         if var last = buffer.last, last.category == category, last.message == text,
            last.detail == cleanDetail, date.timeIntervalSince(last.date) <= Self.aggregationInterval {
             last.repeatCount += 1
@@ -110,9 +143,30 @@ final class DiagnosticStore: @unchecked Sendable {
         return buffer
     }
 
+    /// Cumule un rejet défensif et écrit son entrée sous le même verrou : une
+    /// remise à zéro concurrente ne peut pas laisser un total incohérent avec
+    /// l'entrée, ni deux totaux dans l'ordre inverse.
+    @discardableResult
+    func appendDefense(_ event: DefenseEvent, date: Date = Date()) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        let total = (defenses[event] ?? 0) + 1
+        defenses[event] = total
+        return appendLocked(category: .defense, level: .warning,
+                            message: "Rejet défensif — \(event.label)",
+                            detail: "\(total) au total", date: date)
+    }
+
+    func defenseCounts() -> [DefenseEvent: Int] {
+        lock.lock()
+        defer { lock.unlock() }
+        return defenses
+    }
+
     func clear() {
         lock.lock()
         buffer.removeAll(keepingCapacity: false)
+        defenses.removeAll(keepingCapacity: false)
         lock.unlock()
     }
 
@@ -144,9 +198,12 @@ final class DiagnosticLog: ObservableObject {
     static let shared = DiagnosticLog()
 
     @Published private(set) var entries: [DiagnosticEntry] = []
+    /// Totaux des rejets défensifs, remis à zéro avec le journal.
+    @Published private(set) var defenseCounts: [DefenseEvent: Int] = [:]
 
     private init() {
         entries = DiagnosticStore.shared.snapshot()
+        defenseCounts = DiagnosticStore.shared.defenseCounts()
     }
 
     // MARK: Enregistrement, appelable depuis n'importe quel contexte
@@ -155,6 +212,15 @@ final class DiagnosticLog: ObservableObject {
                                 detail: String? = nil, level: DiagnosticLevel = .info) {
         guard DiagnosticStore.shared.append(category: category, level: level,
                                             message: message, detail: detail) else { return }
+        schedulePublish()
+    }
+
+    /// Compte un rejet défensif et laisse une entrée lisible.
+    ///
+    /// Le contenu rejeté n'est jamais transmis : seule la nature de l'événement et
+    /// son cumul entrent dans le journal, jamais le texte, l'URL ou la source.
+    nonisolated static func recordDefense(_ event: DefenseEvent) {
+        guard DiagnosticStore.shared.appendDefense(event) else { return }
         schedulePublish()
     }
 
@@ -176,11 +242,13 @@ final class DiagnosticLog: ObservableObject {
         // Libérer avant de lire : une entrée ajoutée entre-temps planifie son propre rafraîchissement.
         DiagnosticStore.shared.releasePublish()
         entries = DiagnosticStore.shared.snapshot()
+        defenseCounts = DiagnosticStore.shared.defenseCounts()
     }
 
     func clear() {
         DiagnosticStore.shared.clear()
         entries = []
+        defenseCounts = [:]
     }
 
     /// Texte complet, prêt à être copié ou partagé.
