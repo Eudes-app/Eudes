@@ -444,10 +444,10 @@ struct LocalAPIClient: EudesAPIClient {
             throw EudesError.invalidResponse
         }
         var parser = SSEDecoder()
-        var fullText = ""
-        var fullReasoning = ""
-        var pending = ""
-        var pendingReasoning = ""
+        var rawText = ""
+        var rawReasoning = ""
+        var lastSentText = ""
+        var lastSentReasoning = ""
         var lastEmission = Date.distantPast
         var finished = false
         var outputLimitReached = false
@@ -480,16 +480,23 @@ struct LocalAPIClient: EudesAPIClient {
                 if let reported = Self.parseUsage(event, protocolKind: profile.protocolKind) { usage = reported }
                 let chunk = try Self.parseEvent(event, protocolKind: profile.protocolKind)
                 outputLimitReached = outputLimitReached || chunk.finishReason == "length"
-                fullText += chunk.text
-                pending += chunk.text
-                fullReasoning += chunk.reasoning
-                pendingReasoning += chunk.reasoning
-                guard fullText.utf8.count + fullReasoning.utf8.count <= 2_097_152 else { throw EudesError.responseTooLarge }
-                if (!pending.isEmpty || !pendingReasoning.isEmpty) && (Date().timeIntervalSince(lastEmission) > 0.045 || chunk.finished) {
-                    if !pending.isEmpty { await onText(fullText) }
-                    if !pendingReasoning.isEmpty { await onReasoning(fullReasoning) }
-                    pending = ""
-                    pendingReasoning = ""
+                rawText += chunk.text
+                rawReasoning += chunk.reasoning
+                guard rawText.utf8.count + rawReasoning.utf8.count <= 2_097_152 else { throw EudesError.responseTooLarge }
+                let split = LocalModelOutput.split(rawText)
+                let visibleText = split.text
+                let visibleReasoning = rawReasoning.isEmpty ? split.reasoning : (split.reasoning.isEmpty ? rawReasoning : rawReasoning + split.reasoning)
+                let textChanged = visibleText != lastSentText
+                let reasoningChanged = visibleReasoning != lastSentReasoning
+                if (textChanged || reasoningChanged) && (Date().timeIntervalSince(lastEmission) > 0.045 || chunk.finished) {
+                    if textChanged {
+                        await onText(visibleText)
+                        lastSentText = visibleText
+                    }
+                    if reasoningChanged {
+                        await onReasoning(visibleReasoning)
+                        lastSentReasoning = visibleReasoning
+                    }
                     lastEmission = Date()
                 }
                 if chunk.finished {
@@ -517,26 +524,34 @@ struct LocalAPIClient: EudesAPIClient {
                     if let reported = Self.parseUsage(tail, protocolKind: profile.protocolKind) { usage = reported }
                     let chunk = try Self.parseEvent(tail, protocolKind: profile.protocolKind)
                     outputLimitReached = outputLimitReached || chunk.finishReason == "length"
-                    fullText += chunk.text
-                    fullReasoning += chunk.reasoning
-                    guard fullText.utf8.count + fullReasoning.utf8.count <= 2_097_152 else { throw EudesError.responseTooLarge }
+                    rawText += chunk.text
+                    rawReasoning += chunk.reasoning
+                    guard rawText.utf8.count + rawReasoning.utf8.count <= 2_097_152 else { throw EudesError.responseTooLarge }
                     finished = finished || chunk.finished
                 }
             }
         } catch {
-            if !fullText.isEmpty { await onText(fullText) }
-            if !fullReasoning.isEmpty { await onReasoning(fullReasoning) }
+            let split = LocalModelOutput.split(rawText)
+            let trimmedRaw = rawText.drop(while: { $0.isWhitespace })
+            let visibleText = ("<think>".hasPrefix(trimmedRaw) && trimmedRaw.count < "<think>".count) ? rawText : split.text
+            let visibleReasoning = rawReasoning.isEmpty ? split.reasoning : (split.reasoning.isEmpty ? rawReasoning : rawReasoning + split.reasoning)
+            if !visibleText.isEmpty && visibleText != lastSentText { await onText(visibleText) }
+            if visibleReasoning != lastSentReasoning { await onReasoning(visibleReasoning) }
             if !(error is CancellationError) {
                 DiagnosticLog.record(error, context: "flux interrompu")
             }
             throw error
         }
-        if !fullText.isEmpty { await onText(fullText) }
-        if !fullReasoning.isEmpty { await onReasoning(fullReasoning) }
+        let split = LocalModelOutput.split(rawText)
+        let trimmedRaw = rawText.drop(while: { $0.isWhitespace })
+        let visibleText = ("<think>".hasPrefix(trimmedRaw) && trimmedRaw.count < "<think>".count) ? rawText : split.text
+        let visibleReasoning = rawReasoning.isEmpty ? split.reasoning : (split.reasoning.isEmpty ? rawReasoning : rawReasoning + split.reasoning)
+        if !visibleText.isEmpty && visibleText != lastSentText { await onText(visibleText) }
+        if visibleReasoning != lastSentReasoning { await onReasoning(visibleReasoning) }
         guard finished else { throw EudesError.truncatedStream }
         if let usage { await onUsage(usage) }
         if outputLimitReached { throw EudesError.outputLimitReached }
-        guard !fullText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw EudesError.emptyResponse }
+        guard !visibleText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw EudesError.emptyResponse }
     }
 
     static func parseUsage(_ payload: String, protocolKind: APIProtocol) -> TokenUsage? {
@@ -792,10 +807,22 @@ struct OpenAIRecoverableResponseClient: RecoverableResponseClient {
            let string = String(data: wrapped, encoding: .utf8) {
             usage = LocalAPIClient.parseUsage(string, protocolKind: .responses)
         } else { usage = nil }
-        if status == .completed && (!hasText || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
+        let split = LocalModelOutput.split(text)
+        let normalizedText = split.text
+        let normalizedReasoning: String
+        if reasoning.isEmpty {
+            normalizedReasoning = split.reasoning
+        } else if split.reasoning.isEmpty {
+            normalizedReasoning = reasoning
+        } else {
+            normalizedReasoning = reasoning + split.reasoning
+        }
+        if status == .completed && (!hasText || normalizedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
             throw EudesError.emptyResponse
         }
-        return RecoverableSnapshot(status: status, text: hasText ? text : nil,
-                                   reasoning: hasReasoning ? reasoning : nil, usage: usage)
+        return RecoverableSnapshot(status: status,
+                                   text: hasText && !normalizedText.isEmpty ? normalizedText : nil,
+                                   reasoning: (hasReasoning || !split.reasoning.isEmpty) ? normalizedReasoning : nil,
+                                   usage: usage)
     }
 }
