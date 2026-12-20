@@ -10,8 +10,11 @@
 		A1C0DE000000000000000001 /* Eudes/Core/AccentColor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE000000000000000002 /* Eudes/Core/AccentColor.swift */; };
 		A1C0DE000000000000000003 /* EudesTests/AccentColorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE000000000000000004 /* EudesTests/AccentColorTests.swift */; };
 		D0C000000000000000000011 /* Eudes/Services/DocumentImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C000000000000000000012 /* Eudes/Services/DocumentImport.swift */; };
+		D0C000000000000000000041 /* Eudes/Services/DocumentLibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C000000000000000000042 /* Eudes/Services/DocumentLibraryStore.swift */; };
 		D0C000000000000000000021 /* Eudes/UI/DocumentViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C000000000000000000022 /* Eudes/UI/DocumentViews.swift */; };
+		D0C000000000000000000051 /* Eudes/UI/DocumentLibraryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C000000000000000000052 /* Eudes/UI/DocumentLibraryViews.swift */; };
 		D0C000000000000000000031 /* EudesTests/DocumentAttachmentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C000000000000000000032 /* EudesTests/DocumentAttachmentTests.swift */; };
+		D0C000000000000000000061 /* EudesTests/DocumentLibraryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C000000000000000000062 /* EudesTests/DocumentLibraryTests.swift */; };
 		BF3400000000000000000031 /* LocalModelClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF3400000000000000000032 /* LocalModelClient.swift */; };
 		BF3400000000000000000021 /* LocalLlamaEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF3400000000000000000022 /* LocalLlamaEngine.swift */; };
 		BF3500000000000000000011 /* LocalThermalGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF3500000000000000000012 /* LocalThermalGuard.swift */; };
@@ -147,8 +150,11 @@
 		A1C0DE000000000000000002 /* Eudes/Core/AccentColor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Core/AccentColor.swift; sourceTree = SOURCE_ROOT; };
 		A1C0DE000000000000000004 /* EudesTests/AccentColorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EudesTests/AccentColorTests.swift; sourceTree = SOURCE_ROOT; };
 		D0C000000000000000000012 /* Eudes/Services/DocumentImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/DocumentImport.swift; sourceTree = SOURCE_ROOT; };
+		D0C000000000000000000042 /* Eudes/Services/DocumentLibraryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/DocumentLibraryStore.swift; sourceTree = SOURCE_ROOT; };
 		D0C000000000000000000022 /* Eudes/UI/DocumentViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/UI/DocumentViews.swift; sourceTree = SOURCE_ROOT; };
+		D0C000000000000000000052 /* Eudes/UI/DocumentLibraryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/UI/DocumentLibraryViews.swift; sourceTree = SOURCE_ROOT; };
 		D0C000000000000000000032 /* EudesTests/DocumentAttachmentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EudesTests/DocumentAttachmentTests.swift; sourceTree = SOURCE_ROOT; };
+		D0C000000000000000000062 /* EudesTests/DocumentLibraryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EudesTests/DocumentLibraryTests.swift; sourceTree = SOURCE_ROOT; };
 		DE7200000000000000000001 /* Version.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Version.xcconfig; sourceTree = SOURCE_ROOT; };
 		BF3400000000000000000032 /* LocalModelClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/LocalModelClient.swift; sourceTree = SOURCE_ROOT; };
 		BF3400000000000000000022 /* LocalLlamaEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/LocalLlamaEngine.swift; sourceTree = SOURCE_ROOT; };
@@ -349,6 +355,7 @@
 				F0DBAE3C30991E8F00C48281 /* WebPageReader.swift */,
 				F0DBAE443099B5D200C48281 /* AppleSpeechTranscription.swift */,
 				D0C000000000000000000012 /* Eudes/Services/DocumentImport.swift */,
+				D0C000000000000000000042 /* Eudes/Services/DocumentLibraryStore.swift */,
 				E0DE5B76CB0EA6E59FD7BCDX /* Eudes/Services/PasswordEntropy.swift */,
 				E0DE50C2A7DCAFA84F50D26X /* Eudes/Services/EncryptedBackup.swift */,
 				E0DE5A39D207A5C6630262BX /* Eudes/Services/CloudKitBackup.swift */,
@@ -383,6 +390,7 @@
 				BEEF00000000000000000004 /* Eudes/UI/VoiceAssistantView.swift */,
 				FACE05000000000000000021 /* Eudes/UI/VoiceActionView.swift */,
 				D0C000000000000000000022 /* Eudes/UI/DocumentViews.swift */,
+				D0C000000000000000000052 /* Eudes/UI/DocumentLibraryViews.swift */,
 				EA7E00000000000000000014 /* Eudes/UI/AutoSortPlanView.swift */,
 				EA7E00000000000000000015 /* Eudes/UI/AutoSortSettingsSection.swift */,
 				EA7E00000000000000000016 /* Eudes/UI/AutoSortEntryButton.swift */,
@@ -442,6 +450,7 @@
 				F0DBAE4230991EF100C48281 /* HybridWebResearchTests.swift */,
 				A88000000000000000000003 /* AppleWebResearchTests.swift */,
 				D0C000000000000000000032 /* EudesTests/DocumentAttachmentTests.swift */,
+				D0C000000000000000000062 /* EudesTests/DocumentLibraryTests.swift */,
 				E0DE5041ADEABCA36510F2CX /* EudesTests/EncryptedBackupTests.swift */,
 				FE11AA22BB33CC44DD55EE04 /* EudesTests/HTMLFallbackTests.swift */,
 				FE11AA22BB33CC44DD55EE06 /* EudesTests/SSEDecoderToolCallsTests.swift */,
@@ -659,7 +668,9 @@
 				F0DBAE3B30991E8C00C48281 /* WebResearchModelClient.swift in Sources */,
 				DA690000000000000000000C /* Eudes/Services/BackgroundVoiceAudio.swift in Sources */,
 				D0C000000000000000000011 /* Eudes/Services/DocumentImport.swift in Sources */,
+				D0C000000000000000000041 /* Eudes/Services/DocumentLibraryStore.swift in Sources */,
 				D0C000000000000000000021 /* Eudes/UI/DocumentViews.swift in Sources */,
+				D0C000000000000000000051 /* Eudes/UI/DocumentLibraryViews.swift in Sources */,
 				E0DE58F9F531E9F869A5917X /* Eudes/Services/PasswordEntropy.swift in Sources */,
 				E0DE563F6743AB8CED411E2X /* Eudes/Services/EncryptedBackup.swift in Sources */,
 				E0DE5B4AA1A6B3C45CE30A1X /* Eudes/Services/CloudKitBackup.swift in Sources */,
@@ -706,6 +717,7 @@
 				F0DBAE4330991EF100C48281 /* HybridWebResearchTests.swift in Sources */,
 				A88000000000000000000004 /* AppleWebResearchTests.swift in Sources */,
 				D0C000000000000000000031 /* EudesTests/DocumentAttachmentTests.swift in Sources */,
+				D0C000000000000000000061 /* EudesTests/DocumentLibraryTests.swift in Sources */,
 				E0DE598F64C4FA2EB50AA08X /* EudesTests/EncryptedBackupTests.swift in Sources */,
 				FE11AA22BB33CC44DD55EE03 /* EudesTests/HTMLFallbackTests.swift in Sources */,
 				FE11AA22BB33CC44DD55EE05 /* EudesTests/SSEDecoderToolCallsTests.swift in Sources */,
