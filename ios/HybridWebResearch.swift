@@ -8,7 +8,7 @@ struct HybridWebResearch {
     static let initialPlanningOverheadBytes = 2_048
     var search: any WebSearching
     var modelClient: (any WebResearchModelClient)?
-    var localModelClient: (any WebResearchModelClient)? = LocalLFMWebResearchModelClient()
+    var localModelClient: (any WebResearchModelClient)? = LocalFamilyWebResearchModelClient()
     var pageReader: any WebPageReading = DirectWebPageReader()
     var compatibility = WebToolCompatibility()
     var appleSession: any AppleWebResearchSession = NativeAppleWebResearchSession()
@@ -363,3 +363,4 @@ actor WebToolCompatibility {
     func isUnsupported(_ key: String) -> Bool { unsupported.contains(key) }
     func markUnsupported(_ key: String) { unsupported.insert(key) }
 }
+

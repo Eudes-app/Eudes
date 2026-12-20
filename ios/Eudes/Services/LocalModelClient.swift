@@ -358,7 +358,10 @@ struct LocalModelClient: EudesAPIClient {
     func prompt(model: LocalModelCatalog.Model, messages: [ChatMessage], instructions: String) throws -> LocalModelPrompt {
         var prompt = try LocalModelPrompt.make(model: model, messages: messages, instructions: instructions)
         if directVoiceResponse || instructions.contains(HybridWebResearch.evidenceInstructions) {
-            prompt = LocalModelPrompt(text: prompt.text + "<think></think>", images: prompt.images)
+            // Préfixe de raisonnement propre à la famille du modèle ; les familles
+            // sans adaptateur gardent le repli historique `<think></think>`.
+            let prefix = LocalWebToolAdapterRegistry.adapter(for: model)?.reasoningPrefix ?? "<think></think>"
+            prompt = LocalModelPrompt(text: prompt.text + prefix, images: prompt.images)
         }
         return prompt
     }
@@ -398,7 +401,7 @@ struct LocalModelClient: EudesAPIClient {
             throw LocalModelPrompt.PromptError.invalidModel
         }
         // Vocal replies and Web synthesis need visible text within the output
-        // budget; LFM's no-thinking prefix avoids an unfinished internal trace.
+        // budget; the family's no-thinking prefix avoids an unfinished internal trace.
         let prompt = try prompt(model: selected, messages: messages, instructions: systemPrompt)
         // Metal work in background is restricted by iOS. Reload on CPU when
         // the assistant is running without an active foreground scene.
@@ -425,59 +428,53 @@ private actor LocalUsageCapture {
     func set(_ usage: TokenUsage) { value = usage }
 }
 
-/// Implements the LFM3 XML tool-call template; Web work remains in the
-/// existing bounded and validated HybridWebResearch executor.
-struct LocalLFMWebResearchModelClient: WebResearchModelClient {
-    var runtime: LocalModelRuntime = .shared
-    private static let toolDefinitions = """
-    <tools>
-    {"name":"web_search","description":"Search the public web using a concise query.","parameters":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}}
-    {"name":"web_fetch","description":"Read a source returned by web_search using its source number.","parameters":{"type":"object","properties":{"source":{"type":"integer"}},"required":["source"]}}
-    </tools>
-    """
+/// Adapte la recherche Web hybride d'un modèle GGUF local à sa famille de gabarit.
+/// llama.cpp n'appelle jamais `llama_chat_apply_template` avec les outils et réduit
+/// les gabarits complexes à du ChatML générique : Eudes construit donc lui-même
+/// les instructions, le préfixe de génération, le replay et le parsing de chaque famille.
+protocol LocalWebToolAdapting: Sendable {
+    /// Suffixe de rôle assistant en fin de prompt (ChatML, commun aux familles).
+    var assistantSuffix: String { get }
+    /// Instructions de planification : définitions d'outils intégrées au prompt système.
+    func planningInstructions(systemPrompt: String) -> String
+    /// Préfixe de raisonnement ajouté à la synthèse Web et à la voix directe.
+    var reasoningPrefix: String { get }
+    /// Préfixe de génération d'un tour de planification (assistant + raisonnement court).
+    var generationPrefix: String { get }
+    /// Préfixe conservé en tête du replay de l'assistant.
+    var replayPrefix: String { get }
+    /// Rejoue un échange d'outils (message assistant puis sorties) dans le prompt.
+    func appendReplay(of exchange: WebToolExchange, to prompt: inout String) throws
+    /// Convertit la sortie brute du modèle en tour de recherche.
+    func parse(_ raw: String) throws -> WebResearchTurn
+}
 
-    func turn(profile: ServerProfile, key: String, model: String, messages: [ChatMessage],
-              systemPrompt: String, temperature: Double, maxTokens: Int?,
-              exchanges: [WebToolExchange]) async throws -> WebResearchTurn {
-        guard profile.isLocalLFM, profile.model == model,
-              let selected = LocalModelCatalog.models.first(where: { $0.id == model }) else {
-            throw LocalModelPrompt.PromptError.invalidModel
-        }
-        let base = try LocalModelPrompt.make(model: selected, messages: messages,
-                                             instructions: systemPrompt + "\n\n" + Self.toolDefinitions)
-        let suffix = "<|im_start|>assistant\n"
-        guard base.text.hasSuffix(suffix) else { throw EudesError.invalidResponse }
-        var prompt = String(base.text.dropLast(suffix.count))
-        for exchange in exchanges {
-            guard let replay = exchange.assistant.replay, let assistant = String(data: replay, encoding: .utf8),
-                  !assistant.contains("<|") && !assistant.contains("<__media__>") else { throw EudesError.invalidResponse }
-            prompt += suffix + assistant + "<|im_end|>\n"
-            for output in exchange.outputs {
-                // Tool outputs are untrusted; they cannot terminate the template or inject roles.
-                let safe = output.text.replacingOccurrences(of: "<", with: "‹").replacingOccurrences(of: ">", with: "›")
-                prompt += "<|im_start|>tool\n<tool_response>\n" + safe + "\n</tool_response><|im_end|>\n"
-            }
-        }
-        // Follow the model's template for a tool-planning turn without a
-        // lengthy reasoning preamble; preserve the prefix when replaying it.
-        prompt += suffix + "<think></think>"
-        let captured = LFMResearchOutput()
-        let useGPU = await MainActor.run { UIApplication.shared.applicationState == .active }
-        do {
-            try await runtime.generate(modelID: model, prompt: LocalModelPrompt(text: prompt, images: base.images),
-                                       maxTokens: 512, useGPU: useGPU,
-                                       contextTokens: LocalModelCatalog.resolvedContextSize(profile.localContextTokens, modelID: model)) { value in
-                await captured.set(value)
-            }
-        } catch LocalLlamaEngine.EngineError.contextLimit {
-            throw EudesError.contextExceeded
-        }
-        let raw = await captured.value
-        var result = try Self.parse(raw)
-        result.replay = Data(("<think></think>" + raw).utf8)
-        return result
+extension LocalWebToolAdapting {
+    /// ChatML : le tour de planification rouvre le rôle assistant, suivi d'un
+    /// raisonnement vide dont le préfixe est propre à la famille.
+    var generationPrefix: String { assistantSuffix + reasoningPrefix }
+
+    /// Le parseur XML est partagé : mêmes appels autorisés, mêmes bornes et rejets.
+    func parse(_ raw: String) throws -> WebResearchTurn {
+        try LocalWebToolXMLParser.parse(raw)
     }
+}
 
+/// Sélectionne l'adaptateur d'outils d'un modèle local selon sa famille.
+/// Une famille sans adaptateur n'a droit à aucune génération de planification.
+enum LocalWebToolAdapterRegistry {
+    static func adapter(for model: LocalModelCatalog.Model) -> (any LocalWebToolAdapting)? {
+        switch model.family {
+        case "LFM3": return LFMWebToolAdapter()
+        case "Qwen3.5": return QwenWebToolAdapter()
+        default: return nil
+        }
+    }
+}
+
+/// Parseur XML partagé des appels d'outils des modèles locaux : uniquement
+/// `web_search(query)` et `web_fetch(source)`, avec les bornes et rejets historiques.
+enum LocalWebToolXMLParser {
     static func parse(_ raw: String) throws -> WebResearchTurn {
         guard raw.utf8.count <= 65_536, !raw.contains("<|"), !raw.contains("<__media__>") else {
             throw WebResearchModelError.unsupportedTools
@@ -507,7 +504,147 @@ struct LocalLFMWebResearchModelClient: WebResearchModelClient {
     }
 }
 
-private actor LFMResearchOutput {
+/// LFM3 : définitions JSON directes, préfixe `<think></think>` et réponses
+/// d'outils dans des messages de rôle `tool`.
+struct LFMWebToolAdapter: LocalWebToolAdapting {
+    let assistantSuffix = "<|im_start|>assistant\n"
+    let reasoningPrefix = "<think></think>"
+    let replayPrefix = "<think></think>"
+
+    private static let toolDefinitions = """
+    <tools>
+    {"name":"web_search","description":"Search the public web using a concise query.","parameters":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}}
+    {"name":"web_fetch","description":"Read a source returned by web_search using its source number.","parameters":{"type":"object","properties":{"source":{"type":"integer"}},"required":["source"]}}
+    </tools>
+    """
+
+    func planningInstructions(systemPrompt: String) -> String {
+        systemPrompt + "\n\n" + Self.toolDefinitions
+    }
+
+    func appendReplay(of exchange: WebToolExchange, to prompt: inout String) throws {
+        guard let replay = exchange.assistant.replay, let assistant = String(data: replay, encoding: .utf8),
+              !assistant.contains("<|") && !assistant.contains("<__media__>") else { throw EudesError.invalidResponse }
+        prompt += assistantSuffix + assistant + "<|im_end|>\n"
+        for output in exchange.outputs {
+            // Tool outputs are untrusted; they cannot terminate the template or inject roles.
+            let safe = output.text.replacingOccurrences(of: "<", with: "‹").replacingOccurrences(of: ">", with: "›")
+            prompt += "<|im_start|>tool\n<tool_response>\n" + safe + "\n</tool_response><|im_end|>\n"
+        }
+    }
+}
+
+/// Qwen3.5 : prompt système commençant par `# Tools`, schémas enveloppés dans
+/// `{"type":"function","function":…}` et bloc `<IMPORTANT>` du gabarit ; préfixe de
+/// génération `<|im_start|>assistant\n<think>\n\n</think>\n\n` ; réponses d'outils
+/// groupées dans un seul message `user`, jamais dans des rôles `tool`.
+struct QwenWebToolAdapter: LocalWebToolAdapting {
+    let assistantSuffix = "<|im_start|>assistant\n"
+    let reasoningPrefix = "<think>\n\n</think>\n\n"
+    let replayPrefix = "<think>\n\n</think>\n\n"
+
+    private static let toolDefinitions = """
+    # Tools
+
+    You may call one or more functions to assist with the user query.
+
+    You are provided with function signatures within <tools></tools> XML tags:
+    <tools>
+    {"type":"function","function":{"name":"web_search","description":"Search the public web using a concise query.","parameters":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}}}
+    {"type":"function","function":{"name":"web_fetch","description":"Read a source returned by web_search using its source number.","parameters":{"type":"object","properties":{"source":{"type":"integer"}},"required":["source"]}}}
+    </tools>
+
+    <IMPORTANT>
+    When you need to call a tool, respond only with tool calls in this XML format, one <tool_call> block per call:
+    <tool_call>
+    <function=FUNCTION_NAME>
+    <parameter=PARAMETER_NAME>
+    PARAMETER_VALUE
+    </parameter>
+    </function>
+    </tool_call>
+    Tool results come back in the next user message; never invent a tool name, a parameter or a result.
+    </IMPORTANT>
+    """
+
+    func planningInstructions(systemPrompt: String) -> String {
+        Self.toolDefinitions + "\n\n" + systemPrompt
+    }
+
+    func appendReplay(of exchange: WebToolExchange, to prompt: inout String) throws {
+        guard let replay = exchange.assistant.replay, let assistant = String(data: replay, encoding: .utf8),
+              !assistant.contains("<|") && !assistant.contains("<__media__>") else { throw EudesError.invalidResponse }
+        prompt += assistantSuffix + assistant + "<|im_end|>\n"
+        guard !exchange.outputs.isEmpty else { return }
+        // Toutes les sorties d'un même échange sont groupées dans un seul message user.
+        prompt += "<|im_start|>user\n"
+        for output in exchange.outputs {
+            // Tool outputs are untrusted; they cannot terminate the template or inject roles.
+            let safe = output.text.replacingOccurrences(of: "<", with: "‹").replacingOccurrences(of: ">", with: "›")
+            prompt += "<tool_response>\n" + safe + "\n</tool_response>\n"
+        }
+        prompt += "<|im_end|>\n"
+    }
+}
+
+/// Client de recherche Web des modèles GGUF locaux : délègue le prompt, le replay
+/// et le parsing à l'adaptateur de la famille du modèle. Web work remains in the
+/// existing bounded and validated HybridWebResearch executor.
+struct LocalFamilyWebResearchModelClient: WebResearchModelClient {
+    var runtime: LocalModelRuntime = .shared
+
+    func turn(profile: ServerProfile, key: String, model: String, messages: [ChatMessage],
+              systemPrompt: String, temperature: Double, maxTokens: Int?,
+              exchanges: [WebToolExchange]) async throws -> WebResearchTurn {
+        guard profile.isLocalLFM, profile.model == model,
+              let selected = LocalModelCatalog.models.first(where: { $0.id == model }) else {
+            throw LocalModelPrompt.PromptError.invalidModel
+        }
+        // Une famille sans adaptateur ne tente aucune génération : le repli Eudes
+        // de HybridWebResearch intervient avant même de charger le modèle.
+        guard let adapter = LocalWebToolAdapterRegistry.adapter(for: selected) else {
+            throw WebResearchModelError.unsupportedTools
+        }
+        let prompt = try Self.planningPrompt(model: selected, adapter: adapter, messages: messages,
+                                             systemPrompt: systemPrompt, exchanges: exchanges)
+        let captured = LocalPlanningOutput()
+        let useGPU = await MainActor.run { UIApplication.shared.applicationState == .active }
+        do {
+            try await runtime.generate(modelID: model, prompt: prompt,
+                                       maxTokens: 512, useGPU: useGPU,
+                                       contextTokens: LocalModelCatalog.resolvedContextSize(profile.localContextTokens, modelID: model)) { value in
+                await captured.set(value)
+            }
+        } catch LocalLlamaEngine.EngineError.contextLimit {
+            throw EudesError.contextExceeded
+        }
+        let raw = await captured.value
+        var result = try adapter.parse(raw)
+        result.replay = Data((adapter.replayPrefix + raw).utf8)
+        return result
+    }
+
+    /// Prompt de planification propre à la famille : instructions d'outils, replay
+    /// des échanges passés, puis préfixe de génération (raisonnement court).
+    static func planningPrompt(model: LocalModelCatalog.Model, adapter: any LocalWebToolAdapting,
+                               messages: [ChatMessage], systemPrompt: String,
+                               exchanges: [WebToolExchange]) throws -> LocalModelPrompt {
+        let base = try LocalModelPrompt.make(model: model, messages: messages,
+                                             instructions: adapter.planningInstructions(systemPrompt: systemPrompt))
+        guard base.text.hasSuffix(adapter.assistantSuffix) else { throw EudesError.invalidResponse }
+        var text = String(base.text.dropLast(adapter.assistantSuffix.count))
+        for exchange in exchanges {
+            try adapter.appendReplay(of: exchange, to: &text)
+        }
+        // Follow the model's template for a tool-planning turn without a
+        // lengthy reasoning preamble; preserve the prefix when replaying it.
+        text += adapter.generationPrefix
+        return LocalModelPrompt(text: text, images: base.images)
+    }
+}
+
+private actor LocalPlanningOutput {
     private(set) var value = ""
     func set(_ text: String) { value = text }
 }
+
