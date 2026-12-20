@@ -143,6 +143,7 @@ Tout le code est dans [ios/](ios/). Ouvrir `ios/Eudes.xcodeproj`, pas un fichier
 - Siri et Raccourcis : poser une question sans ouvrir l'app, ou lancer l'assistant vocal ; voir [Siri et Raccourcis](docs/SIRI.md).
 - Recherche Web expérimentale, réglable séparément pour le chat et la voix, autorisée par le bouton globe du composeur ; voir [recherche Web](docs/WEB_SEARCH.md).
 - Copie explicite, presse-papiers local uniquement, expiration après deux minutes.
+- Export sélectif d'une conversation en Markdown ou JSON, avec options pour le raisonnement, les documents, les sources Web et les métadonnées des moteurs. Le partage passe par une action explicite ; les images, les réglages de connexion et les autres conversations sont exclus. Un export depuis le mode éphémère avertit qu'il crée une copie persistante.
 - Protection des données à l'écran lorsque l'app devient inactive.
 
 ## Captures

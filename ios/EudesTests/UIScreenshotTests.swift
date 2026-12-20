@@ -31,6 +31,7 @@ final class UIScreenshotTests: XCTestCase {
         let outputDir = try screenshotOutputDirectory()
         let fixture = try makeFixture()
         defer { fixture.cleanUp() }
+        let conversation = try XCTUnwrap(fixture.store.current)
 
         let screens: [(String, AnyView)] = [
             ("01-chat-empty", AnyView(
@@ -67,6 +68,12 @@ final class UIScreenshotTests: XCTestCase {
                 VoiceAssistantView()
                     .environmentObject(fixture.store)
                     .environment(\.scenePhase, .inactive)
+            )),
+            ("08-conversation-export", AnyView(
+                ConversationExportView(conversation: conversation, isEphemeral: false)
+            )),
+            ("09-conversation-export-ephemeral", AnyView(
+                ConversationExportView(conversation: conversation, isEphemeral: true)
             )),
         ]
 
