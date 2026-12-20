@@ -29,7 +29,10 @@ struct LocalModelPrompt: Sendable {
         func checked(_ value: String) throws -> String {
             // The template is tokenized with special tokens enabled. Do not let
             // user content create a forged role or a forged image marker.
-            guard !value.contains("<|"), !value.contains("<__media__>") else { throw PromptError.reservedMarker }
+            guard !value.contains("<|"), !value.contains("<__media__>") else {
+                DiagnosticLog.recordDefense(.reservedMarker)
+                throw PromptError.reservedMarker
+            }
             return value
         }
         // Un modèle dont le fichier porte son gabarit est rendu par llama.cpp. L'assemblage
@@ -73,14 +76,55 @@ struct LocalModelPrompt: Sendable {
 /// LFM3 may emit an explicit thinking section. Separate it before forwarding
 /// snapshots so Siri does not speak internal reasoning.
 enum LocalModelOutput {
+    private static let openTag = "<think>"
+    private static let closeTag = "</think>"
+
     static func split(_ snapshot: String) -> (text: String, reasoning: String) {
         let trimmed = snapshot.drop(while: { $0.isWhitespace })
-        let start = "<think>"
-        if start.hasPrefix(trimmed) && trimmed.count < start.count { return ("", "") }
-        guard trimmed.hasPrefix(start) else { return (snapshot, "") }
-        let body = trimmed.dropFirst(start.count)
-        guard let end = body.range(of: "</think>") else { return ("", String(body)) }
-        return (String(body[end.upperBound...]), String(body[..<end.lowerBound]))
+        if openTag.hasPrefix(trimmed) && trimmed.count < openTag.count { return ("", "") }
+        var text = ""
+        var reasoning = ""
+        var cursor = snapshot.startIndex
+        while cursor < snapshot.endIndex {
+            if let opening = snapshot.range(of: openTag, range: cursor..<snapshot.endIndex) {
+                var visible = String(snapshot[cursor..<opening.lowerBound])
+                if text.isEmpty, reasoning.isEmpty, cursor == snapshot.startIndex,
+                   visible.allSatisfy(\.isWhitespace) {
+                    visible = ""
+                }
+                text += visible
+                let bodyStart = opening.upperBound
+                if let closing = snapshot.range(of: closeTag, range: bodyStart..<snapshot.endIndex) {
+                    reasoning += snapshot[bodyStart..<closing.lowerBound]
+                    cursor = closing.upperBound
+                } else {
+                    reasoning += snapshot[bodyStart..<snapshot.endIndex]
+                    cursor = snapshot.endIndex
+                }
+            } else {
+                if let partial = partialOpenTagSuffix(in: snapshot, from: cursor) {
+                    text += snapshot[cursor..<partial]
+                } else {
+                    text += snapshot[cursor..<snapshot.endIndex]
+                }
+                cursor = snapshot.endIndex
+            }
+        }
+        return (text, reasoning)
+    }
+
+    /// Repère un début de balise ouvrante coupée en fin de flux, pour ne pas
+    /// l’afficher avant de savoir s’il s’agit de raisonnement.
+    private static func partialOpenTagSuffix(in snapshot: String, from start: String.Index) -> String.Index? {
+        guard snapshot.endIndex > start else { return nil }
+        let available = snapshot.distance(from: start, to: snapshot.endIndex)
+        var index = snapshot.index(snapshot.endIndex, offsetBy: -min(openTag.count - 1, available))
+        while index < snapshot.endIndex {
+            let suffix = snapshot[index...]
+            if suffix.first == "<", openTag.starts(with: suffix) { return index }
+            index = snapshot.index(after: index)
+        }
+        return nil
     }
 }
 
@@ -237,7 +281,7 @@ final class LocalModelCallbacks: @unchecked Sendable {
     @MainActor func deliver(_ raw: String) {
         lastRaw = raw
         let inspected = protectWebEvidence ? LocalWebEchoGuard.inspect(raw) : (visible: raw, detected: false)
-        if inspected.detected { detectedEcho = true }
+        if inspected.detected { markEchoDetected() }
         let result = LocalModelOutput.split(inspected.visible)
         visibleText = result.text
         reasoningText = result.reasoning
@@ -247,13 +291,21 @@ final class LocalModelCallbacks: @unchecked Sendable {
 
     @MainActor func finish() -> Bool {
         let inspected = protectWebEvidence ? LocalWebEchoGuard.inspect(lastRaw, isFinal: true) : (visible: lastRaw, detected: false)
-        detectedEcho = detectedEcho || inspected.detected
+        if inspected.detected { markEchoDetected() }
         let result = LocalModelOutput.split(detectedEcho ? "" : inspected.visible)
         visibleText = result.text
         reasoningText = result.reasoning
         onReasoning(result.reasoning)
         onText(result.text)
         return detectedEcho
+    }
+
+    /// Une recopie est comptée une seule fois, dès la première détection : le
+    /// moteur peut annuler ou échouer juste après le rappel, avant `finish()`.
+    @MainActor private func markEchoDetected() {
+        guard !detectedEcho else { return }
+        detectedEcho = true
+        DiagnosticLog.recordDefense(.webEcho)
     }
 }
 

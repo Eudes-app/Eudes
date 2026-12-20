@@ -121,20 +121,26 @@ struct VoiceAction: Codable, Equatable, Identifiable, Sendable {
 
     func validated() throws -> Self {
         guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, value.count <= 500,
-              (body?.count ?? 0) <= 4000 else { throw VoiceActionError.invalid }
+              (body?.count ?? 0) <= 4000 else { throw Self.rejected(VoiceActionError.invalid) }
         switch kind {
-        case .app: guard Self.apps[Self.normalized(value)] != nil else { throw VoiceActionError.unknownApp }
-        case .website: guard Self.websiteURL(value) != nil else { throw VoiceActionError.invalid }
-        case .sms: guard let body, !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw VoiceActionError.invalid }
+        case .app: guard Self.apps[Self.normalized(value)] != nil else { throw Self.rejected(VoiceActionError.unknownApp) }
+        case .website: guard Self.websiteURL(value) != nil else { throw Self.rejected(VoiceActionError.invalid) }
+        case .sms: guard let body, !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Self.rejected(VoiceActionError.invalid) }
         case .reminder, .event:
-            guard let date, let start = ISO8601DateFormatter().date(from: date) else { throw VoiceActionError.missingDate }
+            guard let date, let start = ISO8601DateFormatter().date(from: date) else { throw Self.rejected(VoiceActionError.missingDate) }
             if kind == .event {
                 guard let endDate, let end = ISO8601DateFormatter().date(from: endDate), end > start,
-                      end.timeIntervalSince(start) <= 7 * 86400 else { throw VoiceActionError.missingDate }
+                      end.timeIntervalSince(start) <= 7 * 86400 else { throw Self.rejected(VoiceActionError.missingDate) }
             }
         default: break
         }
         return self
+    }
+
+    /// Compte le refus sans reprendre la valeur proposée par le modèle.
+    private static func rejected(_ error: VoiceActionError) -> VoiceActionError {
+        DiagnosticLog.recordDefense(.invalidAction)
+        return error
     }
 
     var url: URL? {
@@ -150,9 +156,17 @@ struct VoiceAction: Codable, Equatable, Identifiable, Sendable {
     }
 
     static func decode(_ text: String) throws -> Self {
-        guard text.utf8.count <= 16_384, let data = text.data(using: .utf8) else { throw VoiceActionError.invalid }
+        guard text.utf8.count <= 16_384, let data = text.data(using: .utf8) else {
+            throw Self.rejected(VoiceActionError.invalid)
+        }
         // No extraction from prose/fences, no array of actions and no partial JSON.
-        let action = try JSONDecoder().decode(Self.self, from: data)
+        let action: Self
+        do {
+            action = try JSONDecoder().decode(Self.self, from: data)
+        } catch {
+            DiagnosticLog.recordDefense(.invalidAction)
+            throw error
+        }
         return try action.validated()
     }
 
