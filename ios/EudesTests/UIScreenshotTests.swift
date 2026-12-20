@@ -69,10 +69,14 @@ final class UIScreenshotTests: XCTestCase {
                     .environmentObject(fixture.store)
                     .environment(\.scenePhase, .inactive)
             )),
-            ("08-conversation-export", AnyView(
+            ("08-document-library", AnyView(
+                DocumentLibrarySettingsView()
+                    .environmentObject(fixture.store)
+            )),
+            ("09-conversation-export", AnyView(
                 ConversationExportView(conversation: conversation, isEphemeral: false)
             )),
-            ("09-conversation-export-ephemeral", AnyView(
+            ("10-conversation-export-ephemeral", AnyView(
                 ConversationExportView(conversation: conversation, isEphemeral: true)
             )),
         ]
@@ -226,6 +230,16 @@ final class UIScreenshotTests: XCTestCase {
         emptyData.selectedServerID = serverID
         emptyData.selectedConversationID = nil
         try PrivateStorage(directory: emptyDir).save(emptyData)
+
+        let library = try DocumentLibraryStore(directory: populatedDir)
+        let libraryText = "# Notes fictives\n- À réutiliser"
+        let libraryBytes = Data(libraryText.utf8)
+        _ = try library.add(
+            attachment: DocumentAttachment(name: "notes-exemple.md", kind: .markdown,
+                                           sourceBytes: libraryBytes.count, text: libraryText),
+            original: DocumentImport.Original(data: libraryBytes, fileExtension: "md"),
+            now: Self.fixedDate
+        )
 
         let store = makeStore(directory: populatedDir, defaults: defaults)
         let emptyStore = makeStore(directory: emptyDir, defaults: defaults)

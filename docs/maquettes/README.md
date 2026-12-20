@@ -54,6 +54,6 @@ promet un écran qui n'existe pas coûte plus cher qu'elle ne rapporte.
   « Enregistrer dans l'historique » et confirmation à la sortie (issue #115).
 - `verrouillage-biometrique-110.html` — verrouillage de l'app par Face ID / Touch ID,
 - `export-chiffre-icloud-112.html` — export chiffré de l'historique par mot de passe
-- `bibliotheque-documents-113.html` — bibliothèque de documents réutilisables sur
+- `bibliotheque-documents-113.html` — bibliothèque locale de documents réutilisables, avec import opt-in, gestion et suppression automatique optionnelle (issue #113).
 - `badge-transparence-111.html` — badge sous chaque réponse indiquant le moteur
 - `accent-couleur-128.html` — sélecteur de couleur d'accentuation personnalisable dans Réglages → Apparence : 12 préréglages + par défaut système, color picker visuel + nom personnalisé, contraste WCAG affiché, thème Auto/Clair/Sombre cliquable, aperçu chat en direct (issue #128, PR #130).
