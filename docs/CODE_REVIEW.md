@@ -57,7 +57,7 @@ Plan de revue des pull requests, complémentaire de [CONTRIBUTING.md](../CONTRIB
 
 - Les trois moteurs restent interchangeables derrière `EudesAPIClient`.
 - Les réponses partielles ne sont pas réinjectées dans le contexte.
-- Documents : limites appliquées à la lecture (20 Mo PDF, 2 Mo texte, 32 Ko par document, 64 Ko au total) ; le fichier d'origine n'est jamais conservé.
+- Documents : limites appliquées à la lecture (20 Mo PDF, 2 Mo texte, 32 Ko par document, 64 Ko au total). Le fichier d'origine n'est conservé qu'après opt-in dans la bibliothèque privée (200 Mo au total), exclu des sauvegardes et jamais envoyé.
 
 ### Interface et accessibilité
 

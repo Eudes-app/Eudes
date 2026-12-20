@@ -21,6 +21,8 @@ struct ChatView: View {
     @State private var selectedPhotos: [PhotosPickerItem] = []
     @State private var showPhotoPicker = false
     @State private var showFileImporter = false
+    @State private var showLibraryImporter = false
+    @State private var showLibraryPicker = false
     @State private var showCamera = false
     @State private var importingDocuments = false
     @State private var documentPreview: DocumentAttachment?
@@ -334,7 +336,7 @@ struct ChatView: View {
             .onEnded { value in
                 guard scenePhase == .active, !covered, store.notice == nil,
                       !showKeyboardIntroduction, !showContextSummary, !showContextDetails,
-                      !showPasteHelp, !showPhotoPicker, !showFileImporter, !showCamera,
+                      !showPasteHelp, !showPhotoPicker, !showFileImporter, !showLibraryImporter, !showLibraryPicker, !showCamera,
                       !importingImages, !importingDocuments,
                       attachmentExplanation == nil,
                       value.startLocation.y > topControlsHeight else { return }
@@ -387,7 +389,7 @@ struct ChatView: View {
 
     private var pasteHelpCanPresent: Bool {
         store.pasteHelpPending && scenePhase == .active && !covered && !showKeyboardIntroduction
-        && !showPhotoPicker && !showFileImporter && !showCamera && !importingImages
+        && !showPhotoPicker && !showFileImporter && !showLibraryImporter && !showLibraryPicker && !showCamera && !importingImages
         && !importingDocuments && attachmentExplanation == nil
     }
 
@@ -820,6 +822,31 @@ struct ChatView: View {
                             }
                         }
                         .accessibilityIdentifier("composer.addDocument")
+                        Button("Garder dans la bibliothèque", systemImage: "plus.doc") {
+                            if !store.canAttachDocuments {
+                                attachmentExplanation = "Attends la fin de la réponse pour ajouter un document."
+                            } else if importingDocuments {
+                                attachmentExplanation = "Lecture d’un document en cours."
+                            } else {
+                                composerFocused = false
+                                showLibraryImporter = true
+                            }
+                        }
+                        .accessibilityIdentifier("composer.keepInLibrary")
+                        Button("Depuis la bibliothèque", systemImage: "books.vertical") {
+                            if !store.canAttachDocuments {
+                                attachmentExplanation = "Attends la fin de la réponse pour ajouter un document."
+                            } else if importingDocuments {
+                                attachmentExplanation = "Lecture d’un document en cours."
+                            } else if store.draftDocuments.count >= DocumentAttachment.maxCount
+                                        || store.documentExtractBytes >= DocumentAttachment.maxTotalTextBytes {
+                                attachmentExplanation = DocumentAttachmentError.limit.localizedDescription
+                            } else {
+                                composerFocused = false
+                                showLibraryPicker = true
+                            }
+                        }
+                        .accessibilityIdentifier("composer.addFromLibrary")
                         if store.selectedServer?.isLocalLFM == true && !store.canAttachImages && !store.isGenerating {
                             Text("Ce modèle accepte uniquement du texte. Les documents restent disponibles.")
                         }
@@ -842,6 +869,14 @@ struct ChatView: View {
                                   allowedContentTypes: DocumentImport.allowedContentTypes,
                                   allowsMultipleSelection: true,
                                   onCompletion: importDocuments)
+                    .fileImporter(isPresented: $showLibraryImporter,
+                                  allowedContentTypes: DocumentImport.allowedContentTypes,
+                                  allowsMultipleSelection: false,
+                                  onCompletion: importLibraryDocument)
+                    .sheet(isPresented: $showLibraryPicker) {
+                        DocumentLibraryPickerView()
+                            .environmentObject(store)
+                    }
                     .fullScreenCover(isPresented: $showCamera) {
                         CameraPicker { data in
                             showCamera = false
@@ -1230,6 +1265,28 @@ struct ChatView: View {
         case .failure(let error):
             if (error as NSError).code == NSUserCancelledError { return }
             store.notice = error.localizedDescription
+        }
+    }
+
+    private func importLibraryDocument(_ result: Result<[URL], Error>) {
+        switch result {
+        case .success(let urls):
+            guard let url = urls.first, !importingDocuments else { return }
+            importingDocuments = true
+            Task { @MainActor in
+                do {
+                    let imported = try await DocumentImport.loadPreservingOriginal(url)
+                    if store.importToLibrary(attachment: imported.attachment, original: imported.original) != nil {
+                        store.notice = "Document ajouté à la bibliothèque."
+                    }
+                } catch {
+                    store.notice = friendlyError(error)
+                }
+                importingDocuments = false
+            }
+        case .failure(let error):
+            if (error as NSError).code == NSUserCancelledError { return }
+            store.notice = friendlyError(error)
         }
     }
 

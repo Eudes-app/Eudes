@@ -122,7 +122,7 @@ struct DocumentMessageRow: View {
     }
 }
 
-/// The saved text is the only copy of the document; show exactly what the model received.
+/// Show exactly the extracted text that the model receives.
 struct DocumentTextSheet: View {
     let document: DocumentAttachment
     var onRemove: (() -> Void)? = nil
@@ -144,7 +144,7 @@ struct DocumentTextSheet: View {
                         }
                     }
 
-                    Label("Extrait sur cet iPhone. Le fichier d’origine n’est pas conservé et rien n’est envoyé avant le message.",
+                    Label("Extrait sur cet iPhone. Seul le texte extrait est joint au modèle, jamais le fichier d’origine.",
                           systemImage: "lock")
                         .font(.caption)
                         .foregroundStyle(Palette.muted)
