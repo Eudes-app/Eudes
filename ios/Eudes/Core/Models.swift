@@ -940,7 +940,7 @@ enum DocumentAttachmentError: LocalizedError, Equatable {
         case .locked:
             return "Ce PDF est protégé par un mot de passe. Retire-le dans l’app qui l’a créé, puis réessaie."
         case .scanned:
-            return "Aucun texte détecté. Ce PDF semble numérisé : Eudes ne fait pas d’OCR dans cette version. Joins une photo des pages ou un PDF avec du texte."
+            return "Aucun texte détecté, même après une reconnaissance optique locale des pages. Vérifie que le scan est lisible ou joins une photo nette des pages."
         case .encoding:
             return "Ce fichier texte n’est pas en UTF-8 ni en UTF-16. Enregistre-le dans un encodage lisible, puis réessaie."
         case .tooLong:
