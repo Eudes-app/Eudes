@@ -179,7 +179,8 @@ final class DocumentLibraryTests: XCTestCase {
         XCTAssertTrue(app.addDocument(item.attachment))
         XCTAssertEqual(app.draftDocuments.first?.libraryID, item.id)
 
-        XCTAssertTrue(await app.sendChecked("Résume."))
+        let firstSend = await app.sendChecked("Résume.")
+        XCTAssertTrue(firstSend)
         for _ in 0..<400 {
             if !app.isGenerating { break }
             try await Task.sleep(nanoseconds: 5_000_000)
@@ -189,7 +190,8 @@ final class DocumentLibraryTests: XCTestCase {
 
         app.newConversation()
         XCTAssertTrue(app.addDocument(item.attachment))
-        XCTAssertTrue(await app.sendChecked("Résume encore."))
+        let secondSend = await app.sendChecked("Résume encore.")
+        XCTAssertTrue(secondSend)
         for _ in 0..<400 {
             if !app.isGenerating { break }
             try await Task.sleep(nanoseconds: 5_000_000)
