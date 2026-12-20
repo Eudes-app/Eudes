@@ -63,7 +63,7 @@ flowchart LR
 
 ## Documents
 
-`DocumentImport` (`ios/Eudes/Services/DocumentImport.swift`) lit un PDF avec PDFKit, ou un Markdown, TXT, CSV, JSON ou fichier de code, puis ne conserve que le texte extrait. Les limites sont appliquées à la lecture : 20 Mo pour un PDF, 2 Mo pour un texte, 200 pages, 32 Ko de texte par document et 64 Ko au total. Un PDF verrouillé ou sans couche texte est refusé ; aucune OCR n'est faite.
+`DocumentImport` (`ios/Eudes/Services/DocumentImport.swift`) lit un PDF avec PDFKit, ou un Markdown, TXT, CSV, JSON ou fichier de code, puis ne conserve que le texte extrait. Pour une page PDF sans couche texte, il rastérise la page (au plus 2048 px par côté) et applique localement Apple Vision (`VNRecognizeTextRequest`, français et anglais) avant de retomber sur l'erreur de scan si aucun texte n'est détecté. Les limites sont appliquées à la lecture : 20 Mo pour un PDF, 2 Mo pour un texte, 200 pages, 32 Ko de texte par document et 64 Ko au total. Un PDF verrouillé est refusé.
 
 `ChatMessage.modelText` insère chaque document comme un bloc délimité après le texte de l'utilisateur. Les trois moteurs utilisent ce même texte : Chat Completions, Responses, Apple et les GGUF. Aucune capacité vision ou PDF natif n'est requise. Le fichier d'origine n'est jamais stocké ; la feuille « Texte extrait » montre le texte conservé.
 
