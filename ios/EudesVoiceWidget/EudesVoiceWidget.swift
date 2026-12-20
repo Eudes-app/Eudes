@@ -7,6 +7,59 @@ import WidgetKit
 struct EudesVoiceWidgetBundle: WidgetBundle {
     var body: some Widget {
         EudesVoiceActivityWidget()
+        if #available(iOS 18.0, *) {
+            EudesVoiceControlWidget()
+            EudesNewConversationControlWidget()
+            EudesPersonaControlWidget()
+        }
+    }
+}
+
+@available(iOS 18.0, *)
+struct EudesVoiceControlWidget: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: QuickControlKind.voice) {
+            ControlWidgetButton(action: ToggleEudesVoiceControlIntent()) {
+                Label("Assistant vocal", systemImage: "waveform")
+            }
+        }
+        .displayName("Assistant vocal Eudes")
+        .description("Démarre ou arrête l’assistant vocal mains libres d’Eudes.")
+    }
+}
+
+@available(iOS 18.0, *)
+struct EudesNewConversationControlWidget: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: QuickControlKind.newConversation) {
+            ControlWidgetButton(action: OpenNewConversationIntent()) {
+                Label("Nouveau chat", systemImage: "square.and.pencil")
+            }
+        }
+        .displayName("Nouvelle conversation")
+        .description("Ouvre Eudes sur une nouvelle conversation.")
+    }
+}
+
+@available(iOS 18.0, *)
+struct EudesPersonaControlWidget: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        AppIntentControlConfiguration(
+            kind: QuickControlKind.persona,
+            intent: PersonaControlConfiguration.self
+        ) { configuration in
+            let trimmed = configuration.personaName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let trimmedID = configuration.personaID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let label = trimmed.isEmpty ? "Persona rapide" : trimmed
+            ControlWidgetButton(action: OpenPersonaConversationIntent(
+                personaID: trimmedID.isEmpty ? nil : trimmedID,
+                personaName: trimmed.isEmpty ? nil : trimmed
+            )) {
+                Label(label, systemImage: "person.crop.circle")
+            }
+        }
+        .displayName("Persona rapide")
+        .description("Ouvre une nouvelle conversation dans Eudes avec le persona choisi.")
     }
 }
 
