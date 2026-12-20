@@ -173,6 +173,16 @@ enum PendingEphemeralExitAction: Equatable {
 
 @MainActor
 final class AppStore: ObservableObject {
+    /// Tâche auxiliaire associée au moteur qui l'a lancée : seul un moteur GGUF
+    /// local est interrompu par le garde-fou thermique, même après changement de modèle.
+    private struct TrackedLocalTask<Success> {
+        let task: Task<Success, Error>
+        let isLocalGGUF: Bool
+
+        func cancelIfLocalGGUF() {
+            if isLocalGGUF { task.cancel() }
+        }
+    }
     @Published private(set) var data = AppData()
     private struct EphemeralRoute {
         var personaID: UUID? = nil
@@ -190,6 +200,8 @@ final class AppStore: ObservableObject {
     @Published var pendingEphemeralExit: PendingEphemeralExitAction?
     var hasEphemeralMessages: Bool { isEphemeralMode && !(ephemeralConversation?.messages.isEmpty ?? true) }
     @Published private(set) var isGenerating = false
+    @Published private(set) var deviceConditions = DeviceConditionSnapshot.nominal
+    private let deviceConditionsProvider: any DeviceConditionsProviding
     @Published private(set) var chatWebSearchMode: ChatWebSearchMode
     @Published private(set) var voiceWebSearchMode: VoiceWebSearchMode
     @Published private(set) var webSearchMasterEnabled: Bool
@@ -1193,7 +1205,9 @@ final class AppStore: ObservableObject {
     private var generation: Task<Void, Never>?
     private var generationID: UUID?
     private var cancelledLocalGeneration: Task<Void, Never>?
-    private var compactionTask: Task<String, Error>?
+    private var compactionTask: TrackedLocalTask<String>?
+    private var improvePromptTask: TrackedLocalTask<String?>?
+    private var voicePlanTask: TrackedLocalTask<VoiceAction>?
     private var isCheckingSend = false
     private var localResumeTask: Task<Void, Never>?
     private var generationIsRemote = false
@@ -1313,7 +1327,7 @@ final class AppStore: ObservableObject {
         // including transient system sheets; other transports retain their policy.
         if phase != .active || startupError == nil { saveNow() }
         if phase != .active, selectedServer?.isLocalLFM == true {
-            compactionTask?.cancel()
+            compactionTask?.task.cancel()
             if isGenerating {
                 pauseLocalForForegroundLoss()
             }
@@ -1368,7 +1382,7 @@ final class AppStore: ObservableObject {
 
     func protectedDataWillBecomeUnavailable() {
         cancelRecoveryPolling()
-        compactionTask?.cancel()
+        compactionTask?.task.cancel()
         for task in cancellationTasks.values { task.cancel() }
         cancellationTasks.removeAll()
         cancellationTickets.removeAll()
@@ -1422,6 +1436,7 @@ final class AppStore: ObservableObject {
     func resumeLocalAfterForegroundReturn() {
         guard localResumeTask == nil, !isGenerating, !isPreparingSend, applicationIsActive(), protectedDataAvailable(),
               let active = current, let profile = selectedServer, profile.isLocalLFM,
+              !localThermalGuardState.interruptsGeneration,
               let message = active.messages.last,
               message.role == .assistant, message.state == .interrupted,
               message.resumeLocalAfterUnlock == true,
@@ -1438,6 +1453,7 @@ final class AppStore: ObservableObject {
             self.isPreparingSend = false
             self.cancelledLocalGeneration = nil
             guard !self.isGenerating, self.applicationIsActive(), self.protectedDataAvailable(),
+                  !self.localThermalGuardState.interruptsGeneration,
                   self.current?.id == conversationID, self.current?.messages.last?.id == messageID,
                   self.current?.messages.last?.resumeLocalAfterUnlock == true,
                   self.selectedServer?.id == profile.id, self.currentModel == message.reasoningModel else { return }
@@ -1535,19 +1551,38 @@ final class AppStore: ObservableObject {
     /// Aucune normalisation ni réécriture locale : le modèle fait le travail.
     func improvePrompt(_ text: String) async -> String? {
         guard !isGenerating, !isPreparingSend, let server = selectedServer, !currentModel.isEmpty else { return nil }
+        guard !isLocalThermalBlocked(for: server) else {
+            notice = LocalThermalGuard.criticalMessage
+            return nil
+        }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
+        let model = currentModel
+        let improvementEngine = engine(for: server)
         do {
             let key = try credential(for: server)
-            var result = ""
             let instruction = Self.improvementInstruction
-            try await engine(for: server).streamWithReasoning(
-                profile: server, key: key, model: currentModel,
-                messages: [ChatMessage(role: .user, text: Self.improvementUserPrompt(for: trimmed))],
-                systemPrompt: instruction,
-                temperature: 0.2, maxTokens: 384,
-                onText: { result = $0 }, onReasoning: { _ in }, onUsage: { _ in })
-            return Self.cleanedImprovement(result, original: trimmed)
+            let userPrompt = Self.improvementUserPrompt(for: trimmed)
+            let task = Task<String?, Error> {
+                var result = ""
+                try await improvementEngine.streamWithReasoning(
+                    profile: server, key: key, model: model,
+                    messages: [ChatMessage(role: .user, text: userPrompt)],
+                    systemPrompt: instruction,
+                    temperature: 0.2, maxTokens: 384,
+                    onText: { result = $0 }, onReasoning: { _ in }, onUsage: { _ in })
+                try Task.checkCancellation()
+                return Self.cleanedImprovement(result, original: trimmed)
+            }
+            improvePromptTask = TrackedLocalTask(task: task, isLocalGGUF: server.isLocalLFM)
+            defer { improvePromptTask = nil }
+            let improved = try await withTaskCancellationHandler {
+                try await task.value
+            } onCancel: {
+                task.cancel()
+            }
+            guard !isLocalThermalBlocked(for: server) else { return nil }
+            return improved
         } catch {
             return nil
         }
@@ -1814,7 +1849,8 @@ final class AppStore: ObservableObject {
          biometricAuthenticator: any BiometricAuthenticating = LAContextAuthenticator(),
          isLocalModelInstalled: @escaping (LocalModelCatalog.Model) -> Bool = {
              LocalModelDownloads.isInstalled($0)
-         }) {
+         },
+         deviceConditions: (any DeviceConditionsProviding)? = nil) {
         if let responseContinuation { self.responseContinuation = responseContinuation }
         else if #available(iOS 26.0, *) { self.responseContinuation = SystemResponseContinuation() }
         else { self.responseContinuation = NoResponseContinuation() }
@@ -1841,6 +1877,9 @@ final class AppStore: ObservableObject {
         self.defaults = defaults
         self.releaseLocalModel = releaseLocalModel
         self.isLocalModelInstalled = isLocalModelInstalled
+        let conditionsProvider = deviceConditions ?? SystemDeviceConditions()
+        self.deviceConditionsProvider = conditionsProvider
+        self.deviceConditions = conditionsProvider.snapshot
         self.backgroundGrace = backgroundGrace
         voiceResponseInstruction = VoiceResponseInstruction.selected(defaults: defaults)
         chatWebSearchMode = ChatWebSearchMode(rawValue: defaults.string(forKey: "chatWebSearchMode") ?? "") ?? .perConversation
@@ -1864,6 +1903,54 @@ final class AppStore: ObservableObject {
         appLockOnBackground = defaults.object(forKey: Self.appLockBackgroundKey) as? Bool ?? false
         isAppLocked = lockEnabled
         reload()
+        conditionsProvider.observeChanges { [weak self] snapshot in
+            self?.deviceConditionsDidChange(snapshot)
+        }
+    }
+
+    /// Garde-fou actif uniquement quand le moteur choisi est un modèle GGUF local.
+    var localThermalGuardState: LocalThermalGuard.State {
+        LocalThermalGuard.evaluate(conditions: deviceConditions,
+                                   isLocalGGUFActive: selectedServer?.isLocalLFM == true)
+    }
+
+    /// Bascule proposée dans le bandeau : modèle Apple s'il est disponible, sinon
+    /// le premier serveur configuré.
+    var localThermalGuardAlternative: LocalThermalGuard.Alternative? {
+        LocalThermalGuard.alternative(appleAvailable: appleStatus == .available,
+                                      servers: data.servers)
+    }
+
+    private var localConditionsInterruptGeneration: Bool {
+        LocalThermalGuard.evaluate(conditions: deviceConditions,
+                                   isLocalGGUFActive: true).interruptsGeneration
+    }
+
+    private func isLocalThermalBlocked(for profile: ServerProfile) -> Bool {
+        profile.isLocalLFM && localConditionsInterruptGeneration
+    }
+
+    private func deviceConditionsDidChange(_ snapshot: DeviceConditionSnapshot) {
+        deviceConditions = snapshot
+        if localConditionsInterruptGeneration {
+            compactionTask?.cancelIfLocalGGUF()
+            improvePromptTask?.cancelIfLocalGGUF()
+            voicePlanTask?.cancelIfLocalGGUF()
+            if selectedServer?.isLocalLFM == true, isGenerating { stop(reason: .thermal) }
+        }
+        resumeLocalAfterForegroundReturn()
+    }
+
+    func switchToThermalGuardAlternative(_ alternative: LocalThermalGuard.Alternative? = nil) {
+        guard let alternative = alternative ?? localThermalGuardAlternative,
+              !isPreparingSend else { return }
+        if isGenerating { stop(reason: .user) }
+        switch alternative.destination {
+        case .apple:
+            selectServer(ServerProfile.appleID)
+        case .server(let id):
+            selectServer(id)
+        }
     }
 
     func setLiquidGlassEnabled(_ enabled: Bool) {
@@ -2921,6 +3008,10 @@ final class AppStore: ObservableObject {
     /// Classifieur du rangement automatique (issue #45) : seul endroit avec client + clé.
     func makeAutoSortClassifier() -> AutoSortClassifier? {
         guard let profile = selectedServer, !currentModel.isEmpty else { return nil }
+        if isLocalThermalBlocked(for: profile) {
+            notice = LocalThermalGuard.criticalMessage
+            return nil
+        }
         let key = (try? credential(for: profile)) ?? ""
         return AutoSortClassifier(client: engine(for: profile), profile: profile, key: key, model: currentModel)
     }
@@ -3052,6 +3143,10 @@ final class AppStore: ObservableObject {
         }
         guard let server = selectedServer else { notice = "Ajoute ou sélectionne un serveur local."; return false }
         guard !currentModel.isEmpty else { notice = EudesError.noModel.localizedDescription; return false }
+        if server.isLocalLFM, localThermalGuardState.interruptsGeneration {
+            notice = LocalThermalGuard.criticalMessage
+            return false
+        }
         do { try DocumentAttachment.validate(documents) } catch { notice = error.localizedDescription; return false }
         let messageBytes = text.utf8.count + documents.reduce(0) { $0 + $1.wireText.utf8.count }
         guard messageBytes <= 131_072 else { notice = "Ce message est trop long pour cette version (128 Ko maximum)."; return false }
@@ -3165,19 +3260,40 @@ final class AppStore: ObservableObject {
         guard UIApplication.shared.isProtectedDataAvailable, startupError == nil else { throw EudesShortcutError.unlock }
         guard !isGenerating, !isPreparingSend else { throw EudesShortcutError.busy }
         guard let profile = selectedServer, !currentModel.isEmpty else { throw EudesShortcutError.noModel }
-        var output = ""
-        var oversized = false
-        try await engine(for: profile).stream(profile: profile, key: profile.isOnDevice ? "" : key(for: profile),
-            model: currentModel, messages: [ChatMessage(role: .user, text: question)],
-            systemPrompt: VoiceAction.instructions(), temperature: 0, maxTokens: 512,
-            onText: { chunk in
-                guard !oversized else { return }
-                if profile.isOnDevice { output = chunk } else { output += chunk }
-                if output.utf8.count > 16_384 { oversized = true; output = "" }
-            })
-        guard !oversized else { throw VoiceActionError.invalid }
-        try Task.checkCancellation()
-        return try VoiceAction.decode(output)
+        guard !isLocalThermalBlocked(for: profile) else {
+            notice = LocalThermalGuard.criticalMessage
+            throw EudesShortcutError.sendFailed
+        }
+        let model = currentModel
+        let apiKey = try credential(for: profile)
+        let streamEngine = engine(for: profile)
+        let task = Task<VoiceAction, Error> {
+            var output = ""
+            var oversized = false
+            try await streamEngine.stream(profile: profile, key: apiKey,
+                model: model, messages: [ChatMessage(role: .user, text: question)],
+                systemPrompt: VoiceAction.instructions(), temperature: 0, maxTokens: 512,
+                onText: { chunk in
+                    guard !oversized else { return }
+                    if profile.isOnDevice { output = chunk } else { output += chunk }
+                    if output.utf8.count > 16_384 { oversized = true; output = "" }
+                })
+            guard !oversized else { throw VoiceActionError.invalid }
+            try Task.checkCancellation()
+            return try VoiceAction.decode(output)
+        }
+        voicePlanTask = TrackedLocalTask(task: task, isLocalGGUF: profile.isLocalLFM)
+        defer { voicePlanTask = nil }
+        let action = try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        guard !isLocalThermalBlocked(for: profile) else {
+            notice = LocalThermalGuard.criticalMessage
+            throw EudesShortcutError.sendFailed
+        }
+        return action
     }
 
     /// Voice requests use the same store and transport as the UI without consuming the draft.
@@ -3226,6 +3342,10 @@ final class AppStore: ObservableObject {
 
     private func retry() {
         guard !isGenerating, !hasPendingRemoteResponse, let active = current, selectedServer != nil else { return }
+        if selectedServer?.isLocalLFM == true, localThermalGuardState.interruptsGeneration {
+            notice = LocalThermalGuard.criticalMessage
+            return
+        }
         var hasUserMessage = false
         mutateConversation(active.id) { conversation in
             if conversation.messages.last?.role == .assistant {
@@ -3266,7 +3386,7 @@ final class AppStore: ObservableObject {
             switch detachedReason {
             case .user, .shortcutCancelled, .unknown:
                 Task { try? await recoverableClient.cancel(profile: profile, key: key, responseID: responseID) }
-            case .conversationChanged, .backgroundExpired, .protectedData: break
+            case .conversationChanged, .backgroundExpired, .protectedData, .thermal: break
             }
             throw CancellationError()
         }
@@ -3285,7 +3405,7 @@ final class AppStore: ObservableObject {
         if let detachedReason {
             switch detachedReason {
             case .user, .shortcutCancelled, .unknown: cancelPendingResponse(messageID: messageID)
-            case .conversationChanged, .backgroundExpired, .protectedData:
+            case .conversationChanged, .backgroundExpired, .protectedData, .thermal:
                 if applicationIsActive() { recoverPendingResponses() }
             }
             throw CancellationError()
@@ -3631,6 +3751,10 @@ final class AppStore: ObservableObject {
     func compactContext(conversationID: UUID, retry: Bool, silentOnRejection: Bool = false) async -> Bool {
         guard !isGenerating, !isPreparingSend, !hasPendingRemoteResponse, let profile = selectedServer,
               let original = current, original.id == conversationID, !profile.isApple else { return false }
+        guard !isLocalThermalBlocked(for: profile) else {
+            if !silentOnRejection { notice = LocalThermalGuard.criticalMessage }
+            return false
+        }
         let generationModel = effectiveModel(for: original)
         let instructions = effectiveContextInstructions(for: original, profile: profile)
         let plan: ContextCompactionPlan
@@ -3704,7 +3828,7 @@ final class AppStore: ObservableObject {
                 }
                 return summary
             }
-            compactionTask = task
+            compactionTask = TrackedLocalTask(task: task, isLocalGGUF: profile.isLocalLFM)
             let summary = try await task.value
             var proposed = original
             proposed.contextSummary = summary
@@ -3756,6 +3880,10 @@ final class AppStore: ObservableObject {
                     afterTokens = fallbackCounts.after
                     fits = true
                 }
+            }
+            guard !isLocalThermalBlocked(for: profile) else {
+                if !silentOnRejection { notice = LocalThermalGuard.criticalMessage }
+                return false
             }
             guard current == original, selectedServer == profile,
                   !retry || plan.newest?.id == current?.messages.last(where: { $0.state == .complete })?.id else {
@@ -3853,7 +3981,7 @@ final class AppStore: ObservableObject {
     }
 
     enum InterruptionReason {
-        case user, conversationChanged, protectedData, backgroundExpired, shortcutCancelled, unknown
+        case user, conversationChanged, protectedData, backgroundExpired, shortcutCancelled, thermal, unknown
 
         var detail: String {
             switch self {
@@ -3862,6 +3990,7 @@ final class AppStore: ObservableObject {
             case .protectedData: return "La génération a été interrompue avant le verrouillage des données protégées."
             case .backgroundExpired: return "Le délai d’exécution en arrière-plan accordé par iOS a expiré."
             case .shortcutCancelled: return "Le raccourci en cours a été annulé."
+            case .thermal: return LocalThermalGuard.criticalMessage
             case .unknown: return "La génération a été arrêtée avant la fin. La cause exacte n’a pas été enregistrée."
             }
         }
@@ -3904,7 +4033,7 @@ final class AppStore: ObservableObject {
                     case .user, .shortcutCancelled, .unknown:
                         remoteToCancel.append(data.conversations[ci].messages[mi].id)
                         data.conversations[ci].messages[mi].failureDetail = "Demande d’arrêt en cours…"
-                    case .backgroundExpired, .protectedData, .conversationChanged:
+                    case .backgroundExpired, .protectedData, .conversationChanged, .thermal:
                         data.conversations[ci].messages[mi].failureDetail = "La réponse peut continuer sur le serveur. Eudes essaiera de la récupérer."
                     }
                 } else {
@@ -3925,7 +4054,7 @@ final class AppStore: ObservableObject {
                             switch reason {
                             case .user, .shortcutCancelled, .unknown:
                                 data.conversations[ci].messages[mi].failureDetail = "Demande d’arrêt en cours…"
-                            case .backgroundExpired, .protectedData, .conversationChanged:
+                            case .backgroundExpired, .protectedData, .conversationChanged, .thermal:
                                 data.conversations[ci].messages[mi].failureDetail = "La réponse peut continuer sur le serveur. Eudes essaiera de la récupérer."
                             }
                         } else {

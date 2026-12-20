@@ -46,6 +46,53 @@ enum LocalReasoningBoundary {
     }
 }
 
+/// Compte les tokens produits pendant la génération et distingue le raisonnement
+/// de la réponse visible : le plafond dynamique ne porte que sur la réponse.
+struct LocalAnswerAccounting: Equatable {
+    let reasoningLimit: Int?
+    private(set) var outputTokens = 0
+    private(set) var answerTokens = 0
+    private(set) var thinkingTokens = 0
+    private(set) var closedThinking = false
+
+    init(reasoningLimit: Int?) {
+        self.reasoningLimit = reasoningLimit
+    }
+
+    var startedOutsideThinking: Bool { reasoningLimit == nil || closedThinking }
+
+    /// Enregistre un token généré et indique s'il faut forcer la balise de fermeture.
+    /// `output` est le texte cumulé après ce token ; `pendingIsEmpty` indique qu'aucun
+    /// octet UTF-8 incomplet n'attend d'être décodé.
+    mutating func recordGeneratedToken(output: String, pendingIsEmpty: Bool) -> Bool {
+        outputTokens += 1
+        let startedOutside = startedOutsideThinking
+        var needsClosingTag = false
+        if let limit = reasoningLimit, !closedThinking {
+            let trimmed = output.drop(while: { $0.isWhitespace })
+            if trimmed.hasPrefix("<think>") {
+                thinkingTokens += 1
+                if trimmed.contains("</think>") {
+                    closedThinking = true
+                } else if thinkingTokens >= limit && pendingIsEmpty
+                            && !LocalReasoningBoundary.containsPartialClosingTag(output) {
+                    needsClosingTag = true
+                }
+            } else if !"<think>".hasPrefix(trimmed) {
+                closedThinking = true
+                answerTokens += 1
+            }
+        }
+        if startedOutside { answerTokens += 1 }
+        return needsClosingTag
+    }
+
+    mutating func recordForcedClosingTag(tokenCount: Int) {
+        outputTokens += tokenCount
+        closedThinking = true
+    }
+}
+
 /// Réutilise le contexte déjà décodé quand deux prompts partagent leur début.
 enum LocalPromptCache {
     /// Plus long préfixe commun. Les tokens conservés sont identiques à ceux du
@@ -132,6 +179,22 @@ actor LocalLlamaEngine {
         ThermalPolicy.make(thermal: ProcessInfo.processInfo.thermalState,
                            lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
                            baseThreads: baseThreads)
+    }
+
+    /// Applique la politique courante sans solliciter le contexte tant que rien ne change.
+    /// Appelée aussi pendant la génération pour réagir à un passage en état sérieux.
+    private func refreshPolicy() -> ThermalPolicy {
+        let policy = Self.currentPolicy()
+        if policy.threads != activeThreads {
+            llama_set_n_threads(context, policy.threads, policy.threads)
+            activeThreads = policy.threads
+            if policy.reduced {
+                DiagnosticLog.log(.model,
+                                  "Réglages réduits (\(policy.threads) threads, réponses plafonnées à \(policy.answerCap) tokens) : téléphone chaud ou mode économie d’énergie.",
+                                  level: .warning)
+            }
+        }
+        return policy
     }
 
     static func contextParameters(useGPU: Bool, contextTokens: Int = LocalModelCatalog.allocatedContextTokens) -> llama_context_params {
@@ -247,19 +310,7 @@ actor LocalLlamaEngine {
         defer { generating = false }
         try Task.checkCancellation()
         let vocab = llama_model_get_vocab(model)
-        let policy = Self.currentPolicy()
-        if policy.threads != activeThreads {
-            // Le contexte garde ses threads tant que l'état du téléphone ne change
-            // pas : inutile de le solliciter à chaque réponse.
-            llama_set_n_threads(context, policy.threads, policy.threads)
-            activeThreads = policy.threads
-            if policy.reduced {
-                // Sans cette ligne, une réponse plus courte passerait pour un bug.
-                DiagnosticLog.log(.model,
-                                  "Réglages réduits (\(policy.threads) threads, réponses plafonnées à \(policy.answerCap) tokens) : téléphone chaud ou mode économie d’énergie.",
-                                  level: .warning)
-            }
-        }
+        let policy = refreshPolicy()
         let answerLimit = max(1, min(maxTokens, policy.answerCap))
         let prefillStart = Date()
         let inputTokens: Int
@@ -308,15 +359,21 @@ actor LocalLlamaEngine {
         defer { llama_sampler_free(sampler) }
         var output = ""
         var pending = [UInt8]()
-        var outputTokens = 0
-        var thinkingTokens = 0
-        var closedThinking = false
+        var accounting = LocalAnswerAccounting(reasoningLimit: effectiveReasoning)
         let decodeStart = Date()
+        var livePolicy = policy
         for _ in 0..<outputLimit {
             try Task.checkCancellation()
+            if accounting.outputTokens > 0, accounting.outputTokens % 32 == 0 {
+                livePolicy = refreshPolicy()
+            }
+            if Self.shouldStopForLivePolicy(answerTokens: accounting.answerTokens,
+                                            maxTokens: maxTokens,
+                                            liveAnswerCap: livePolicy.answerCap) {
+                break
+            }
             let token = llama_sampler_sample(sampler, context, -1)
             if llama_vocab_is_eog(vocab, token) { break }
-            outputTokens += 1
             llama_sampler_accept(sampler, token)
             var piece = [CChar](repeating: 0, count: 256)
             var written = llama_token_to_piece(vocab, token, &piece, Int32(piece.count), 0, false)
@@ -339,43 +396,32 @@ actor LocalLlamaEngine {
             var next = token
             guard llama_decode(context, llama_batch_get_one(&next, 1)) == 0 else { throw EngineError.decoding }
             cacheTokens.append(next)
-            if let limit = effectiveReasoning, !closedThinking {
-                let trimmed = output.drop(while: { $0.isWhitespace })
-                if trimmed.hasPrefix("<think>") {
-                    thinkingTokens += 1
-                    if trimmed.contains("</think>") {
-                        closedThinking = true
-                    } else if thinkingTokens >= limit && pending.isEmpty && !LocalReasoningBoundary.containsPartialClosingTag(output) {
-                        // Feed the actual closing tokens back into llama, so
-                        // generation continues in the model's answer phase.
-                        let marker = "</think>"
-                        let bytes = Array(marker.utf8)
-                        let chars = bytes.map { CChar(bitPattern: $0) } + [0]
-                        var forced = [llama_token](repeating: 0, count: 16)
-                        let count = chars.withUnsafeBufferPointer { source in
-                            forced.withUnsafeMutableBufferPointer { target in
-                                llama_tokenize(vocab, source.baseAddress, Int32(bytes.count), target.baseAddress,
-                                               Int32(target.count), false, true)
-                            }
-                        }
-                        guard count > 0, Int(count) <= 16, outputTokens + Int(count) < remaining else { throw EngineError.contextLimit }
-                        for forcedToken in forced.prefix(Int(count)) {
-                            try Task.checkCancellation()
-                            var nextForced = forcedToken
-                            llama_sampler_accept(sampler, forcedToken)
-                            guard llama_decode(context, llama_batch_get_one(&nextForced, 1)) == 0 else { throw EngineError.decoding }
-                            cacheTokens.append(nextForced)
-                        }
-                        outputTokens += Int(count)
-                        output += marker
-                        closedThinking = true
-                        await onText(output)
+            if accounting.recordGeneratedToken(output: output, pendingIsEmpty: pending.isEmpty) {
+                // Feed the actual closing tokens back into llama, so
+                // generation continues in the model's answer phase.
+                let marker = "</think>"
+                let bytes = Array(marker.utf8)
+                let chars = bytes.map { CChar(bitPattern: $0) } + [0]
+                var forced = [llama_token](repeating: 0, count: 16)
+                let count = chars.withUnsafeBufferPointer { source in
+                    forced.withUnsafeMutableBufferPointer { target in
+                        llama_tokenize(vocab, source.baseAddress, Int32(bytes.count), target.baseAddress,
+                                       Int32(target.count), false, true)
                     }
-                } else if !"<think>".hasPrefix(trimmed) {
-                    closedThinking = true
                 }
+                guard count > 0, Int(count) <= 16, accounting.outputTokens + Int(count) < remaining else { throw EngineError.contextLimit }
+                for forcedToken in forced.prefix(Int(count)) {
+                    try Task.checkCancellation()
+                    var nextForced = forcedToken
+                    llama_sampler_accept(sampler, forcedToken)
+                    guard llama_decode(context, llama_batch_get_one(&nextForced, 1)) == 0 else { throw EngineError.decoding }
+                    cacheTokens.append(nextForced)
+                }
+                accounting.recordForcedClosingTag(tokenCount: Int(count))
+                output += marker
+                await onText(output)
             }
-            if outputTokens >= remaining { break }
+            if accounting.outputTokens >= remaining { break }
         }
         llama_synchronize(context)
         let decodeSeconds = Date().timeIntervalSince(decodeStart)
@@ -384,14 +430,14 @@ actor LocalLlamaEngine {
             await onText(output)
         }
         guard !output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw EngineError.emptyResponse }
-        await onUsage(TokenUsage(input: inputTokens, output: outputTokens))
+        await onUsage(TokenUsage(input: inputTokens, output: accounting.outputTokens))
         await record(metricsForGeneration: LocalGenerationMetrics(
             modelID: modelID,
             modelTitle: modelTitle,
             promptTokens: inputTokens,
             cachedTokens: lastCachedTokenCount,
             prefillSeconds: prefillSeconds,
-            answerTokens: outputTokens,
+            answerTokens: accounting.outputTokens,
             decodeSeconds: decodeSeconds,
             thermal: ProcessInfo.processInfo.thermalState.localLabel,
             lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
@@ -402,6 +448,10 @@ actor LocalLlamaEngine {
     /// Publie les mesures de la dernière réponse. Le journal ne reçoit une ligne que
     /// si quelque chose sort de la normale, ou si le traçage complet est activé :
     /// le tampon du journal est plafonné et ne doit pas être saturé par des mesures.
+    static func shouldStopForLivePolicy(answerTokens: Int, maxTokens: Int, liveAnswerCap: Int) -> Bool {
+        answerTokens >= max(1, min(maxTokens, liveAnswerCap))
+    }
+
     private func record(metricsForGeneration metrics: LocalGenerationMetrics) async {
         await MainActor.run { LocalEngineReport.shared.record(generation: metrics) }
         guard metrics.needsAttention || LocalEngineDiagnostics.tracesEveryGeneration else { return }
