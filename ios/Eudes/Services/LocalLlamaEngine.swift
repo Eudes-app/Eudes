@@ -216,6 +216,25 @@ actor LocalLlamaEngine {
         guard FileManager.default.fileExists(atPath: modelURL.path) else {
             throw EngineError.modelLoad
         }
+        // Re-vérifie les assets épinglés du catalogue avant de charger les poids :
+        // un fichier remplacé ou réécrit, même à taille identique, ne doit pas être
+        // chargé. Le cache d'empreintes rend ce contrôle instantané quand le runtime
+        // vient de vérifier les mêmes fichiers ; un `modelID` inconnu (tests,
+        // fixtures) saute le contrôle.
+        if !modelID.isEmpty, let selected = LocalModelCatalog.models.first(where: { $0.id == modelID }) {
+            var cache = LocalModelFileStore.VerificationCache(storeURL: .defaultStoreURL)
+            let directory = modelURL.deletingLastPathComponent()
+            for asset in selected.assets where FileManager.default.fileExists(atPath: directory.appendingPathComponent(asset.filename).path) {
+                do {
+                    try cache.verify(directory.appendingPathComponent(asset.filename), size: asset.size, sha256: asset.sha256)
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    DiagnosticLog.record(error, context: "re-vérification avant chargement de \(selected.id)")
+                    throw EngineError.modelLoad
+                }
+            }
+        }
         _ = Self.backend
         var modelParameters = llama_model_default_params()
         #if targetEnvironment(simulator)

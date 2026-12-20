@@ -159,14 +159,6 @@ enum LocalModelCatalog {
         kvBytesPerToken: 81920, usesEmbeddedTemplate: true,
         strength: "Lit les images et garde de la puissance.")
 
-    static let bonsai_8b = Model(id: "bonsai_8b", title: "Bonsai 8B", supportsImages: false,
-        repository: "prism-ml/Ternary-Bonsai-8B-gguf", revision: "c2aefbeb4b24469cd11579c3384b990404c17a30", assets: [
-            Asset(filename: "Ternary-Bonsai-8B-Q2_0.gguf", size: 2_182_184_672,
-                  sha256: "3c8d70470a5d97e5a2b9410ddd899cb740116591462626c60cb2fead6448f60b")
-        ], family: "Bonsai", licence: "Apache-2.0", nativeContext: 65536,
-        kvBytesPerToken: 147456, usesEmbeddedTemplate: true,
-        strength: "Le plus capable des modèles légers, déjà éprouvé sur iPhone.")
-
     static let granite42_3b = Model(id: "granite42_3b", title: "Granite 4.2 3B", supportsImages: false,
         repository: "ibm-granite/granite-4.2-3b-GGUF", revision: "c40945d71cd90f249a56985e8155551a9188dc30", assets: [
             Asset(filename: "granite-4.2-3b-Q4_K_M.gguf", size: 2_244_011_552,
@@ -191,9 +183,33 @@ enum LocalModelCatalog {
     static let extended: [Model] = [
         qwen35_08b, qwen35_2b, qwen35_4b,
         gemma4_e2b, gemma4_e4b,
-        bonsai_2b, bonsai_4b, bonsai_8b,
+        bonsai_2b, bonsai_4b,
         granite42_3b, phi4_mini, ministral3_3b,
     ]
+
+    /// Modèle retiré du catalogue : il n'est ni téléchargeable ni chargeable.
+    struct DeniedModel: Equatable, Sendable {
+        let id: String
+        let repository: String
+        let revision: String
+        let reason: String
+    }
+
+    /// Retiré après des anomalies structurelles du GGUF confirmées par deux parseurs
+    /// indépendants. Ne le réintroduire qu'après un scan local complet `CLEAN`
+    /// (`tools/model_security.py scan-local`, gguf-radar épinglé) et une revue du
+    /// gabarit épinglé — voir `tools/model-security-manifest.json` et `docs/MODEL_SECURITY.md`.
+    static let deniedModels: [DeniedModel] = [
+        DeniedModel(id: "bonsai_8b", repository: "prism-ml/Ternary-Bonsai-8B-gguf",
+                    revision: "c2aefbeb4b24469cd11579c3384b990404c17a30",
+                    reason: "Anomalies structurelles du GGUF confirmées par deux parseurs ; scan local complet CLEAN requis avant réintroduction.")
+    ]
+
+    /// Vrai quand l'identifiant est explicitement refusé : un modèle refusé ne doit
+    /// jamais réapparaître via un chemin détourné (profil, deep link, identité de tâche).
+    static func isDenied(_ id: String) -> Bool {
+        deniedModels.contains { $0.id == id }
+    }
 
     // MARK: - Catalogue lisible
 
@@ -584,21 +600,17 @@ extension LocalModelCatalog {
         return usable.first { $0.supportsImages == gone.supportsImages } ?? usable.first
     }
 
-    private static let templateCache = LocalChatTemplateCache()
-
     /// Cache des fenêtres automatiques déjà calculées : une lecture d'en-tête par (fichier, taille).
     private static let contextSizingCache = LocalContextSizingCache()
 
-    /// Gabarit de conversation du fichier déjà téléchargé, s'il en contient un.
-    static func chatTemplate(for model: Model?, root: URL = LocalModelDownloads.root) -> String? {
-        guard let model, let first = model.assets.first else { return nil }
-        let url = root.appendingPathComponent(model.id, isDirectory: true).appendingPathComponent(first.filename)
-        var size = 0
-        if let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
-           let stored = attributes[.size] as? NSNumber {
-            size = stored.intValue
-        }
-        return templateCache.value(for: "\(model.id)|\(size)") { GGUFMetadata.read(url: url)?.chatTemplate }
+    /// Gabarit de conversation épinglé du modèle, embarqué dans le bundle. Le gabarit
+    /// lu dans le GGUF n'est plus utilisé pour construire le prompt : la source de
+    /// vérité est `ios/Eudes/Resources/ChatTemplates/<id>.jinja`, vérifié octet par
+    /// octet par `tools/model_security.py` (manifeste + scan local gguf-radar).
+    /// Nil pour un modèle sans gabarit épinglé : l'appelant échoue alors en
+    /// `templateUnsupported`, sans repli silencieux.
+    static func chatTemplate(for model: Model?) -> String? {
+        LocalModelTemplates.template(for: model)
     }
 
     /// Valeur stockée → fenêtre concrète. `automaticContext` est résolu, le reste est tel quel.
@@ -610,23 +622,34 @@ extension LocalModelCatalog {
     }
 }
 
-/// Cache du gabarit par (modèle, taille de fichier) : un rendu de prompt ne doit pas relire
-/// l'en-tête de plusieurs centaines de mégaoctets à chaque message.
-private final class LocalChatTemplateCache: @unchecked Sendable {
-    private let lock = NSLock()
-    private var values: [String: String] = [:]
-    private var missing: Set<String> = []
+/// Gabarits de conversation épinglés, embarqués dans le bundle de l'app sous
+/// `ChatTemplates/` (référence dossier Xcode, comme `Resources/Licenses`). Chaque
+/// modèle du catalogue a son fichier `<id>.jinja` ; l'empreinte SHA-256 de chaque
+/// fichier est épinglée dans `tools/model-security-manifest.json`.
+enum LocalModelTemplates {
+    static let subdirectory = "ChatTemplates"
 
-    func value(for key: String, load: () -> String?) -> String? {
-        lock.lock()
-        if let cached = values[key] { lock.unlock(); return cached }
-        if missing.contains(key) { lock.unlock(); return nil }
-        lock.unlock()
-        let loaded = load()
-        lock.lock()
-        if let loaded { values[key] = loaded } else { missing.insert(key) }
-        lock.unlock()
-        return loaded
+    /// Gabarit épinglé du modèle, lu depuis `Bundle.main`. Nil quand le modèle n'a
+    /// pas de gabarit embarqué : aucun repli silencieux vers un autre gabarit.
+    static func template(for model: LocalModelCatalog.Model?) -> String? {
+        guard let id = model?.id else { return nil }
+        return template(forID: id)
+    }
+
+    /// Gabarit épinglé d'un identifiant de modèle, lu depuis `Bundle.main`.
+    static func template(forID id: String) -> String? {
+        guard let url = Bundle.main.url(forResource: id, withExtension: "jinja", subdirectory: subdirectory),
+              let text = try? String(contentsOf: url, encoding: .utf8), !text.isEmpty else { return nil }
+        return text
+    }
+
+    /// Identifiants des gabarits épinglés présents dans le bundle (diagnostic, tests).
+    static func availableTemplateIDs() -> [String] {
+        guard let directory = Bundle.main.url(forResource: subdirectory, withExtension: nil),
+              let entries = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return [] }
+        return entries.filter { $0.hasSuffix(".jinja") }
+            .map { ($0 as NSString).deletingPathExtension }
+            .sorted()
     }
 }
 

@@ -35,8 +35,9 @@ struct LocalModelPrompt: Sendable {
             }
             return value
         }
-        // Un modèle dont le fichier porte son gabarit est rendu par llama.cpp. L'assemblage
-        // ChatML ci-dessous reste le repli de LFM et des gabarits que llama.cpp ne connaît pas.
+        // Le gabarit épinglé du bundle (jamais celui lu dans le GGUF) est rendu par
+        // llama.cpp. L'assemblage ChatML ci-dessous reste le repli des tours avec
+        // images, que le gabarit texte ne couvre pas.
         if model.usesEmbeddedTemplate,
            validMessages.allSatisfy({ ($0.images ?? []).isEmpty }),
            let template = LocalModelCatalog.chatTemplate(for: model) {

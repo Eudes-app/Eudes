@@ -91,6 +91,7 @@
 		CA1100000000000000000032 /* Eudes/Services/PocketCoreML/SentencePieceProto.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1100000000000000000031 /* Eudes/Services/PocketCoreML/SentencePieceProto.swift */; };
 		CA1100000000000000000042 /* Eudes/Services/PocketCoreML/SentencePieceTokenizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1100000000000000000041 /* Eudes/Services/PocketCoreML/SentencePieceTokenizer.swift */; };
 		CAFE00000000000000000004 /* Eudes/Resources/Licenses in Resources */ = {isa = PBXBuildFile; fileRef = CAFE00000000000000000005 /* Eudes/Resources/Licenses */; };
+		C7A10000000000000000000A /* Eudes/Resources/ChatTemplates in Resources */ = {isa = PBXBuildFile; fileRef = C7A10000000000000000000B /* Eudes/Resources/ChatTemplates */; };
 		EA7E00000000000000000021 /* Eudes/Features/AutoSort/AutoSortModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7E00000000000000000011 /* Eudes/Features/AutoSort/AutoSortModels.swift */; };
 		EA7E00000000000000000022 /* Eudes/Features/AutoSort/AutoSortClassifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7E00000000000000000012 /* Eudes/Features/AutoSort/AutoSortClassifier.swift */; };
 		EA7E00000000000000000023 /* Eudes/Features/AutoSort/AutoSortCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7E00000000000000000013 /* Eudes/Features/AutoSort/AutoSortCoordinator.swift */; };
@@ -233,6 +234,7 @@
 		CA1100000000000000000031 /* Eudes/Services/PocketCoreML/SentencePieceProto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/PocketCoreML/SentencePieceProto.swift; sourceTree = SOURCE_ROOT; };
 		CA1100000000000000000041 /* Eudes/Services/PocketCoreML/SentencePieceTokenizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/PocketCoreML/SentencePieceTokenizer.swift; sourceTree = SOURCE_ROOT; };
 		CAFE00000000000000000005 /* Eudes/Resources/Licenses */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Eudes/Resources/Licenses; sourceTree = SOURCE_ROOT; };
+		C7A10000000000000000000B /* Eudes/Resources/ChatTemplates */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Eudes/Resources/ChatTemplates; sourceTree = SOURCE_ROOT; };
 		EA7E00000000000000000011 /* Eudes/Features/AutoSort/AutoSortModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Features/AutoSort/AutoSortModels.swift; sourceTree = SOURCE_ROOT; };
 		EA7E00000000000000000012 /* Eudes/Features/AutoSort/AutoSortClassifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Features/AutoSort/AutoSortClassifier.swift; sourceTree = SOURCE_ROOT; };
 		EA7E00000000000000000013 /* Eudes/Features/AutoSort/AutoSortCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Features/AutoSort/AutoSortCoordinator.swift; sourceTree = SOURCE_ROOT; };
@@ -294,6 +296,7 @@
 				A4FF486DACFC029802E7AED6 /* Eudes/Assets.xcassets */,
 				F64F86472E206717BCA61D9F /* Eudes/PrivacyInfo.xcprivacy */,
 				CAFE00000000000000000005 /* Eudes/Resources/Licenses */,
+				C7A10000000000000000000B /* Eudes/Resources/ChatTemplates */,
 				026410DB3982EB37E6A3FEF3 /* Eudes/Info.plist */,
 				DA690000000000000000001C /* Shared */,
 			);
@@ -597,6 +600,7 @@
 				2838A4D60DAD9C4BA3EAAC48 /* Eudes/Assets.xcassets in Resources */,
 				B1C08CEBEF431487E13DD719 /* Eudes/PrivacyInfo.xcprivacy in Resources */,
 				CAFE00000000000000000004 /* Eudes/Resources/Licenses in Resources */,
+				C7A10000000000000000000A /* Eudes/Resources/ChatTemplates in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -702,8 +706,7 @@
 				EA9A00000000000000000027 /* EudesTests/QuickControlIntentsTests.swift in Sources */,
 				EF3B3812E247F20060112D9A /* EudesTests/SSEDecoderTests.swift in Sources */,
 				D1A6C0DE0000000000000004 /* EudesTests/DiagnosticLogTests.swift in Sources */,
-				A1C0DE000000000000000003 /* EudesTests/AccentColorTests.swift in Sources */,
-				F03811FF309865B400FF8BDE /* WebSearchPolicyTests.swift in Sources */,
+				A1C0DE000000000000000003 				F03811FF309865B400FF8BDE /* WebSearchPolicyTests.swift in Sources */,
 				EE0000000000000000000002 /* EudesTests/PocketTTSTests.swift in Sources */,
 				F03811FD309865AD00FF8BDE /* WebSearchTests.swift in Sources */,
 				ACBD00000000000000000003 /* EudesTests/SiriAssistantTests.swift in Sources */,
