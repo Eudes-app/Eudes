@@ -20,13 +20,33 @@ enum DocumentImport {
         .pdf, markdownType, .plainText, .commaSeparatedText, .json, .sourceCode
     ]
 
+    struct Original: Sendable {
+        let data: Data
+        let fileExtension: String
+    }
+
+    struct ImportedDocument: Sendable {
+        let attachment: DocumentAttachment
+        let original: Original
+    }
+
     static func load(_ url: URL) async throws -> DocumentAttachment {
         try await Task.detached(priority: .userInitiated) {
-            try loadSync(url)
+            try loadSyncPreservingOriginal(url).attachment
+        }.value
+    }
+
+    static func loadPreservingOriginal(_ url: URL) async throws -> ImportedDocument {
+        try await Task.detached(priority: .userInitiated) {
+            try loadSyncPreservingOriginal(url)
         }.value
     }
 
     static func loadSync(_ url: URL) throws -> DocumentAttachment {
+        try loadSyncPreservingOriginal(url).attachment
+    }
+
+    static func loadSyncPreservingOriginal(_ url: URL) throws -> ImportedDocument {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
 
@@ -49,18 +69,22 @@ enum DocumentImport {
             throw DocumentAttachmentError.unreadable
         }
         let name = displayName(url)
+        let original = Original(data: data, fileExtension: url.pathExtension)
 
         if kind == .pdf {
             guard data.count <= maxPDFBytes else { throw DocumentAttachmentError.tooLarge }
-            return try pdfAttachment(data: data, name: name)
+            return ImportedDocument(attachment: try pdfAttachment(data: data, name: name), original: original)
         }
 
         guard data.count <= maxTextBytes else { throw DocumentAttachmentError.tooLarge }
         let decoded = try decode(data)
         let text = normalized(decoded).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { throw DocumentAttachmentError.unreadable }
-        return try attachment(name: name, kind: kind, pageCount: nil,
-                              sourceBytes: data.count, text: text)
+        return ImportedDocument(
+            attachment: try attachment(name: name, kind: kind, pageCount: nil,
+                                       sourceBytes: data.count, text: text),
+            original: original
+        )
     }
 
     // MARK: - PDF

@@ -297,7 +297,7 @@ struct ChatMessage: Identifiable, Codable, Equatable {
     var state: MessageState = .complete
     var createdAt = Date()
     var images: [ImageAttachment]?
-    // Extracted text only; the original file is never stored.
+    // Extracted text and optional library link; original bytes stay in separate private storage.
     var documents: [DocumentAttachment]?
     var usage: TokenUsage? = nil
     var reasoning: String? = nil
@@ -661,6 +661,8 @@ func friendlyError(_ error: Error) -> String {
     if let error = error as? AppleModelError { return error.localizedDescription }
     if let error = error as? EudesError { return error.localizedDescription }
     if let error = error as? ImageAttachmentError { return error.localizedDescription }
+    if let error = error as? DocumentAttachmentError { return error.localizedDescription }
+    if let error = error as? DocumentLibraryError { return error.localizedDescription }
     if let error = error as? URLError {
         switch error.code {
         case .cancelled: return "Réponse arrêtée."
@@ -888,8 +890,7 @@ enum DocumentKind: String, Codable, Sendable {
     }
 }
 
-/// Extracted text only: the original file is read once and never stored or sent.
-/// This keeps documents readable by every text engine, including on-device models.
+/// Extracted text with an optional library link, readable by every text engine.
 struct DocumentAttachment: Identifiable, Codable, Equatable, Sendable {
     var id = UUID()
     var name: String
@@ -897,6 +898,7 @@ struct DocumentAttachment: Identifiable, Codable, Equatable, Sendable {
     var pageCount: Int? = nil
     var sourceBytes: Int? = nil
     var text: String
+    var libraryID: UUID? = nil
 
     static let maxCount = 3
     static let maxTextBytes = 32 * 1024
