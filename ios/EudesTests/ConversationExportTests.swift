@@ -27,8 +27,9 @@ final class ConversationExportTests: XCTestCase {
         XCTAssertTrue(text.contains("Source unique"))
         XCTAssertTrue(text.contains("https://example.org/source"))
         XCTAssertTrue(text.contains("Extrait unique"))
-        XCTAssertTrue(text.contains("modele-conversation"))
-        XCTAssertTrue(text.contains("modele-raisonnement"))
+        // Les métadonnées Markdown échappent la ponctuation, y compris les tirets.
+        XCTAssertTrue(text.contains("modele\\-conversation"))
+        XCTAssertTrue(text.contains("modele\\-raisonnement"))
         XCTAssertTrue(text.contains("Jetons d’entrée : 11"))
         XCTAssertTrue(text.contains("Jetons de sortie : 7"))
         assertTechnicalFieldsExcluded(from: text)
@@ -80,7 +81,9 @@ final class ConversationExportTests: XCTestCase {
             XCTAssertFalse(text.contains("requête unique"))
             XCTAssertFalse(text.contains("Source unique"))
             XCTAssertFalse(text.contains("modele-conversation"))
+            XCTAssertFalse(text.contains("modele\\-conversation"))
             XCTAssertFalse(text.contains("modele-raisonnement"))
+            XCTAssertFalse(text.contains("modele\\-raisonnement"))
             assertTechnicalFieldsExcluded(from: text)
         }
     }
