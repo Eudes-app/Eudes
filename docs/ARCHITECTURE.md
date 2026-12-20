@@ -67,6 +67,12 @@ flowchart LR
 
 `ChatMessage.modelText` insère chaque document comme un bloc délimité après le texte de l'utilisateur. Les trois moteurs utilisent ce même texte : Chat Completions, Responses, Apple et les GGUF. Aucune capacité vision ou PDF natif n'est requise. Le fichier d'origine n'est jamais stocké ; la feuille « Texte extrait » montre le texte conservé.
 
+## Export sélectif
+
+`ConversationExportRenderer` (`ios/Eudes/Services/ConversationExport.swift`) ne reçoit que la conversation à exporter et des options explicites. Il construit des objets JSON dédiés au lieu de sérialiser les modèles de persistance : les profils, clés, URL de connexion, références distantes, résumés internes, images et autres conversations sont exclus. Le Markdown place les contenus dans des blocs indentés pour empêcher leur interprétation comme balises, liens ou sections.
+
+`ConversationExportView` présente les options et le partage via `ShareLink`. `ConversationExportFileStore` écrit le fichier temporaire avec protection complète, l'exclut des sauvegardes, le supprime à la fermeture de la feuille et purge les fichiers de plus de 15 minutes. Une conversation éphémère affiche un avertissement de copie persistante dans la feuille et dans l'export.
+
 ## Voix
 
 Transcription Apple locale, génération par le moteur sélectionné, lecture par les voix système ou PocketTTS en Core ML. `BackgroundVoiceSession` maintient la session hors premier plan avec `VoiceActivityController` et une Live Activity du widget ; `SiriAssistant` et `VoiceActions` exposent les App Intents « Poser une question à Eudes » et « Ouvrir l'assistant vocal Eudes ». Détails : [SIRI.md](SIRI.md), [VOICE_ACTIONS.md](VOICE_ACTIONS.md), [POCKETTTS_COREML.md](POCKETTTS_COREML.md).
@@ -77,7 +83,7 @@ Transcription Apple locale, génération par le moteur sélectionné, lecture pa
 
 ## Tests
 
-`ios/EudesTests` couvre l'endpoint et les URL, le SSE, le stockage privé, le trousseau, l'extraction des documents, la voix et l'audio d'arrière-plan, PocketTTS, Siri et les parcours Apple. Les services sont remplacés par des fixtures via les protocoles, jamais par des appels réseau réels. Les scripts Python de `tools/` ont leurs propres tests dans `tests/`, exécutés par `automation-checks.yml`.
+`ios/EudesTests` couvre l'endpoint et les URL, le SSE, le stockage privé, le trousseau, l'extraction des documents, les exports sélectifs, la voix et l'audio d'arrière-plan, PocketTTS, Siri et les parcours Apple. Les services sont remplacés par des fixtures via les protocoles, jamais par des appels réseau réels. Les scripts Python de `tools/` ont leurs propres tests dans `tests/`, exécutés par `automation-checks.yml`.
 
 ## Scripts de livraison
 

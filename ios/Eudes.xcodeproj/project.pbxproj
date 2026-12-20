@@ -110,6 +110,9 @@
 		FE11AA22BB33CC44DD55EE05 /* EudesTests/SSEDecoderToolCallsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE11AA22BB33CC44DD55EE06 /* EudesTests/SSEDecoderToolCallsTests.swift */; };
 		E0DE6288537DE8D4242B2DBX /* Eudes/Services/ActionConfirmationGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0DE63B125C62A7F8D02080X /* Eudes/Services/ActionConfirmationGate.swift */; };
 		E0DE6BDC85B3025003B0E9CX /* EudesTests/PromptInjectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0DE680184EEDEA6725C735X /* EudesTests/PromptInjectionTests.swift */; };
+		A16500000000000000000001 /* Eudes/Services/ConversationExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A16500000000000000000002 /* Eudes/Services/ConversationExport.swift */; };
+		A16500000000000000000003 /* Eudes/UI/ConversationExportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A16500000000000000000004 /* Eudes/UI/ConversationExportView.swift */; };
+		A16500000000000000000005 /* EudesTests/ConversationExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A16500000000000000000006 /* EudesTests/ConversationExportTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -249,6 +252,9 @@
 		FE11AA22BB33CC44DD55EE06 /* EudesTests/SSEDecoderToolCallsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EudesTests/SSEDecoderToolCallsTests.swift; sourceTree = SOURCE_ROOT; };
 		E0DE63B125C62A7F8D02080X /* Eudes/Services/ActionConfirmationGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/ActionConfirmationGate.swift; sourceTree = SOURCE_ROOT; };
 		E0DE680184EEDEA6725C735X /* EudesTests/PromptInjectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EudesTests/PromptInjectionTests.swift; sourceTree = SOURCE_ROOT; };
+		A16500000000000000000002 /* Eudes/Services/ConversationExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/ConversationExport.swift; sourceTree = SOURCE_ROOT; };
+		A16500000000000000000004 /* Eudes/UI/ConversationExportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/UI/ConversationExportView.swift; sourceTree = SOURCE_ROOT; };
+		A16500000000000000000006 /* EudesTests/ConversationExportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EudesTests/ConversationExportTests.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -321,6 +327,7 @@
 			isa = PBXGroup;
 			children = (
 				5C941E6104AB4FE6812946B6 /* Eudes/Services/LocalAPIClient.swift */,
+				A16500000000000000000002 /* Eudes/Services/ConversationExport.swift */,
 				AA1616161616161616161602 /* Eudes/Services/AppleModelClient.swift */,
 				BF3400000000000000000002 /* LocalModelCatalog.swift */,
 				BF3400000000000000000004 /* LocalModelFileStore.swift */,
@@ -378,6 +385,7 @@
 				4B6CBD8F1A5FE972232DC2A8 /* Eudes/UI/HistoryView.swift */,
 				045112602A09B273F3266732 /* Eudes/UI/MessageView.swift */,
 				2545D0C06F3CBB59C800BD95 /* Eudes/UI/RootView.swift */,
+				A16500000000000000000004 /* Eudes/UI/ConversationExportView.swift */,
 				D0FCE96955810CF99FFC213D /* Eudes/UI/ServerEditorView.swift */,
 				A4D1840B2D848BD4684FE994 /* Eudes/UI/SettingsView.swift */,
 				BEEF00000000000000000004 /* Eudes/UI/VoiceAssistantView.swift */,
@@ -442,6 +450,7 @@
 				F0DBAE4230991EF100C48281 /* HybridWebResearchTests.swift */,
 				A88000000000000000000003 /* AppleWebResearchTests.swift */,
 				D0C000000000000000000032 /* EudesTests/DocumentAttachmentTests.swift */,
+				A16500000000000000000006 /* EudesTests/ConversationExportTests.swift */,
 				E0DE5041ADEABCA36510F2CX /* EudesTests/EncryptedBackupTests.swift */,
 				FE11AA22BB33CC44DD55EE04 /* EudesTests/HTMLFallbackTests.swift */,
 				FE11AA22BB33CC44DD55EE06 /* EudesTests/SSEDecoderToolCallsTests.swift */,
@@ -664,6 +673,8 @@
 				E0DE563F6743AB8CED411E2X /* Eudes/Services/EncryptedBackup.swift in Sources */,
 				E0DE5B4AA1A6B3C45CE30A1X /* Eudes/Services/CloudKitBackup.swift in Sources */,
 				E0DE5BE4AA9E8F7D1FE7515X /* Eudes/UI/BackupSettingsView.swift in Sources */,
+				A16500000000000000000001 /* Eudes/Services/ConversationExport.swift in Sources */,
+				A16500000000000000000003 /* Eudes/UI/ConversationExportView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -710,6 +721,7 @@
 				FE11AA22BB33CC44DD55EE03 /* EudesTests/HTMLFallbackTests.swift in Sources */,
 				FE11AA22BB33CC44DD55EE05 /* EudesTests/SSEDecoderToolCallsTests.swift in Sources */,
 				E0DE6BDC85B3025003B0E9CX /* EudesTests/PromptInjectionTests.swift in Sources */,
+				A16500000000000000000005 /* EudesTests/ConversationExportTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
