@@ -126,4 +126,39 @@ final class DiagnosticLogTests: XCTestCase {
         XCTAssertEqual(fault.level, .error)
         XCTAssertFalse(fault.label.isEmpty)
     }
+
+    func testDefenseCountersCumulateAndResetWithTheJournal() {
+        let store = DiagnosticStore()
+        XCTAssertTrue(store.appendDefense(.reservedMarker))
+        XCTAssertTrue(store.appendDefense(.reservedMarker))
+        XCTAssertTrue(store.appendDefense(.invalidAction))
+        XCTAssertEqual(store.defenseCounts(), [.reservedMarker: 2, .invalidAction: 1])
+        XCTAssertEqual(store.snapshot().map(\.message),
+                       ["Rejet défensif — marqueur réservé", "Rejet défensif — marqueur réservé",
+                        "Rejet défensif — action invalide"])
+        XCTAssertEqual(store.snapshot().map(\.detail), ["1 au total", "2 au total", "1 au total"])
+        store.clear()
+        XCTAssertTrue(store.defenseCounts().isEmpty)
+        XCTAssertTrue(store.snapshot().isEmpty)
+    }
+
+    @MainActor
+    func testDefenseRejectionKeepsOnlyTheNatureOfTheEvent() {
+        DiagnosticLog.shared.clear()
+        DiagnosticLog.recordDefense(.reservedMarker)
+        DiagnosticLog.recordDefense(.reservedMarker)
+        DiagnosticLog.recordDefense(.webEcho)
+        DiagnosticLog.shared.publish()
+        XCTAssertEqual(DiagnosticLog.shared.defenseCounts[.reservedMarker], 2)
+        XCTAssertEqual(DiagnosticLog.shared.defenseCounts[.webEcho], 1)
+        XCTAssertNil(DiagnosticLog.shared.defenseCounts[.invalidAction])
+        XCTAssertTrue(DiagnosticLog.shared.entries.allSatisfy { $0.category == .defense })
+        let text = DiagnosticLog.shared.text()
+        XCTAssertTrue(text.contains("Rejet défensif — marqueur réservé"), text)
+        XCTAssertTrue(text.contains("2 au total"), text)
+        XCTAssertFalse(text.contains("<|"), "un contenu rejeté a été journalisé : \(text)")
+        DiagnosticLog.shared.clear()
+        XCTAssertTrue(DiagnosticLog.shared.entries.isEmpty)
+        XCTAssertTrue(DiagnosticLog.shared.defenseCounts.isEmpty)
+    }
 }
