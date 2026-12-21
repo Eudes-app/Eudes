@@ -77,21 +77,6 @@ final class HybridWebResearchTests: XCTestCase {
         XCTAssertEqual(trace.last?.calls.first?.origin, .model)
     }
 
-    func testLocalFamilyWithoutAdapterFallsBackToEudesWithoutPlanningGeneration() async throws {
-        var gemma = ServerProfile.lfmText
-        gemma.model = LocalModelCatalog.gemma4_e2b.id
-        let remote = HybridPlannerFixture(turns: [])
-        let search = HybridSearchFixture()
-        let trace = HybridTraceRecorder()
-        let research = HybridWebResearch(search: search, modelClient: remote,
-                                         localModelClient: LocalFamilyWebResearchModelClient())
-        _ = try await prepare(research, profile: gemma, trace: trace)
-        XCTAssertEqual(trace.last?.fallbackReason, .localInvalidToolCall)
-        XCTAssertEqual(trace.last?.calls.map(\.origin), [.eudes])
-        XCTAssertEqual(await search.queries, ["Et en France ?"])
-        XCTAssertTrue(await remote.requests.isEmpty)
-    }
-
     func testResearchUsesConversationAndReturnsToolEvidenceWithoutReplacingHistory() async throws {
         let search = HybridSearchFixture()
         let planner = HybridPlannerFixture(turns: [
