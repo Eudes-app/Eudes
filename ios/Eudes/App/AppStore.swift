@@ -218,7 +218,10 @@ final class StreamingDisplayCoalescer {
         publish()
     }
 
-    func finish() {
+    func finish(text: String? = nil, reasoning: String? = nil) {
+        guard acceptsUpdates else { return }
+        if let text { pendingText = text }
+        if let reasoning { pendingReasoning = reasoning }
         acceptsUpdates = false
         flush()
     }
@@ -3932,6 +3935,7 @@ final class AppStore: ObservableObject {
                 var requestHistory = HybridWebResearch.appending(resumed?.webContext, to: history)
                 let requestPrompt = prompt
                 var latestText = ""
+                var latestReasoning = ""
                 let key = try self.credential(for: profile)
                 if needsWeb {
                     let context = try await self.webResearch.prepare(profile: profile, key: key,
@@ -3982,6 +3986,7 @@ final class AppStore: ObservableObject {
                     }
                 let onReasoning: @MainActor (String) -> Void = { [weak self] reasoning in
                         guard let self, self.generationID == token else { return }
+                        latestReasoning = reasoning
                         self.responseReasoningBytes = Int64(reasoning.utf8.count)
                         displayCoalescer.receive(reasoning: reasoning.count < preservedReasoning.count ? preservedReasoning : reasoning)
                     }
@@ -4024,6 +4029,7 @@ final class AppStore: ObservableObject {
                         self.finish(token: token, conversationID: conversationID, messageID: placeholder.id, state: .interrupted)
                         return
                     }
+                    displayCoalescer.finish(text: latestText, reasoning: latestReasoning)
                 }
                 self.finish(token: token, conversationID: conversationID, messageID: placeholder.id, state: .complete)
             } catch {

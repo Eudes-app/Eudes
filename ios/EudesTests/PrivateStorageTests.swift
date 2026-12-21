@@ -1332,7 +1332,7 @@ final class PrivateStorageTests: XCTestCase {
     }
 
     @MainActor
-    func testLFMResumeKeepsLongerPartialWhenFinalFragmentsAreShorter() async throws {
+    func testLFMResumeFlushesShorterFinalSnapshotThroughCoalescer() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let suite = "EudesLFMShortResume." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -1342,7 +1342,7 @@ final class PrivateStorageTests: XCTestCase {
         let store = AppStore(storageDirectory: directory, defaults: defaults, client: ForbiddenAppleNetwork(),
                              localModelClient: local, appleAvailability: { .unsupportedOS }, readKey: { _ in "" },
                              applicationIsActive: { active }, protectedDataAvailable: { true },
-                             streamingDisplayInterval: 60)
+                             streamingDisplayInterval: 0.1)
         store.selectServer(ServerProfile.lfmTextID)
         let sent = await store.sendChecked("Question")
         XCTAssertTrue(sent)
@@ -1356,6 +1356,14 @@ final class PrivateStorageTests: XCTestCase {
         active = true
         store.sceneChanged(.active)
         await local.release()
+        for _ in 0..<200 {
+            if store.current?.messages.last?.text == "Réponse partielle étendue",
+               store.current?.messages.last?.reasoning == "Raisonnement préservé étendu" { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(store.current?.messages.last?.text, "Réponse partielle étendue")
+        XCTAssertEqual(store.current?.messages.last?.reasoning, "Raisonnement préservé étendu")
+        await local.release()
         for _ in 0..<2000 {
             let sends = await local.sends
             if sends >= 2 && !store.isPreparingSend && !store.isGenerating { break }
@@ -1363,12 +1371,12 @@ final class PrivateStorageTests: XCTestCase {
         }
         let message = try XCTUnwrap(store.current?.messages.last)
         XCTAssertEqual(message.state, .complete)
-        XCTAssertEqual(message.text, "Réponse partielle")
-        XCTAssertEqual(message.reasoning, "Raisonnement préservé")
+        XCTAssertEqual(message.text, "Court")
+        XCTAssertEqual(message.reasoning, "Court")
         let persisted = try PrivateStorage(directory: directory).load().conversations.first?.messages.last
         XCTAssertEqual(persisted?.state, .complete)
-        XCTAssertEqual(persisted?.text, "Réponse partielle")
-        XCTAssertEqual(persisted?.reasoning, "Raisonnement préservé")
+        XCTAssertEqual(persisted?.text, "Court")
+        XCTAssertEqual(persisted?.reasoning, "Court")
     }
 
     @MainActor
@@ -2154,6 +2162,9 @@ private actor ShortLFMResumeFixture: EudesAPIClient {
             await onText("Réponse partielle")
             await withCheckedContinuation { continuation = $0 }
         } else {
+            await onReasoning("Raisonnement préservé étendu")
+            await onText("Réponse partielle étendue")
+            await withCheckedContinuation { continuation = $0 }
             await onReasoning("Court")
             await onText("Court")
         }
