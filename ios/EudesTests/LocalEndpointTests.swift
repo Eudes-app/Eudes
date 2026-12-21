@@ -741,6 +741,25 @@ final class StreamingDisplayCoalescerTests: XCTestCase {
     }
 
     @MainActor
+    func testFinishWithFinalSnapshotOverridesPendingValue() {
+        var updates: [StreamingDisplayCoalescer.Update] = []
+        let coalescer = StreamingDisplayCoalescer(
+            initialText: "Initial",
+            initialReasoning: "Ancien",
+            interval: 60
+        ) { updates.append($0) }
+        coalescer.receive(text: "Publié", reasoning: "Raisonnement publié")
+        coalescer.flush()
+        coalescer.receive(text: "Conservé", reasoning: "Raisonnement conservé")
+        coalescer.finish(text: "Court", reasoning: "Fin")
+        coalescer.receive(text: "Tardif", reasoning: "Tardif")
+        XCTAssertEqual(updates, [
+            StreamingDisplayCoalescer.Update(text: "Publié", reasoning: "Raisonnement publié"),
+            StreamingDisplayCoalescer.Update(text: "Court", reasoning: "Fin")
+        ])
+    }
+
+    @MainActor
     func testFlushOnlyPublishesChangedChannels() {
         var updates: [StreamingDisplayCoalescer.Update] = []
         let coalescer = StreamingDisplayCoalescer(interval: 60) { updates.append($0) }
