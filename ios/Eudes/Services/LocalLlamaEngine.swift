@@ -222,7 +222,7 @@ actor LocalLlamaEngine {
         // vient de vérifier les mêmes fichiers ; un `modelID` inconnu (tests,
         // fixtures) saute le contrôle.
         if !modelID.isEmpty, let selected = LocalModelCatalog.models.first(where: { $0.id == modelID }) {
-            var cache = LocalModelFileStore.VerificationCache(storeURL: .defaultStoreURL)
+            var cache = LocalModelFileStore.VerificationCache(storeURL: LocalModelFileStore.VerificationCache.defaultStoreURL)
             let directory = modelURL.deletingLastPathComponent()
             for asset in selected.assets where FileManager.default.fileExists(atPath: directory.appendingPathComponent(asset.filename).path) {
                 do {
