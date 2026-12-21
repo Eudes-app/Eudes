@@ -989,16 +989,14 @@ final class LocalModelPromptTests: XCTestCase {
         }
     }
 
-    func testGemma4PromptFailsClosedInsteadOfFallingBackToChatML() {
-        // llama.cpp b12236 ne reconnaît pas les gabarits Gemma 4 : le prompt doit
-        // échouer en templateUnsupported, jamais retomber silencieusement sur ChatML.
+    func testGemma4PromptRendersWithoutChatMLFallback() throws {
+        // llama.cpp embarqué reconnaît les gabarits Gemma 4 : le prompt est rendu
+        // par le gabarit épinglé, jamais par l'assemblage ChatML de repli.
         for model in [LocalModelCatalog.gemma4_e2b, LocalModelCatalog.gemma4_e4b] {
-            XCTAssertThrowsError(try LocalModelPrompt.make(model: model,
-                messages: [ChatMessage(role: .user, text: "Bonjour")], instructions: "")) { error in
-                guard case LocalModelPrompt.PromptError.templateUnsupported = error else {
-                    return XCTFail("erreur inattendue pour \(model.id) : \(error)")
-                }
-            }
+            let prompt = try LocalModelPrompt.make(model: model,
+                messages: [ChatMessage(role: .user, text: "Bonjour")], instructions: "")
+            XCTAssertTrue(prompt.text.contains("<start_of_turn>user"), model.id)
+            XCTAssertFalse(prompt.text.contains("<|im_start|>"), model.id)
         }
     }
 
@@ -1328,24 +1326,14 @@ final class ContextSizingTests: XCTestCase {
         XCTAssertEqual(LocalModelCatalog.deniedModels.count, 1)
     }
 
-    func testPinnedTemplatesLoadAndLlamaCppSupportIsFailClosed() throws {
+    func testPinnedTemplatesLoadAndRenderWithLlamaCpp() throws {
         let chat = [LocalChatTemplate.Message(role: "user", content: "Bonjour")]
-        var rendered = 0
         for model in LocalModelCatalog.models {
             let template = try XCTUnwrap(LocalModelTemplates.template(for: model), model.id)
             XCTAssertEqual(template, LocalModelCatalog.chatTemplate(for: model))
             let output = LocalChatTemplate.apply(template: template, messages: chat)
-            switch model.id {
-            case "gemma4_e2b", "gemma4_e4b":
-                // llama.cpp b12236 est un moteur legacy : il ne reconnaît pas les
-                // gabarits Gemma 4. Échec franc attendu, jamais de repli ChatML.
-                XCTAssertNil(output, model.id)
-            default:
-                XCTAssertNotNil(output, model.id)
-                rendered += 1
-            }
+            XCTAssertNotNil(output, model.id)
         }
-        XCTAssertEqual(rendered, 10, "seuls les gabarits reconnus par llama.cpp rendent ; Gemma 4 échoue en templateUnsupported")
         XCTAssertEqual(LocalModelTemplates.availableTemplateIDs().count, LocalModelCatalog.models.count)
     }
 
