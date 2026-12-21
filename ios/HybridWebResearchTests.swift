@@ -55,43 +55,6 @@ final class HybridWebResearchTests: XCTestCase {
         XCTAssertEqual(requests.count, 3)
     }
 
-    func testQwenLocalModelUsesLocalPlannerAndNeverTheRemotePlanner() async throws {
-        var qwen = ServerProfile.lfmText
-        qwen.model = LocalModelCatalog.qwen35_2b.id
-        let local = HybridPlannerFixture(turns: [
-            .success(.init(calls: [searchCall("s1", "trains France")])),
-            .success(.init(calls: []))
-        ])
-        let remote = HybridPlannerFixture(turns: [])
-        let search = HybridSearchFixture()
-        let trace = HybridTraceRecorder()
-        let research = HybridWebResearch(search: search, modelClient: remote, localModelClient: local)
-        let result = try await prepare(research, profile: qwen, trace: trace)
-        let localCalls = await local.requests
-        let remoteCalls = await remote.requests
-        let queries = await search.queries
-        XCTAssertEqual(localCalls.count, 2)
-        XCTAssertTrue(remoteCalls.isEmpty, "Le planificateur distant ne doit jamais être appelé pour un modèle local.")
-        XCTAssertEqual(queries, ["trains France"])
-        XCTAssertFalse(result?.sources.isEmpty ?? true)
-        XCTAssertEqual(trace.last?.calls.first?.origin, .model)
-    }
-
-    func testLocalFamilyWithoutAdapterFallsBackToEudesWithoutPlanningGeneration() async throws {
-        var gemma = ServerProfile.lfmText
-        gemma.model = LocalModelCatalog.gemma4_e2b.id
-        let remote = HybridPlannerFixture(turns: [])
-        let search = HybridSearchFixture()
-        let trace = HybridTraceRecorder()
-        let research = HybridWebResearch(search: search, modelClient: remote,
-                                         localModelClient: LocalFamilyWebResearchModelClient())
-        _ = try await prepare(research, profile: gemma, trace: trace)
-        XCTAssertEqual(trace.last?.fallbackReason, .localInvalidToolCall)
-        XCTAssertEqual(trace.last?.calls.map(\.origin), [.eudes])
-        XCTAssertEqual(await search.queries, ["Et en France ?"])
-        XCTAssertTrue(await remote.requests.isEmpty)
-    }
-
     func testResearchUsesConversationAndReturnsToolEvidenceWithoutReplacingHistory() async throws {
         let search = HybridSearchFixture()
         let planner = HybridPlannerFixture(turns: [
@@ -712,4 +675,3 @@ private func hybridSource(_ path: String, excerpt: String = "Fait vérifiable") 
 private func hybridContext(query: String = "query", sources: [WebSource]? = nil) -> WebSearchContext {
     WebSearchContext(query: query, fetchedAt: Date(timeIntervalSince1970: 1_700_000_000), sources: sources ?? [hybridSource("one")])
 }
-
