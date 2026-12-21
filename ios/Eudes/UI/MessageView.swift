@@ -1303,3 +1303,213 @@ struct NativeHTML: Equatable {
 }
 
 private final class LimitedHTMLParser: NSObject, XMLParserDelegate {
+    var result = NativeHTML(markdown: "")
+    var rejected = false, sawElement = false
+    var depth = 0
+    let allowed = Set(["root", "div", "span", "p", "strong", "b", "em", "i", "code", "br"])
+    func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?, attributes: [String: String]) {
+        depth += 1
+        guard depth <= 12, allowed.contains(name), attributes.keys.allSatisfy({ $0 == "style" && name == "div" && depth == 2 }) else {
+            rejected = true; parser.abortParsing(); return
+        }
+        if name != "root" { sawElement = true }
+        if let style = attributes["style"] {
+            for declaration in style.split(separator: ";") {
+                let pair = declaration.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                guard pair.count == 2 else { rejected = true; parser.abortParsing(); return }
+                switch pair[0] {
+                case "background", "background-color":
+                    guard pair[1].range(of: "^#[0-9a-fA-F]{6}$", options: .regularExpression) != nil,
+                          let color = UInt32(pair[1].dropFirst(), radix: 16) else { rejected = true; parser.abortParsing(); return }
+                    result.background = color
+                case "padding", "border-radius":
+                    guard pair[1].hasSuffix("px"), let value = Double(pair[1].dropLast(2)), value.isFinite,
+                          (0...24).contains(value) else { rejected = true; parser.abortParsing(); return }
+                    if pair[0] == "padding" { result.padding = value } else { result.radius = value }
+                default: rejected = true; parser.abortParsing(); return
+                }
+            }
+        }
+        if name == "strong" || name == "b" { result.markdown += "**" }
+        if name == "em" || name == "i" { result.markdown += "*" }
+        if name == "code" { result.markdown += "`" }
+        if name == "br" { result.markdown += "\n" }
+    }
+    func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
+        if name == "strong" || name == "b" { result.markdown += "**" }
+        if name == "em" || name == "i" { result.markdown += "*" }
+        if name == "code" { result.markdown += "`" }
+        if name == "p" { result.markdown += "\n" }
+        depth -= 1
+    }
+    func parser(_ parser: XMLParser, foundCharacters string: String) {
+        // HTML text cannot introduce new Markdown links, image resources or emphasis.
+        for char in string {
+            if "\\`*_[]<>".contains(char) { result.markdown.append("\\") }
+            result.markdown.append(char)
+        }
+    }
+    func parser(_ parser: XMLParser, resolveExternalEntityName name: String, systemID: String?) -> Data? {
+        rejected = true; parser.abortParsing(); return nil
+    }
+}
+
+struct NativeMermaid: Equatable {
+    struct Node: Equatable { var id: String; var label: String; var decision = false }
+    struct Edge: Equatable { var from: String; var to: String; var label: String }
+    var nodes: [Node]; var edges: [Edge]; var horizontal: Bool
+    static func parse(_ source: String) -> Self? {
+        guard source.count <= 20_000, !source.contains("%%{"), !source.contains("<"), !source.contains("http") else { return nil }
+        var lines = source.components(separatedBy: .newlines).flatMap { $0.components(separatedBy: ";") }
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && !$0.hasPrefix("%%") }
+        guard let first = lines.first, ["graph TD", "graph TB", "graph LR", "flowchart TD", "flowchart TB", "flowchart LR"].contains(first) else { return nil }
+        lines.removeFirst()
+        var nodes: [Node] = [], edges: [Edge] = []
+        func node(_ input: String) -> String? {
+            let value = input.trimmingCharacters(in: .whitespaces)
+            guard let idRange = value.range(of: "^[A-Za-z][A-Za-z0-9_]{0,39}", options: .regularExpression) else { return nil }
+            let id = String(value[idRange]); let rest = String(value[idRange.upperBound...]).trimmingCharacters(in: .whitespaces)
+            var label = id, decision = false
+            if !rest.isEmpty {
+                guard let start = rest.first, let end = rest.last,
+                      (start == "[" && end == "]") || (start == "{" && end == "}") || (start == "(" && end == ")") else { return nil }
+                label = String(rest.dropFirst().dropLast()); decision = start == "{"
+                guard !label.contains(">"), !label.contains("["), !label.contains("{"), label.count <= 160 else { return nil }
+                if label.hasPrefix("\"") && label.hasSuffix("\"") { label = String(label.dropFirst().dropLast()) }
+            }
+            if let index = nodes.firstIndex(where: { $0.id == id }) {
+                if !rest.isEmpty { nodes[index] = Node(id: id, label: label, decision: decision) }
+            } else { nodes.append(Node(id: id, label: label, decision: decision)) }
+            return id
+        }
+        for line in lines {
+            let parts = line.components(separatedBy: "-->")
+            if parts.count == 1 { guard node(line) != nil else { return nil }; continue }
+            guard parts.count == 2, let from = node(parts[0]) else { return nil }
+            var target = parts[1].trimmingCharacters(in: .whitespaces); var label = ""
+            if target.hasPrefix("|") {
+                guard let end = target.dropFirst().firstIndex(of: "|") else { return nil }
+                label = String(target[target.index(after: target.startIndex)..<end])
+                guard label.count <= 80 else { return nil }
+                target = String(target[target.index(after: end)...])
+            }
+            guard let to = node(target) else { return nil }
+            edges.append(Edge(from: from, to: to, label: label))
+            guard nodes.count <= 24, edges.count <= 40 else { return nil }
+        }
+        guard !nodes.isEmpty, nodes.count <= 24 else { return nil }
+        let graph = Self(nodes: nodes, edges: edges, horizontal: first.hasSuffix("LR"))
+        guard graph.levels != nil else { return nil } // Cycles use readable source rather than a misleading graph.
+        return graph
+    }
+    var levels: [[Node]]? {
+        var remaining = nodes; var done = Set<String>(); var levels: [[Node]] = []
+        while !remaining.isEmpty {
+            let level = remaining.filter { node in edges.filter { $0.to == node.id }.allSatisfy { done.contains($0.from) } }
+            guard !level.isEmpty else { return nil }
+            levels.append(level); done.formUnion(level.map(\.id)); remaining.removeAll { done.contains($0.id) }
+        }
+        return levels
+    }
+}
+
+struct NativeMermaidView: View {
+    let graph: NativeMermaid
+    @ScaledMetric private var unit: CGFloat = 1
+    private var levels: [[NativeMermaid.Node]] { graph.levels ?? [] }
+    private var width: CGFloat { CGFloat(graph.horizontal ? levels.count : (levels.map(\.count).max() ?? 1)) * 200 * unit }
+    private var height: CGFloat { CGFloat(graph.horizontal ? (levels.map(\.count).max() ?? 1) : levels.count) * 150 * unit }
+    private func point(_ id: String) -> CGPoint {
+        for (row, nodes) in levels.enumerated() {
+            if let column = nodes.firstIndex(where: { $0.id == id }) {
+                let breadth = CGFloat(column) - CGFloat(nodes.count - 1) / 2
+                return graph.horizontal
+                    ? CGPoint(x: (CGFloat(row) * 200 + 100) * unit, y: height / 2 + breadth * 150 * unit)
+                    : CGPoint(x: width / 2 + breadth * 200 * unit, y: (CGFloat(row) * 150 + 75) * unit)
+            }
+        }
+        return .zero
+    }
+    var body: some View {
+        ScrollView([.horizontal, .vertical]) { diagram }
+            .frame(height: min(height, 520 * unit))
+            .accessibilityElement(children: .combine)
+            .accessibilityValue(graph.edges.map { edge in
+                let from = graph.nodes.first { $0.id == edge.from }?.label ?? edge.from
+                let to = graph.nodes.first { $0.id == edge.to }?.label ?? edge.to
+                return from + " → " + to + (edge.label.isEmpty ? "" : " : " + edge.label)
+            }.joined(separator: "; "))
+    }
+    var diagram: some View {
+            ZStack(alignment: .topLeading) {
+                Canvas { context, _ in
+                    for edge in graph.edges {
+                        var start = point(edge.from), end = point(edge.to)
+                        if graph.horizontal { start.x += 75 * unit; end.x -= 75 * unit }
+                        else { start.y += 28 * unit; end.y -= 28 * unit }
+                        var path = Path(); path.move(to: start); path.addLine(to: end)
+                        context.stroke(path, with: .color(Palette.muted), lineWidth: 1.5)
+                        let angle = atan2(end.y-start.y, end.x-start.x)
+                        var arrow = Path(); arrow.move(to: end)
+                        arrow.addLine(to: CGPoint(x: end.x-9*cos(angle-0.5), y: end.y-9*sin(angle-0.5)))
+                        arrow.move(to: end); arrow.addLine(to: CGPoint(x: end.x-9*cos(angle+0.5), y: end.y-9*sin(angle+0.5)))
+                        context.stroke(arrow, with: .color(Palette.muted), lineWidth: 1.5)
+                        if !edge.label.isEmpty {
+                            context.draw(Text(edge.label).font(.caption).foregroundStyle(Palette.ink),
+                                         at: CGPoint(x: (start.x+end.x)/2 + 12, y: (start.y+end.y)/2))
+                        }
+                    }
+                }.frame(width: width, height: height).accessibilityHidden(true)
+                ForEach(graph.nodes, id: \.id) { node in
+                    Text(node.label).font(.callout).multilineTextAlignment(.center)
+                        .frame(width: 138 * unit, height: 48 * unit).padding(6)
+                        .background(Palette.surface, in: MermaidNodeShape(decision: node.decision))
+                        .overlay(MermaidNodeShape(decision: node.decision).stroke(Palette.border))
+                        .position(point(node.id))
+                        .accessibilityLabel((node.decision ? "Décision : " : "") + node.label)
+                }
+            }.frame(width: width, height: height)
+    }
+}
+
+private struct MermaidNodeShape: Shape {
+    let decision: Bool
+    func path(in rect: CGRect) -> Path {
+        if !decision { return RoundedRectangle(cornerRadius: 10).path(in: rect) }
+        return Path { path in
+            path.move(to: CGPoint(x: rect.midX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+            path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.minX, y: rect.midY))
+            path.closeSubpath()
+        }
+    }
+}
+
+/// Badge de transparence (issue #111) : moteur de la réponse et, le cas échéant,
+/// recherche Web effectuée. Informatif uniquement, calculé localement, jamais transmis.
+private struct TransparencyBadgeRow: View {
+    let message: ChatMessage
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let engine = message.engine {
+                Label(engine.badgeText(label: message.engineLabel), systemImage: engine.symbol)
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Palette.muted)
+                    .padding(.horizontal, 9).padding(.vertical, 4)
+                    .background(Palette.surface, in: Capsule())
+                    .accessibilityLabel("Moteur de la réponse : \(engine.badgeText(label: message.engineLabel))")
+            }
+            if let count = message.webSearchSourceCount, count > 0 {
+                Label("Recherche Web · \(count) source\(count > 1 ? "s" : "")", systemImage: "globe")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Palette.ink)
+                    .padding(.horizontal, 9).padding(.vertical, 4)
+                    .background(Palette.surface, in: Capsule())
+                    .accessibilityLabel("Recherche Web effectuée, \(count) source\(count > 1 ? "s" : "")")
+            }
+        }
+    }
+}
+
