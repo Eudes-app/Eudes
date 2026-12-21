@@ -31,6 +31,7 @@ final class UIScreenshotTests: XCTestCase {
         let outputDir = try screenshotOutputDirectory()
         let fixture = try makeFixture()
         defer { fixture.cleanUp() }
+        let conversation = try XCTUnwrap(fixture.store.current)
 
         let screens: [(String, AnyView)] = [
             ("01-chat-empty", AnyView(
@@ -71,6 +72,12 @@ final class UIScreenshotTests: XCTestCase {
             ("08-document-library", AnyView(
                 DocumentLibrarySettingsView()
                     .environmentObject(fixture.store)
+            )),
+            ("09-conversation-export", AnyView(
+                ConversationExportView(conversation: conversation, isEphemeral: false)
+            )),
+            ("10-conversation-export-ephemeral", AnyView(
+                ConversationExportView(conversation: conversation, isEphemeral: true)
             )),
         ]
 
