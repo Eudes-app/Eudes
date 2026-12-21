@@ -686,6 +686,118 @@ final class LocalModelDownloadIdentityTests: XCTestCase {
     }
 }
 
+final class StreamingDisplayCoalescerTests: XCTestCase {
+    @MainActor
+    func testBurstIsPublishedOnceWithLatestTextAndReasoning() async {
+        let published = expectation(description: "Publication groupée")
+        var updates: [StreamingDisplayCoalescer.Update] = []
+        let coalescer = StreamingDisplayCoalescer(interval: 0.02) { update in
+            updates.append(update)
+            published.fulfill()
+        }
+        for index in 0..<20 {
+            coalescer.receive(text: "Texte \(index)", reasoning: "Raisonnement \(index)")
+        }
+        await fulfillment(of: [published], timeout: 1)
+        coalescer.finish()
+        XCTAssertEqual(updates, [
+            StreamingDisplayCoalescer.Update(text: "Texte 19", reasoning: "Raisonnement 19")
+        ])
+    }
+
+    @MainActor
+    func testPublicationsAreSpacedByInterval() async {
+        let first = expectation(description: "Première publication")
+        let second = expectation(description: "Seconde publication")
+        var dates: [Date] = []
+        let coalescer = StreamingDisplayCoalescer { _ in
+            dates.append(Date())
+            if dates.count == 1 { first.fulfill() }
+            if dates.count == 2 { second.fulfill() }
+        }
+        coalescer.receive(text: "Un")
+        await fulfillment(of: [first], timeout: 1)
+        coalescer.receive(text: "Deux")
+        await fulfillment(of: [second], timeout: 1)
+        coalescer.finish()
+        guard dates.count == 2 else {
+            XCTFail("Deux publications étaient attendues, reçu : \(dates.count)")
+            return
+        }
+        XCTAssertGreaterThanOrEqual(dates[1].timeIntervalSince(dates[0]), 0.09)
+    }
+
+    @MainActor
+    func testFinishFlushesPendingUpdateAndRejectsLateFragments() {
+        var updates: [StreamingDisplayCoalescer.Update] = []
+        let coalescer = StreamingDisplayCoalescer(interval: 60) { updates.append($0) }
+        coalescer.receive(text: "Partiel", reasoning: "Première")
+        coalescer.receive(text: "Terminé", reasoning: "Dernière")
+        coalescer.finish()
+        coalescer.receive(text: "Tardif", reasoning: "Tardif")
+        XCTAssertEqual(updates, [
+            StreamingDisplayCoalescer.Update(text: "Terminé", reasoning: "Dernière")
+        ])
+    }
+
+    @MainActor
+    func testFlushOnlyPublishesChangedChannels() {
+        var updates: [StreamingDisplayCoalescer.Update] = []
+        let coalescer = StreamingDisplayCoalescer(interval: 60) { updates.append($0) }
+        coalescer.receive(text: "Texte", reasoning: "Raisonnement")
+        coalescer.flush()
+        coalescer.receive(text: "Texte", reasoning: "Raisonnement modifié")
+        coalescer.flush()
+        coalescer.receive(text: "Texte", reasoning: "Raisonnement modifié")
+        coalescer.flush()
+        XCTAssertEqual(updates, [
+            StreamingDisplayCoalescer.Update(text: "Texte", reasoning: "Raisonnement"),
+            StreamingDisplayCoalescer.Update(text: nil, reasoning: "Raisonnement modifié")
+        ])
+    }
+
+    @MainActor
+    func testInitialSnapshotIsNotPublishedAgain() {
+        var updates: [StreamingDisplayCoalescer.Update] = []
+        let coalescer = StreamingDisplayCoalescer(
+            initialText: "Conservé",
+            initialReasoning: "Ancien",
+            interval: 60
+        ) { updates.append($0) }
+        coalescer.receive(text: "Conservé", reasoning: "Ancien")
+        coalescer.finish()
+        XCTAssertTrue(updates.isEmpty)
+    }
+}
+
+final class ReasoningPreviewTests: XCTestCase {
+    func testPreviewFollowsCumulativeFragmentsWithoutLosingCurrentLine() {
+        var preview = ReasoningPreview()
+        preview.update("Première")
+        XCTAssertEqual(preview.text, "Première")
+        preview.update("Première ligne")
+        XCTAssertEqual(preview.text, "Première ligne")
+        preview.update("Première ligne\n")
+        XCTAssertEqual(preview.text, "Première ligne")
+        preview.update("Première ligne\nDeux")
+        XCTAssertEqual(preview.text, "Deux")
+        preview.update("Première ligne\nDeuxième")
+        XCTAssertEqual(preview.text, "Deuxième")
+    }
+
+    func testPreviewKeepsLastNonEmptyLineAndHandlesReplacement() {
+        var preview = ReasoningPreview()
+        preview.update("Ligne un\n\nLigne deux")
+        XCTAssertEqual(preview.text, "Ligne deux")
+        preview.update("Ligne un\n\nLigne deux\n   ")
+        XCTAssertEqual(preview.text, "Ligne deux")
+        preview.update("Nouveau")
+        XCTAssertEqual(preview.text, "Nouveau")
+        preview.update("")
+        XCTAssertNil(preview.text)
+    }
+}
+
 final class LocalLlamaEngineTests: XCTestCase {
     @MainActor
     func testReasoningOnlyRetriesOnceWithoutRepeatingResearch() async throws {

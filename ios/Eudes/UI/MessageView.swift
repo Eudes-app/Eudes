@@ -601,23 +601,55 @@ private struct AbandonPendingResponseButton: View {
     }
 }
 
+struct ReasoningPreview: Equatable {
+    private(set) var text: String?
+    private var source = ""
+    private var currentLine = ""
+
+    mutating func update(_ reasoning: String) {
+        let suffix: Substring
+        if reasoning.hasPrefix(source) {
+            suffix = reasoning.dropFirst(source.count)
+        } else {
+            source = ""
+            currentLine = ""
+            text = nil
+            suffix = reasoning[...]
+        }
+        source = reasoning
+        var start = suffix.startIndex
+        while start < suffix.endIndex {
+            let remainder = suffix[start...]
+            if let newline = remainder.firstIndex(of: "\n") {
+                currentLine += remainder[..<newline]
+                publishCurrentLine()
+                currentLine = ""
+                start = remainder.index(after: newline)
+            } else {
+                currentLine += remainder
+                break
+            }
+        }
+        publishCurrentLine()
+    }
+
+    private mutating func publishCurrentLine() {
+        let trimmed = currentLine.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { text = trimmed }
+    }
+}
+
 /// Reasoning remains separate from the final response and is collapsed by default.
 struct ReasoningPanel: View {
     let reasoning: String
     var isStreaming = false
     @State private var isExpanded = false
     @State private var copied = false
+    @State private var preview = ReasoningPreview()
 
     private var headerTitle: String {
         if isStreaming { return "Réfléchit…" }
         return isExpanded ? "Raisonnement" : "Voir le raisonnement"
-    }
-
-    private var latestPreviewLine: String? {
-        reasoning
-            .split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .last(where: { !$0.isEmpty })
     }
 
     var body: some View {
@@ -651,8 +683,8 @@ struct ReasoningPanel: View {
             .accessibilityHint(isExpanded ? "Touchez deux fois pour replier" : "Touchez deux fois pour ouvrir")
             .accessibilityIdentifier("message.reasoning")
 
-            if isStreaming, !isExpanded, let preview = latestPreviewLine {
-                Text(preview)
+            if isStreaming, !isExpanded, let line = preview.text {
+                Text(line)
                     .font(.caption)
                     .foregroundStyle(Palette.muted)
                     .lineLimit(1)
@@ -709,7 +741,11 @@ struct ReasoningPanel: View {
         .onChange(of: isStreaming) { _, streaming in
             if !streaming { isExpanded = false }
         }
-        .onChange(of: reasoning) { _, _ in copied = false }
+        .onAppear { preview.update(reasoning) }
+        .onChange(of: reasoning) { _, reasoning in
+            preview.update(reasoning)
+            copied = false
+        }
     }
 }
 
