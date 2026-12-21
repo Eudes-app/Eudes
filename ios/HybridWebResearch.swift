@@ -363,4 +363,3 @@ actor WebToolCompatibility {
     func isUnsupported(_ key: String) -> Bool { unsupported.contains(key) }
     func markUnsupported(_ key: String) { unsupported.insert(key) }
 }
-

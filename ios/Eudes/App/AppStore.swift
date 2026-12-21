@@ -4412,4 +4412,3 @@ final class LAContextAuthenticator: BiometricAuthenticating {
         }
     }
 }
-

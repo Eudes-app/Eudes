@@ -105,4 +105,3 @@ Aucun contenu externe réel n'est journalisé. Seuls des **compteurs d'événeme
 | `invalidAction` | Action proposée par le modèle refusée par la whitelist ou illisible |
 
 Chaque rejet écrit une entrée de catégorie `Défense` dans le journal (`Rejet défensif — <nature>`, niveau alerte) et incrémente son compteur, affiché dans Réglages › Diagnostic. Seule la nature de l'événement est écrite : ni le texte rejeté, ni l'URL, ni la source, ni la valeur de l'action n'y entrent, et rien n'est envoyé. Les compteurs et le journal sont remis à zéro ensemble, en mémoire seulement.
-

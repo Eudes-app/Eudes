@@ -606,4 +606,3 @@ final class SiriAssistantService {
         if voiceConversation?.conversation.id == conversation.id { voiceConversation?.conversation = conversation }
     }
 }
-
