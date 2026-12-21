@@ -7,6 +7,12 @@ private struct ServerEditorRoute: Identifiable {
     let section: ServerEditorSection
 }
 
+private struct ConversationExportRoute: Identifiable {
+    let id = UUID()
+    let conversation: Conversation
+    let isEphemeral: Bool
+}
+
 struct RootView: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.scenePhase) private var scenePhase
@@ -17,6 +23,7 @@ struct RootView: View {
     @State private var showHistory = false
     @State private var headerHeight: CGFloat = 0
     @State private var pendingDeletion: Conversation?
+    @State private var exportRoute: ConversationExportRoute?
     @State private var pendingHistoryExit: PendingEphemeralExitAction?
     @State private var showSettings = false
     @State private var showAddServer = false
@@ -42,7 +49,7 @@ struct RootView: View {
                 ZStack(alignment: .top) {
                     ChatView(showAddServer: $showAddServer, showConnection: $showConnection,
                              topControlsHeight: headerHeight,
-                             covered: showHistory || showSettings || showAddServer || showConnection || editorRoute != nil || showIntroduction || pendingDeletion != nil || store.pendingEphemeralExit != nil || store.voiceAssistantRequested || (backgroundVoice.isRunning && backgroundVoice.sessionID != hiddenVoiceSession),
+                             covered: showHistory || showSettings || showAddServer || showConnection || editorRoute != nil || showIntroduction || pendingDeletion != nil || exportRoute != nil || store.pendingEphemeralExit != nil || store.voiceAssistantRequested || (backgroundVoice.isRunning && backgroundVoice.sessionID != hiddenVoiceSession),
                              openHistory: {
                                  withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { showHistory = true }
                              },
@@ -76,6 +83,9 @@ struct RootView: View {
             }
         }
         .sheet(item: $pendingDeletion) { ConversationDeletionSheet(conversation: $0) }
+        .sheet(item: $exportRoute) { route in
+            ConversationExportView(conversation: route.conversation, isEphemeral: route.isEphemeral)
+        }
         .sheet(isPresented: Binding(
             get: { showHistory && store.conversationMenuMode == .bottom },
             set: { if !$0 { showHistory = false } }
@@ -306,6 +316,15 @@ struct RootView: View {
                 .disabled(store.isGenerating || store.isPreparingSend)
                 .frame(maxWidth: .infinity)
                 Menu {
+                    Button("Exporter la conversation", systemImage: "square.and.arrow.up") {
+                        guard let conversation = store.current, !conversation.messages.isEmpty else { return }
+                        exportRoute = ConversationExportRoute(
+                            conversation: conversation,
+                            isEphemeral: store.isEphemeralMode
+                        )
+                    }
+                    .disabled(store.current == nil || store.current?.messages.isEmpty == true || store.isGenerating || store.isPreparingSend)
+                    .accessibilityIdentifier("conversation.export")
                     if store.isEphemeralMode {
                         if store.hasEphemeralMessages {
                             Button("Enregistrer dans l’historique", systemImage: "tray.and.arrow.down") {
