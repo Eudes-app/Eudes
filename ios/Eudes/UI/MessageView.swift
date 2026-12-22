@@ -601,23 +601,72 @@ private struct AbandonPendingResponseButton: View {
     }
 }
 
+struct ReasoningPreview: Equatable {
+    private(set) var text: String?
+    private var source = ""
+    private var sourceCount = 0
+    private var currentLine = ""
+    private var pendingWhitespace = ""
+    private var lastCompletedLine: String?
+
+    mutating func update(_ reasoning: String) {
+        let suffix: Substring
+        if reasoning.hasPrefix(source) {
+            suffix = reasoning.dropFirst(sourceCount)
+            sourceCount += suffix.count
+        } else {
+            reset()
+            suffix = reasoning[...]
+            sourceCount = reasoning.count
+        }
+        source = reasoning
+        guard !suffix.isEmpty else { return }
+
+        // Release the published value before appending, then parse only the new suffix.
+        // Pending whitespace avoids trimming the whole growing line on every update.
+        if !currentLine.isEmpty { text = nil }
+        for character in suffix {
+            if character.isNewline {
+                if !currentLine.isEmpty { lastCompletedLine = currentLine }
+                currentLine = ""
+                pendingWhitespace = ""
+            } else if character.isWhitespace {
+                if !currentLine.isEmpty { pendingWhitespace.append(character) }
+            } else if currentLine.isEmpty {
+                currentLine = String(character)
+                pendingWhitespace = ""
+            } else {
+                if !pendingWhitespace.isEmpty {
+                    currentLine += pendingWhitespace
+                    pendingWhitespace = ""
+                }
+                currentLine.append(character)
+            }
+        }
+        text = currentLine.isEmpty ? lastCompletedLine : currentLine
+    }
+
+    private mutating func reset() {
+        source = ""
+        sourceCount = 0
+        currentLine = ""
+        pendingWhitespace = ""
+        lastCompletedLine = nil
+        text = nil
+    }
+}
+
 /// Reasoning remains separate from the final response and is collapsed by default.
 struct ReasoningPanel: View {
     let reasoning: String
     var isStreaming = false
     @State private var isExpanded = false
     @State private var copied = false
+    @State private var preview = ReasoningPreview()
 
     private var headerTitle: String {
         if isStreaming { return "Réfléchit…" }
         return isExpanded ? "Raisonnement" : "Voir le raisonnement"
-    }
-
-    private var latestPreviewLine: String? {
-        reasoning
-            .split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .last(where: { !$0.isEmpty })
     }
 
     var body: some View {
@@ -651,8 +700,8 @@ struct ReasoningPanel: View {
             .accessibilityHint(isExpanded ? "Touchez deux fois pour replier" : "Touchez deux fois pour ouvrir")
             .accessibilityIdentifier("message.reasoning")
 
-            if isStreaming, !isExpanded, let preview = latestPreviewLine {
-                Text(preview)
+            if isStreaming, !isExpanded, let line = preview.text {
+                Text(line)
                     .font(.caption)
                     .foregroundStyle(Palette.muted)
                     .lineLimit(1)
@@ -709,7 +758,11 @@ struct ReasoningPanel: View {
         .onChange(of: isStreaming) { _, streaming in
             if !streaming { isExpanded = false }
         }
-        .onChange(of: reasoning) { _, _ in copied = false }
+        .onAppear { preview.update(reasoning) }
+        .onChange(of: reasoning) { _, reasoning in
+            preview.update(reasoning)
+            copied = false
+        }
     }
 }
 
@@ -1459,3 +1512,4 @@ private struct TransparencyBadgeRow: View {
         }
     }
 }
+
