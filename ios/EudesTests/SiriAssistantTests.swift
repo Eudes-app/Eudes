@@ -129,7 +129,7 @@ final class SiriAssistantTests: XCTestCase {
         let web = SiriWebSearch()
         let webService = SiriAssistantService(persistence: SiriMemory().persistence,
             client: LocalModelClient(runtime: runtime, directVoiceResponse: true), webSearch: web,
-            localWebResearchModel: LocalLFMWebResearchModelClient(runtime: runtime),
+            localWebResearchModel: LocalFamilyWebResearchModelClient(runtime: runtime),
             voiceWebSearchMode: { .onRequest }, webToolCallLimit: { 1 })
         try webService.configure(profile: profile, model: model.id, key: "", maxTokens: 128)
         let webID = try webService.beginVoiceConversation()
