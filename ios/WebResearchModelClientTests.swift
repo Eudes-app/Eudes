@@ -290,6 +290,37 @@ final class WebResearchModelClientTests: XCTestCase {
         XCTAssertTrue(requests.isEmpty)
     }
 
+    func testOpenCodeSessionHeaderPropagatesToWebResearchRequests() throws {
+        let session = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+        let openCode = ServerProfile(name: "OpenCode", baseURL: "https://opencode.ai/zen/go/v1", model: "deepseek-v4.1-flash")
+        let openCodeRequest = try LocalWebResearchModelClient.request(
+            profile: openCode, key: "fixture-key", model: openCode.model,
+            messages: [ChatMessage(role: .user, text: "Actualités du jour")],
+            systemPrompt: "Réponds en français.", temperature: 0.3, maxTokens: 2_048,
+            exchanges: [], sessionID: session
+        )
+        XCTAssertEqual(openCodeRequest.value(forHTTPHeaderField: "x-opencode-session"), session)
+
+        let otherRequest = try LocalWebResearchModelClient.request(
+            profile: profile(), key: "fixture-key", model: "fixture-model",
+            messages: [ChatMessage(role: .user, text: "Actualités du jour")],
+            systemPrompt: "Réponds en français.", temperature: 0.3, maxTokens: 2_048,
+            exchanges: [], sessionID: session
+        )
+        XCTAssertNil(otherRequest.value(forHTTPHeaderField: "x-opencode-session"))
+    }
+
+    func testValidateLogsStructured400ErrorCodeWithoutFreeFormMessage() throws {
+        DiagnosticStore.shared.clear()
+        let payload = Data(#"{"type":"error","error":{"type":"MissingSessionID","message":"never-log-this-secret"}}"#.utf8)
+        XCTAssertThrowsError(try LocalWebResearchModelClient.validate(response(400), data: payload)) { error in
+            guard case EudesError.server(400) = error else { return XCTFail("Expected server(400)") }
+        }
+        let entries = DiagnosticStore.shared.snapshot()
+        XCTAssertTrue(entries.contains { $0.category == .server && $0.message == "HTTP 400 (MissingSessionID)" })
+        XCTAssertFalse(entries.contains { $0.message.contains("never-log-this-secret") || ($0.detail?.contains("never-log-this-secret") ?? false) })
+    }
+
     private func response(_ status: Int, mime: String = "application/json") -> HTTPURLResponse {
         HTTPURLResponse(url: URL(string: "https://api.example.com/v1/chat/completions")!, statusCode: status,
                         httpVersion: nil, headerFields: ["Content-Type": mime])!
