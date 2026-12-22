@@ -1986,7 +1986,7 @@ final class AppStore: ObservableObject {
         self.client = client
         self.webResearch = HybridWebResearch(search: webSearch,
             modelClient: webResearchModel ?? (client is LocalAPIClient ? LocalWebResearchModelClient() : nil),
-            localModelClient: localWebResearchModel ?? LocalLFMWebResearchModelClient(),
+            localModelClient: localWebResearchModel ?? LocalFamilyWebResearchModelClient(),
             pageReader: webPageReader, appleSession: appleWebResearchSession)
         self.readKey = readKey
         self.siriAssistant = siriAssistant ?? (storageDirectory == nil ? SiriAssistantService.shared : nil)

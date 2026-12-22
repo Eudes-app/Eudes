@@ -171,7 +171,7 @@ final class SiriAssistantService {
         let researchModel: (any WebResearchModelClient)? = webResearchModel
             ?? ((client == nil || client is LocalAPIClient) ? LocalWebResearchModelClient() : nil)
         self.webResearch = HybridWebResearch(search: webSearch, modelClient: researchModel,
-                                             localModelClient: localWebResearchModel ?? LocalLFMWebResearchModelClient(),
+                                             localModelClient: localWebResearchModel ?? LocalFamilyWebResearchModelClient(),
                                              pageReader: webPageReader, appleSession: appleWebResearchSession)
         self.voiceWebSearchMode = voiceWebSearchMode
         self.webToolCallLimit = webToolCallLimit
