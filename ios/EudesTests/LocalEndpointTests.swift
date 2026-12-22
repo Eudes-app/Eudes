@@ -1360,10 +1360,10 @@ final class LocalWebToolAdapterTests: XCTestCase {
         let lfm = try LocalModelClient().prompt(model: LocalModelCatalog.text, messages: messages,
                                                 instructions: HybridWebResearch.evidenceInstructions)
         XCTAssertTrue(lfm.text.hasSuffix("<|im_start|>assistant\n<think></think>"))
-        // Famille sans adaptateur : le repli historique est conservé.
+        // Famille sans adaptateur : le repli historique est conservé (gabarit Gemma 4 intégré).
         let gemma = try LocalModelClient().prompt(model: LocalModelCatalog.gemma4_e2b, messages: messages,
                                                   instructions: HybridWebResearch.evidenceInstructions)
-        XCTAssertTrue(gemma.text.hasSuffix("<|im_start|>assistant\n<think></think>"))
+        XCTAssertTrue(gemma.text.hasSuffix("<think></think>"))
         // Voix directe : même préfixe propre à la famille pour Qwen.
         let voice = try LocalModelClient(directVoiceResponse: true).prompt(model: LocalModelCatalog.qwen35_2b,
                                                                            messages: messages, instructions: "")
