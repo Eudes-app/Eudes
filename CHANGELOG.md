@@ -5,6 +5,7 @@ Format : version marketing (numéro de build). Les numéros sont alloués par `t
 ## En cours (`main`)
 
 ### Fonctionnalités
+- **Share Extension** : partager du texte ou une URL vers Eudes via une extension iOS dédiée (App Group protégé).
 - **Bibliothèque de documents locale** : gestion locale des documents importés, pièces jointes dans les conversations et extraction de texte PDF avec repli OCR via Vision.
 - **Export sélectif et sauvegarde chiffrée** : export sélectif de conversations (avec métadonnées Markdown) et export chiffré compatible iCloud.
 - **Personas et avatars locaux** : création de personas personnalisés avec avatars locaux, stockage séparé et prise en charge dans les conversations éphémères.
