@@ -575,6 +575,59 @@ final class LocalModelFileStoreTests: XCTestCase {
         XCTAssertThrowsError(try foreign.verify(file, size: 3, sha256: String(repeating: "0", count: 64)))
     }
 
+    func testDualDigestsMatchSHA256AndGitBlob() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("asset.bin")
+        try Data("abc".utf8).write(to: file)
+        let digests = try LocalModelFileStore.digests(file, size: 3)
+        XCTAssertEqual(digests.sha256, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        XCTAssertEqual(digests.gitSHA1, "f2ba8f84ab5c1bce84a7b441cb1959cfc7093b7f")
+        XCTAssertThrowsError(try LocalModelFileStore.digests(file, size: 4))
+        try LocalModelFileStore.verify(file, size: 3, sha256: nil, gitSHA1: digests.gitSHA1)
+        XCTAssertThrowsError(try LocalModelFileStore.verify(file, size: 3, sha256: nil, gitSHA1: String(repeating: "0", count: 40)))
+        XCTAssertThrowsError(try LocalModelFileStore.verify(file, size: 3, sha256: nil, gitSHA1: nil))
+    }
+
+    func testCacheVerifiesGitSHA1AndMigratesLegacyEntries() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("model.mil")
+        let store = root.appendingPathComponent("verification.json")
+        let sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        let git = "f2ba8f84ab5c1bce84a7b441cb1959cfc7093b7f"
+        try Data("abc".utf8).write(to: file)
+
+        // Écrit une entrée, puis la réécrit au format ancien (sans gitSHA1) pour
+        // simuler un cache persistant d'avant la mutualisation.
+        var first = LocalModelFileStore.VerificationCache(storeURL: store)
+        XCTAssertFalse(try first.verify(file, size: 3, sha256: sha))
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: store)) as? [String: [String: Any]])
+        var entry = try XCTUnwrap(json[file.path])
+        entry.removeValue(forKey: "gitSHA1")
+        json[file.path] = entry
+        try JSONSerialization.data(withJSONObject: json).write(to: store)
+
+        // L'ancienne entrée satisfait encore une vérification SHA-256 seule…
+        var legacy = LocalModelFileStore.VerificationCache(storeURL: store)
+        XCTAssertTrue(try legacy.verify(file, size: 3, sha256: sha))
+        // …mais pas une vérification gitSHA1 : re-hachage, puis reconstitution du cache.
+        var migrated = LocalModelFileStore.VerificationCache(storeURL: store)
+        XCTAssertFalse(try migrated.verify(file, size: 3, sha256: nil, gitSHA1: git))
+        var reloaded = LocalModelFileStore.VerificationCache(storeURL: store)
+        XCTAssertTrue(try reloaded.verify(file, size: 3, sha256: nil, gitSHA1: git))
+        XCTAssertThrowsError(try reloaded.verify(file, size: 3, sha256: nil, gitSHA1: String(repeating: "0", count: 40)))
+
+        // Réécriture à taille identique (mtime restauré) : le ctime trahit, même en gitSHA1.
+        let originalDate = try XCTUnwrap(FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date)
+        try Data("xyz".utf8).write(to: file)
+        try FileManager.default.setAttributes([.modificationDate: originalDate], ofItemAtPath: file.path)
+        var tampered = LocalModelFileStore.VerificationCache(storeURL: store)
+        XCTAssertThrowsError(try tampered.verify(file, size: 3, sha256: nil, gitSHA1: git))
+    }
+
     func testGenerationMetricsMeasureOnlyDecodedTokensInPrefill() {
         let metrics = LocalGenerationMetrics(modelID: "lfm3", modelTitle: "LFM3 1,7B",
                                              promptTokens: 1_000, cachedTokens: 900,
@@ -1089,6 +1142,17 @@ final class LocalModelPromptTests: XCTestCase {
         }
     }
 
+    func testGemma4PromptRendersWithoutChatMLFallback() throws {
+        // llama.cpp embarqué reconnaît les gabarits Gemma 4 : le prompt est rendu
+        // par le gabarit épinglé, jamais par l'assemblage ChatML de repli.
+        for model in [LocalModelCatalog.gemma4_e2b, LocalModelCatalog.gemma4_e4b] {
+            let prompt = try LocalModelPrompt.make(model: model,
+                messages: [ChatMessage(role: .user, text: "Bonjour")], instructions: "")
+            XCTAssertTrue(prompt.text.contains("<start_of_turn>user"), model.id)
+            XCTAssertFalse(prompt.text.contains("<|im_start|>"), model.id)
+        }
+    }
+
     func testLocalModelErrorsAreExplanatory() {
         XCTAssertTrue(friendlyError(LocalModelPrompt.PromptError.modelUnavailable).contains("téléchargé"))
         XCTAssertTrue(friendlyError(LocalLlamaEngine.EngineError.contextLimit).contains("contexte"))
@@ -1392,15 +1456,38 @@ final class ContextSizingTests: XCTestCase {
             XCTAssertGreaterThan(asset.size, 0, model.id)
             XCTAssertGreaterThan(model.kvBytesPerToken ?? 0, 0, model.id)
         }
-        XCTAssertEqual(LocalModelCatalog.extended.count, 11)
+        XCTAssertEqual(LocalModelCatalog.extended.count, 10)
         XCTAssertEqual(LocalModelCatalog.models.count, LocalModelCatalog.extended.count + 2)
         for model in LocalModelCatalog.models {
             XCTAssertFalse(model.family.isEmpty, model.id)
             XCTAssertFalse(model.licence.isEmpty, model.id)
         }
-        // Toutes les entrées rendent leur gabarit : llama.cpp quand le fichier est là,
-        // ChatML d'Eudes en repli quand il ne l'est pas (tests, fichier absent).
+        // Toutes les entrées ont un gabarit épinglé dans le bundle ; le gabarit du
+        // GGUF n'est plus lu pour construire le prompt.
         XCTAssertTrue(LocalModelCatalog.models.allSatisfy(\.usesEmbeddedTemplate))
+        XCTAssertTrue(LocalModelCatalog.models.allSatisfy { LocalModelTemplates.template(for: $0) != nil })
+    }
+
+    func testDeniedModelsAreExcludedFromTheCatalogue() {
+        XCTAssertTrue(LocalModelCatalog.isDenied("bonsai_8b"))
+        XCTAssertNil(LocalModelCatalog.models.first { $0.id == "bonsai_8b" })
+        XCTAssertNil(LocalModelDownloads.resolve("bonsai_8b|Ternary-Bonsai-8B-Q2_0.gguf"))
+        guard let denied = LocalModelCatalog.deniedModels.first else { return XCTFail("deniedModels vide") }
+        XCTAssertEqual(denied.id, "bonsai_8b")
+        XCTAssertEqual(denied.revision.count, 40)
+        XCTAssertFalse(denied.reason.isEmpty, "un modèle refusé doit documenter pourquoi")
+        XCTAssertEqual(LocalModelCatalog.deniedModels.count, 1)
+    }
+
+    func testPinnedTemplatesLoadAndRenderWithLlamaCpp() throws {
+        let chat = [LocalChatTemplate.Message(role: "user", content: "Bonjour")]
+        for model in LocalModelCatalog.models {
+            let template = try XCTUnwrap(LocalModelTemplates.template(for: model), model.id)
+            XCTAssertEqual(template, LocalModelCatalog.chatTemplate(for: model))
+            let output = LocalChatTemplate.apply(template: template, messages: chat)
+            XCTAssertNotNil(output, model.id)
+        }
+        XCTAssertEqual(LocalModelTemplates.availableTemplateIDs().count, LocalModelCatalog.models.count)
     }
 
     func testHeavyModelsStayVisibleWithAReason() throws {

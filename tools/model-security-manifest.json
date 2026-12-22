@@ -1,0 +1,271 @@
+{
+  "version": 1,
+  "scanner": {
+    "name": "gguf-radar",
+    "version": "0.2.7",
+    "pin": "gguf-radar==0.2.7"
+  },
+  "policy": {
+    "existingAssets": "grandfathered : fullLocalScan=not-run, aucun rapport exigé (assets déjà distribués avant ce manifeste)",
+    "newAssets": "tout nouvel asset exige fullLocalScan=clean avec l'empreinte SHA-256 du rapport (reportSHA256)",
+    "ci": "la CI n'exécute que 'verify' (contrôles statiques hors ligne) ; 'scan-local' exige les poids téléchargés et reste manuel"
+  },
+  "models": [
+    {
+      "id": "lfm3-text",
+      "repository": "LFM3-1.7B-GGUF",
+      "revision": "cd0c74c575b5c416f3011b5b4c298077f26ca8c2",
+      "assets": [
+        {
+          "filename": "LFM3-1.7B-Q4_K_M.gguf",
+          "size": 1099627808,
+          "sha256": "3793e1e6e2266919d6e015287221b41100175a98eddaba92e111aed3b05c93c4"
+        }
+      ],
+      "template": {
+        "file": "lfm3-text.jinja",
+        "sha256": "4d075c6290762aaec02e76889b35cd7ceab894e89080230fb62bf219720a8f1c"
+      },
+      "fullLocalScan": "not-run",
+      "reportSHA256": null,
+      "notes": ""
+    },
+    {
+      "id": "lfm3-vision",
+      "repository": "LFM3-VL-2B-GGUF",
+      "revision": "1add221a5ea6c047fcf1eaaf2d247939d7cf8849",
+      "assets": [
+        {
+          "filename": "LFM3-VL-2B-Q4_K_M.gguf",
+          "size": 1099627808,
+          "sha256": "56dac2e192ff0d9ab8507f4f1aeb4aed0463449bbbefaac79497f041c95f21eb"
+        },
+        {
+          "filename": "mmproj-LFM3-VL-2B-Q8_0.gguf",
+          "size": 203031872,
+          "sha256": "c5c5b58d544a18da919172d2d0368090ea1a4a351b6feb7f8a326a264a5918ab"
+        }
+      ],
+      "template": {
+        "file": "lfm3-vision.jinja",
+        "sha256": "4d075c6290762aaec02e76889b35cd7ceab894e89080230fb62bf219720a8f1c"
+      },
+      "fullLocalScan": "not-run",
+      "reportSHA256": null,
+      "notes": ""
+    },
+    {
+      "id": "qwen35_2b",
+      "repository": "unsloth/Qwen3.5-2B-GGUF",
+      "revision": "f6d5376be1edb4d416d56da11e5397a961aca8ae",
+      "assets": [
+        {
+          "filename": "Qwen3.5-2B-Q4_K_M.gguf",
+          "size": 1280835840,
+          "sha256": "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223"
+        }
+      ],
+      "template": {
+        "file": "qwen35_2b.jinja",
+        "sha256": "a0ae54d3fa02e53cf75dae1c8820352e1c5d8a7db09da4a199c4781241c26bfd"
+      },
+      "fullLocalScan": "not-run",
+      "reportSHA256": null,
+      "notes": ""
+    },
+    {
+      "id": "qwen35_4b",
+      "repository": "unsloth/Qwen3.5-4B-GGUF",
+      "revision": "e87f176479d0855a907a41277aca2f8ee7a09523",
+      "assets": [
+        {
+          "filename": "Qwen3.5-4B-Q4_K_M.gguf",
+          "size": 2740937888,
+          "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
+        }
+      ],
+      "template": {
+        "file": "qwen35_4b.jinja",
+        "sha256": "a0ae54d3fa02e53cf75dae1c8820352e1c5d8a7db09da4a199c4781241c26bfd"
+      },
+      "fullLocalScan": "not-run",
+      "reportSHA256": null,
+      "notes": ""
+    },
+    {
+      "id": "gemma4_e2b",
+      "repository": "unsloth/gemma-4-E2B-it-GGUF",
+      "revision": "0314792d7f1f7e229411f620751375812bb9faf2",
+      "assets": [
+        {
+          "filename": "gemma-4-E2B-it-Q4_K_M.gguf",
+          "size": 3106738272,
+          "sha256": "740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8"
+        }
+      ],
+      "template": {
+        "file": "gemma4_e2b.jinja",
+        "sha256": "36d14f10f02ca144d065fb445d8e48201fc76b61e18ddcebac99feadefdcc66b"
+      },
+      "fullLocalScan": "not-run",
+      "reportSHA256": null,
+      "notes": ""
+    },
+    {
+      "id": "gemma4_e4b",
+      "repository": "unsloth/gemma-4-E4B-it-GGUF",
+      "revision": "bfc15c382204943c3a8fff0c750b94ae2364d7a3",
+      "assets": [
+        {
+          "filename": "gemma-4-E4B-it-Q4_K_M.gguf",
+          "size": 4977171584,
+          "sha256": "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87"
+        }
+      ],
+      "template": {
+        "file": "gemma4_e4b.jinja",
+        "sha256": "36d14f10f02ca144d065fb445d8e48201fc76b61e18ddcebac99feadefdcc66b"
+      },
+      "fullLocalScan": "not-run",
+      "reportSHA256": null,
+      "notes": ""
+    },
+    {
+      "id": "phi4_mini",
+      "repository": "unsloth/Phi-4-mini-instruct-GGUF",
+      "revision": "78eb92a46fc37e6b524df991ed9aca9bc6aa7b80",
+      "assets": [
+        {
+          "filename": "Phi-4-mini-instruct-Q4_K_M.gguf",
+          "size": 2491874272,
+          "sha256": "88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a"
+        }
+      ],
+      "template": {
+        "file": "phi4_mini.jinja",
+        "sha256": "780de4d9bc1a7e17ca22c9463d944241bbf278391dad321d9b74612d84a3d2f3"
+      },
+      "fullLocalScan": "not-run",
+      "reportSHA256": null,
+      "notes": ""
+    },
+    {
+      "id": "qwen35_08b",
+      "repository": "unsloth/Qwen3.5-0.8B-GGUF",
+      "revision": "6ab461498e2023f6e3c1baea90a8f0fe38ab64d0",
+      "assets": [
+        {
+          "filename": "Qwen3.5-0.8B-Q4_K_M.gguf",
+          "size": 532517120,
+          "sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517"
+        }
+      ],
+      "template": {
+        "file": "qwen35_08b.jinja",
+        "sha256": "a0ae54d3fa02e53cf75dae1c8820352e1c5d8a7db09da4a199c4781241c26bfd"
+      },
+      "fullLocalScan": "not-run",
+      "reportSHA256": null,
+      "notes": ""
+    },
+    {
+      "id": "bonsai_2b",
+      "repository": "prism-ml/Ternary-Bonsai-2-2B-gguf",
+      "revision": "a6032a5089ac27e96be3a80c7b42d1ad0bd89887",
+      "assets": [
+        {
+          "filename": "Ternary-Bonsai-2-2B-Q2_0.gguf",
+          "size": 546689504,
+          "sha256": "c2893fa6f951daee8b7263d5f49b455e57989ef56417a22125b03566dc560650"
+        },
+        {
+          "filename": "Ternary-Bonsai-2-2B-mmproj-Q8_0.gguf",
+          "size": 364664352,
+          "sha256": "ac9934e8d7966d0d62442c202ec8fdad99a045dea79366c1a4a246a46f5c0533"
+        }
+      ],
+      "template": {
+        "file": "bonsai_2b.jinja",
+        "sha256": "8cbee9db84ee2ff363e26e8eca4ce98920c2b3b008e47412038e274c6516b65e"
+      },
+      "fullLocalScan": "not-run",
+      "reportSHA256": null,
+      "notes": ""
+    },
+    {
+      "id": "bonsai_4b",
+      "repository": "prism-ml/Ternary-Bonsai-2-4B-gguf",
+      "revision": "50ebba61be85e5be07e8083db468ace0fc1bac43",
+      "assets": [
+        {
+          "filename": "Ternary-Bonsai-2-4B-Q2_0.gguf",
+          "size": 1212103520,
+          "sha256": "64a5183b44921bdb5ac4a6f5f92007821d6ebe5c66997d3c147fd214ab9433d4"
+        },
+        {
+          "filename": "Ternary-Bonsai-2-4B-mmproj-Q8_0.gguf",
+          "size": 366894624,
+          "sha256": "db939d5f9b7014137810205e91d05e5f54afd72b0b3af9d33bd7d82f7906a55d"
+        }
+      ],
+      "template": {
+        "file": "bonsai_4b.jinja",
+        "sha256": "8cbee9db84ee2ff363e26e8eca4ce98920c2b3b008e47412038e274c6516b65e"
+      },
+      "fullLocalScan": "not-run",
+      "reportSHA256": null,
+      "notes": ""
+    },
+    {
+      "id": "granite42_3b",
+      "repository": "ibm-granite/granite-4.2-3b-GGUF",
+      "revision": "c40945d71cd90f249a56985e8155551a9188dc30",
+      "assets": [
+        {
+          "filename": "granite-4.2-3b-Q4_K_M.gguf",
+          "size": 2244011552,
+          "sha256": "e0406663965846ae22a403456eb826ccce5f450840491f71952f18a7cb78e7d5"
+        }
+      ],
+      "template": {
+        "file": "granite42_3b.jinja",
+        "sha256": "771a8331748869c934d88dfaab2001c2ef4d7fc597c028753f5de77cf38fa2cd"
+      },
+      "fullLocalScan": "not-run",
+      "reportSHA256": null,
+      "notes": "Le signal 'low_effort' remonté par gguf-radar sur Granite 4.2 est un faux positif documenté dans le contexte Eudes (niveau d'effort de raisonnement, pas un contenu dangereux) — voir docs/MODEL_SECURITY.md."
+    },
+    {
+      "id": "ministral3_3b",
+      "repository": "mistralai/Ministral-3-3B-Instruct-2512-GGUF",
+      "revision": "eb599d408350ea2bb60452cb86be7c7b2fc28227",
+      "assets": [
+        {
+          "filename": "Ministral-3-3B-Instruct-2512-Q4_K_M.gguf",
+          "size": 2147023008,
+          "sha256": "9ed150d4367e68df0ac8e1540f6ddc65b42d0ee26378329d1ecbca60f93fc5f8"
+        },
+        {
+          "filename": "Ministral-3-3B-Instruct-2512-BF16-mmproj.gguf",
+          "size": 841501856,
+          "sha256": "70ca26e41ecea9da997e2887462ad68b848fbf64da011ff4107bbe7353519ee0"
+        }
+      ],
+      "template": {
+        "file": "ministral3_3b.jinja",
+        "sha256": "49acca084dc312aea995f6be7f6b8ce4093d96b26027f57d7f137b2e2de3d974"
+      },
+      "fullLocalScan": "not-run",
+      "reportSHA256": null,
+      "notes": ""
+    }
+  ],
+  "deniedModels": [
+    {
+      "id": "bonsai_8b",
+      "repository": "prism-ml/Ternary-Bonsai-8B-gguf",
+      "revision": "c2aefbeb4b24469cd11579c3384b990404c17a30",
+      "reason": "Anomalies structurelles du GGUF confirmées par deux parseurs indépendants ; réintroduction uniquement après scan local complet CLEAN (gguf-radar==0.2.7) et revue du gabarit épinglé."
+    }
+  ]
+}
