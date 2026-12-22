@@ -15,6 +15,20 @@ et la suppression explicite sont conservées. Le chemin historique
 `FluidAudio-v1/Models/pocket-tts` est volontairement conservé pour réutiliser les
 téléchargements Core ML existants sans migration destructive.
 
+## Vérification des téléchargements
+
+Avant tout chargement Core ML et avant toute synthèse, `PocketTTSModelManager`
+re-vérifie chaque asset installé contre son empreinte épinglée (SHA-256, ou SHA-1 Git
+`blob <taille>\0<contenu>` pour les fichiers LFS) via
+`LocalModelFileStore.VerificationCache` : le cache persistant
+(`pockettts-model-verification.json`) lie l’empreinte au couple (inode, `ctime`) du
+fichier, donc une modification ou un remplacement **même à taille identique** est
+détecté. Le hachage dual est mutualisé avec les modèles GGUF
+(`LocalModelFileStore.digests`, une seule passe). Une vérification qui échoue est
+journalisée puis bloque la synthèse (`synthesisUnavailable`) ; une annulation reste
+une `CancellationError` et n’est jamais masquée. Voir
+[MODEL_SECURITY.md](MODEL_SECURITY.md).
+
 ## Exécution
 
 1. Charger le tokenizer SentencePiece et la table d’embeddings français.
