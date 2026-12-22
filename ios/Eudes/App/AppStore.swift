@@ -165,6 +165,101 @@ final class NoResponseContinuation: ResponseContinuationScheduling {
     func finish(token: UUID, success: Bool) {}
 }
 
+@MainActor
+final class StreamingDisplayCoalescer {
+    struct Update: Equatable {
+        let text: String?
+        let reasoning: String?
+    }
+
+    private let interval: TimeInterval
+    private let onUpdate: @MainActor (Update) -> Void
+    private var deliveredText: String
+    private var deliveredReasoning: String
+    private var pendingText: String?
+    private var pendingReasoning: String?
+    private var lastPublication = Date.distantPast
+    private var flushTask: Task<Void, Never>?
+    private var acceptsUpdates = true
+
+    init(initialText: String = "", initialReasoning: String = "", interval: TimeInterval = 0.1,
+         onUpdate: @escaping @MainActor (Update) -> Void) {
+        deliveredText = initialText
+        deliveredReasoning = initialReasoning
+        self.interval = max(0, interval)
+        self.onUpdate = onUpdate
+    }
+
+    func receive(text: String? = nil, reasoning: String? = nil) {
+        guard acceptsUpdates else { return }
+        if let text { pendingText = text }
+        if let reasoning { pendingReasoning = reasoning }
+        guard flushTask == nil, hasPendingChanges else { return }
+        let delay = max(0, interval - Date().timeIntervalSince(lastPublication))
+        let milliseconds = Int(ceil(delay * 1000))
+        flushTask = Task { @MainActor [weak self] in
+            if milliseconds > 0 {
+                do {
+                    try await Task.sleep(for: .milliseconds(milliseconds))
+                } catch {
+                    return
+                }
+            } else {
+                await Task.yield()
+            }
+            guard !Task.isCancelled else { return }
+            self?.timerFired()
+        }
+    }
+
+    func flush() {
+        flushTask?.cancel()
+        flushTask = nil
+        publish()
+    }
+
+    func finish(text: String? = nil, reasoning: String? = nil) {
+        guard acceptsUpdates else { return }
+        if let text { pendingText = text }
+        if let reasoning { pendingReasoning = reasoning }
+        acceptsUpdates = false
+        flush()
+    }
+
+    func invalidate() {
+        acceptsUpdates = false
+        flushTask?.cancel()
+        flushTask = nil
+        pendingText = nil
+        pendingReasoning = nil
+    }
+
+    private var hasPendingChanges: Bool {
+        if let pendingText, pendingText != deliveredText { return true }
+        if let pendingReasoning, pendingReasoning != deliveredReasoning { return true }
+        return false
+    }
+
+    private func timerFired() {
+        flushTask = nil
+        publish()
+    }
+
+    private func publish() {
+        let text = pendingText
+        let reasoning = pendingReasoning
+        pendingText = nil
+        pendingReasoning = nil
+        let changedText = text == deliveredText ? nil : text
+        let changedReasoning = reasoning == deliveredReasoning ? nil : reasoning
+        guard changedText != nil || changedReasoning != nil else { return }
+        if let changedText { deliveredText = changedText }
+        if let changedReasoning { deliveredReasoning = changedReasoning }
+        lastPublication = Date()
+        onUpdate(Update(text: changedText, reasoning: changedReasoning))
+    }
+}
+
 enum PendingEphemeralExitAction: Equatable {
     case leaveToEmpty
     case startNewEphemeral
@@ -1241,6 +1336,8 @@ final class AppStore: ObservableObject {
     private var responseTextBytes: Int64 = 0
     private var responseReasoningBytes: Int64 = 0
     private var lastCheckpoint = Date.distantPast
+    private let streamingDisplayInterval: TimeInterval
+    private var streamingDisplayCoalescer: StreamingDisplayCoalescer?
     @Published private(set) var composerEntryID = UUID()
     @Published private(set) var automaticKeyboard: Bool
     @Published private(set) var hasSeenKeyboardIntroduction: Bool
@@ -1872,7 +1969,8 @@ final class AppStore: ObservableObject {
              LocalModelDownloads.isInstalled($0)
          },
          deviceConditions: (any DeviceConditionsProviding)? = nil,
-         documentLibraryFactory: ((URL?) throws -> DocumentLibraryStore)? = nil) {
+         documentLibraryFactory: ((URL?) throws -> DocumentLibraryStore)? = nil,
+         streamingDisplayInterval: TimeInterval = 0.1) {
         if let responseContinuation { self.responseContinuation = responseContinuation }
         else if #available(iOS 26.0, *) { self.responseContinuation = SystemResponseContinuation() }
         else { self.responseContinuation = NoResponseContinuation() }
@@ -1904,6 +2002,7 @@ final class AppStore: ObservableObject {
         self.deviceConditionsProvider = conditionsProvider
         self.deviceConditions = conditionsProvider.snapshot
         self.backgroundGrace = backgroundGrace
+        self.streamingDisplayInterval = streamingDisplayInterval
         voiceResponseInstruction = VoiceResponseInstruction.selected(defaults: defaults)
         chatWebSearchMode = ChatWebSearchMode(rawValue: defaults.string(forKey: "chatWebSearchMode") ?? "") ?? .perConversation
         voiceWebSearchMode = VoiceWebSearchMode(rawValue: defaults.string(forKey: "voiceWebSearchMode") ?? "") ?? .disabled
@@ -3759,6 +3858,7 @@ final class AppStore: ObservableObject {
             return
         }
         invalidateConnection()
+        streamingDisplayCoalescer?.invalidate()
         let token = UUID()
         generationID = token
         generationIsRemote = usesBackground && !needsWeb
@@ -3769,6 +3869,22 @@ final class AppStore: ObservableObject {
         lastCheckpoint = .distantPast
         responseTextBytes = 0
         responseReasoningBytes = 0
+        let displayCoalescer = StreamingDisplayCoalescer(
+            initialText: placeholder.text,
+            initialReasoning: placeholder.reasoning ?? "",
+            interval: streamingDisplayInterval
+        ) { [weak self] update in
+            guard let self, self.generationID == token else { return }
+            self.updateMessage(conversationID: conversationID, messageID: placeholderID,
+                               text: update.text, reasoning: update.reasoning, state: .streaming)
+            self.responseContinuation.update(token: token,
+                completedBytes: self.responseTextBytes + self.responseReasoningBytes)
+            if Date().timeIntervalSince(self.lastCheckpoint) >= 1 {
+                self.lastCheckpoint = Date()
+                _ = self.persistConversation(conversationID)
+            }
+        }
+        streamingDisplayCoalescer = displayCoalescer
         backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Eudes réponse en cours") { [weak self] in
             guard let self, self.generationID == token, self.continuedGenerationID != token else { return }
             self.expireBackgroundGeneration()
@@ -3866,25 +3982,13 @@ final class AppStore: ObservableObject {
                         guard let self, self.generationID == token else { return }
                         latestText = text
                         self.responseTextBytes = Int64(text.utf8.count)
-                        self.responseContinuation.update(token: token, completedBytes: self.responseTextBytes + self.responseReasoningBytes)
-                        self.updateMessage(conversationID: conversationID, messageID: placeholder.id,
-                            text: text.count < preservedText.count ? preservedText : text, state: .streaming)
-                        if Date().timeIntervalSince(self.lastCheckpoint) >= 1 {
-                            self.lastCheckpoint = Date()
-                            _ = self.persistConversation(conversationID)
-                        }
+                        displayCoalescer.receive(text: text.count < preservedText.count ? preservedText : text)
                     }
                 let onReasoning: @MainActor (String) -> Void = { [weak self] reasoning in
                         guard let self, self.generationID == token else { return }
                         latestReasoning = reasoning
                         self.responseReasoningBytes = Int64(reasoning.utf8.count)
-                        self.responseContinuation.update(token: token, completedBytes: self.responseTextBytes + self.responseReasoningBytes)
-                        self.updateMessage(conversationID: conversationID, messageID: placeholder.id,
-                            reasoning: reasoning.count < preservedReasoning.count ? preservedReasoning : reasoning, state: .streaming)
-                        if Date().timeIntervalSince(self.lastCheckpoint) >= 1 {
-                            self.lastCheckpoint = Date()
-                            _ = self.persistConversation(conversationID)
-                        }
+                        displayCoalescer.receive(reasoning: reasoning.count < preservedReasoning.count ? preservedReasoning : reasoning)
                     }
                 let onUsage: @MainActor (TokenUsage) -> Void = { [weak self] usage in
                         guard let self, self.generationID == token else { return }
@@ -3925,8 +4029,7 @@ final class AppStore: ObservableObject {
                         self.finish(token: token, conversationID: conversationID, messageID: placeholder.id, state: .interrupted)
                         return
                     }
-                    self.updateMessage(conversationID: conversationID, messageID: placeholder.id,
-                                       text: latestText, reasoning: latestReasoning, state: .streaming)
+                    displayCoalescer.finish(text: latestText, reasoning: latestReasoning)
                 }
                 self.finish(token: token, conversationID: conversationID, messageID: placeholder.id, state: .complete)
             } catch {
@@ -4250,6 +4353,8 @@ final class AppStore: ObservableObject {
 
     private func finish(token: UUID, conversationID: UUID, messageID: UUID, state: MessageState) {
         guard generationID == token else { return }
+        streamingDisplayCoalescer?.finish()
+        streamingDisplayCoalescer = nil
         mutateConversation(conversationID) { conversation in
             if let mi = conversation.messages.firstIndex(where: { $0.id == messageID }),
                var trace = conversation.messages[mi].webResearchTrace,
@@ -4292,6 +4397,8 @@ final class AppStore: ObservableObject {
     func stop(reason: InterruptionReason = .unknown) {
         guard isGenerating else { endGenerationBackgroundTask(); return }
         let token = generationID
+        streamingDisplayCoalescer?.finish()
+        streamingDisplayCoalescer = nil
         let wasRemote = generationIsRemote
         if let token, wasRemote { detachedRemoteReasons[token] = reason }
         generationID = nil // Late callbacks cannot mutate another conversation.
@@ -4412,3 +4519,4 @@ final class LAContextAuthenticator: BiometricAuthenticating {
         }
     }
 }
+

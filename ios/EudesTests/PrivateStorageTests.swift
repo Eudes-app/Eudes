@@ -339,6 +339,65 @@ final class PrivateStorageTests: XCTestCase {
     }
 
     @MainActor
+    func testStreamingFinishFlushesLatestTextAndReasoning() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let suite = "EudesStreamingFinish." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { try? FileManager.default.removeItem(at: directory); defaults.removePersistentDomain(forName: suite) }
+        let profile = ServerProfile(name: "Fixture", baseURL: "https://example.invalid/v1", model: "alpha")
+        var data = AppData(); data.servers = [profile]; data.selectedServerID = profile.id
+        let storage = try PrivateStorage(directory: directory); try storage.save(data)
+        let client = BurstStreamingFixture()
+        let store = AppStore(storageDirectory: directory, defaults: defaults, client: client,
+                             readKey: { _ in "" }, streamingDisplayInterval: 60)
+        let sent = await store.sendChecked("Fictif")
+        XCTAssertTrue(sent)
+        for _ in 0..<1000 { if await client.isWaiting { break }; await Task.yield() }
+        let waiting = await client.isWaiting
+        XCTAssertTrue(waiting)
+        await client.complete()
+        for _ in 0..<1000 where store.isGenerating { await Task.yield() }
+        let message = try XCTUnwrap(store.current?.messages.last)
+        XCTAssertEqual(message.state, .complete)
+        XCTAssertEqual(message.text, "Texte final")
+        XCTAssertEqual(message.reasoning, "Raisonnement final")
+        let persisted = try storage.load().conversations.first?.messages.last
+        XCTAssertEqual(persisted?.state, .complete)
+        XCTAssertEqual(persisted?.text, "Texte final")
+        XCTAssertEqual(persisted?.reasoning, "Raisonnement final")
+    }
+
+    @MainActor
+    func testStreamingStopFlushesLatestTextAndReasoning() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let suite = "EudesStreamingStop." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { try? FileManager.default.removeItem(at: directory); defaults.removePersistentDomain(forName: suite) }
+        let profile = ServerProfile(name: "Fixture", baseURL: "https://example.invalid/v1", model: "alpha")
+        var data = AppData(); data.servers = [profile]; data.selectedServerID = profile.id
+        let storage = try PrivateStorage(directory: directory); try storage.save(data)
+        let client = BurstStreamingFixture()
+        let store = AppStore(storageDirectory: directory, defaults: defaults, client: client,
+                             readKey: { _ in "" }, streamingDisplayInterval: 60)
+        let sent = await store.sendChecked("Fictif")
+        XCTAssertTrue(sent)
+        for _ in 0..<1000 { if await client.isWaiting { break }; await Task.yield() }
+        let waiting = await client.isWaiting
+        XCTAssertTrue(waiting)
+        store.stop(reason: .user)
+        await client.complete()
+        for _ in 0..<100 { await Task.yield() }
+        let message = try XCTUnwrap(store.current?.messages.last)
+        XCTAssertEqual(message.state, .interrupted)
+        XCTAssertEqual(message.text, "Texte final")
+        XCTAssertEqual(message.reasoning, "Raisonnement final")
+        let persisted = try storage.load().conversations.first?.messages.last
+        XCTAssertEqual(persisted?.state, .interrupted)
+        XCTAssertEqual(persisted?.text, "Texte final")
+        XCTAssertEqual(persisted?.reasoning, "Raisonnement final")
+    }
+
+    @MainActor
     func testFailureDetailStaysWithFailedResponseAndIsPrivate() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let suite = "EudesFailureDetail." + UUID().uuidString
@@ -1273,6 +1332,54 @@ final class PrivateStorageTests: XCTestCase {
     }
 
     @MainActor
+    func testLFMResumeFlushesShorterFinalSnapshotThroughCoalescer() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let suite = "EudesLFMShortResume." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { try? FileManager.default.removeItem(at: directory); defaults.removePersistentDomain(forName: suite) }
+        let local = ShortLFMResumeFixture()
+        var active = true
+        let store = AppStore(storageDirectory: directory, defaults: defaults, client: ForbiddenAppleNetwork(),
+                             localModelClient: local, appleAvailability: { .unsupportedOS }, readKey: { _ in "" },
+                             applicationIsActive: { active }, protectedDataAvailable: { true },
+                             streamingDisplayInterval: 0.1)
+        store.selectServer(ServerProfile.lfmTextID)
+        let sent = await store.sendChecked("Question")
+        XCTAssertTrue(sent)
+        for _ in 0..<2000 { if await local.isWaiting { break }; await Task.yield() }
+        let firstWaiting = await local.isWaiting
+        XCTAssertTrue(firstWaiting)
+        active = false
+        store.sceneChanged(.inactive)
+        XCTAssertEqual(store.current?.messages.last?.text, "Réponse partielle")
+        XCTAssertEqual(store.current?.messages.last?.reasoning, "Raisonnement préservé")
+        active = true
+        store.sceneChanged(.active)
+        await local.release()
+        for _ in 0..<200 {
+            if store.current?.messages.last?.text == "Réponse partielle étendue",
+               store.current?.messages.last?.reasoning == "Raisonnement préservé étendu" { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(store.current?.messages.last?.text, "Réponse partielle étendue")
+        XCTAssertEqual(store.current?.messages.last?.reasoning, "Raisonnement préservé étendu")
+        await local.release()
+        for _ in 0..<2000 {
+            let sends = await local.sends
+            if sends >= 2 && !store.isPreparingSend && !store.isGenerating { break }
+            await Task.yield()
+        }
+        let message = try XCTUnwrap(store.current?.messages.last)
+        XCTAssertEqual(message.state, .complete)
+        XCTAssertEqual(message.text, "Court")
+        XCTAssertEqual(message.reasoning, "Court")
+        let persisted = try PrivateStorage(directory: directory).load().conversations.first?.messages.last
+        XCTAssertEqual(persisted?.state, .complete)
+        XCTAssertEqual(persisted?.text, "Court")
+        XCTAssertEqual(persisted?.reasoning, "Court")
+    }
+
+    @MainActor
     func testLFMPauseReportsWhenProtectedCheckpointCannotBeSaved() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let suite = "EudesLFMLockSaveFailure." + UUID().uuidString
@@ -2031,6 +2138,39 @@ private actor EmptyLFMResumeFixture: EudesAPIClient {
     }
 }
 
+private actor ShortLFMResumeFixture: EudesAPIClient {
+    private var continuation: CheckedContinuation<Void, Never>?
+    private(set) var sends = 0
+    var isWaiting: Bool { continuation != nil }
+    func checkConnection(profile: ServerProfile, key: String) async throws -> ConnectionProof { .reachable }
+    func models(profile: ServerProfile, key: String) async throws -> [String] { [] }
+    func release() { continuation?.resume(); continuation = nil }
+    func stream(profile: ServerProfile, key: String, model: String, messages: [ChatMessage], systemPrompt: String,
+                temperature: Double, maxTokens: Int?, onText: @escaping @MainActor (String) -> Void) async throws {
+        try await streamWithReasoning(profile: profile, key: key, model: model, messages: messages,
+            systemPrompt: systemPrompt, temperature: temperature, maxTokens: maxTokens,
+            onText: onText, onReasoning: { _ in }, onUsage: { _ in })
+    }
+    func streamWithReasoning(profile: ServerProfile, key: String, model: String, messages: [ChatMessage],
+                systemPrompt: String, temperature: Double, maxTokens: Int?,
+                onText: @escaping @MainActor (String) -> Void,
+                onReasoning: @escaping @MainActor (String) -> Void,
+                onUsage: @escaping @MainActor (TokenUsage) -> Void) async throws {
+        sends += 1
+        if sends == 1 {
+            await onReasoning("Raisonnement préservé")
+            await onText("Réponse partielle")
+            await withCheckedContinuation { continuation = $0 }
+        } else {
+            await onReasoning("Raisonnement préservé étendu")
+            await onText("Réponse partielle étendue")
+            await withCheckedContinuation { continuation = $0 }
+            await onReasoning("Court")
+            await onText("Court")
+        }
+    }
+}
+
 private struct LFMResumePlanner: WebResearchModelClient {
     func turn(profile: ServerProfile, key: String, model: String, messages: [ChatMessage],
               systemPrompt: String, temperature: Double, maxTokens: Int?,
@@ -2075,6 +2215,31 @@ private actor BackgroundFixture: EudesAPIClient {
         await withCheckedContinuation { continuation = $0 }
         // Deliberately ignores cancellation to exercise rejection of stale callbacks.
         await onText("Terminé")
+    }
+}
+
+private actor BurstStreamingFixture: EudesAPIClient {
+    private var continuation: CheckedContinuation<Void, Never>?
+    var isWaiting: Bool { continuation != nil }
+    func models(profile: ServerProfile, key: String) async throws -> [String] { ["alpha"] }
+    func checkConnection(profile: ServerProfile, key: String) async throws -> ConnectionProof { .reachable }
+    func complete() { continuation?.resume(); continuation = nil }
+    func stream(profile: ServerProfile, key: String, model: String, messages: [ChatMessage], systemPrompt: String,
+                temperature: Double, maxTokens: Int?, onText: @escaping @MainActor (String) -> Void) async throws {
+        try await streamWithReasoning(profile: profile, key: key, model: model, messages: messages,
+            systemPrompt: systemPrompt, temperature: temperature, maxTokens: maxTokens,
+            onText: onText, onReasoning: { _ in }, onUsage: { _ in })
+    }
+    func streamWithReasoning(profile: ServerProfile, key: String, model: String, messages: [ChatMessage],
+                systemPrompt: String, temperature: Double, maxTokens: Int?,
+                onText: @escaping @MainActor (String) -> Void,
+                onReasoning: @escaping @MainActor (String) -> Void,
+                onUsage: @escaping @MainActor (TokenUsage) -> Void) async throws {
+        await onReasoning("Raisonnement initial")
+        await onText("Texte initial")
+        await onReasoning("Raisonnement final")
+        await onText("Texte final")
+        await withCheckedContinuation { continuation = $0 }
     }
 }
 
@@ -4147,3 +4312,4 @@ final class PromptImprovementTests: XCTestCase {
         XCTAssertEqual(AppStore.cleanedImprovement(corrected, original: original), corrected)
     }
 }
+

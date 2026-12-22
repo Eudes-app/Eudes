@@ -511,7 +511,12 @@ struct ChatView: View {
             .simultaneousGesture(DragGesture().onChanged { _ in followsLatest = false })
             .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: conversation.messages.last?.text) { _, _ in
-                if followsLatest { proxy.scrollTo("bottom", anchor: .bottom) }
+                guard followsLatest else { return }
+                Task { @MainActor in
+                    await Task.yield()
+                    guard followsLatest else { return }
+                    proxy.scrollTo("bottom", anchor: .bottom)
+                }
             }
             .onChange(of: store.isGenerating) { wasGenerating, isGenerating in
                 guard wasGenerating, !isGenerating, followsLatest,
