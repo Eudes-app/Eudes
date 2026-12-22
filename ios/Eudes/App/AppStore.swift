@@ -3937,10 +3937,12 @@ final class AppStore: ObservableObject {
                 var latestText = ""
                 var latestReasoning = ""
                 let key = try self.credential(for: profile)
+                let sessionID = conversationID.uuidString.lowercased()
                 if needsWeb {
                     let context = try await self.webResearch.prepare(profile: profile, key: key,
                         model: model, messages: history, systemPrompt: researchPrompt,
                         temperature: temperature, maxTokens: maxTokens, maximumToolCalls: maximumToolCalls,
+                        sessionID: sessionID,
                         onSearchAttempt: { [weak self] in
                             guard let self, let ci = self.data.conversations.firstIndex(where: { $0.id == conversationID }) else { return }
                             self.data.conversations[ci].recordWebSearchAttempts()
@@ -4017,6 +4019,7 @@ final class AppStore: ObservableObject {
                 } else {
                     try await self.engine(for: profile).streamWithReasoning(profile: profile, key: key, model: model,
                         messages: requestHistory, systemPrompt: requestPrompt, temperature: temperature, maxTokens: maxTokens,
+                        sessionID: sessionID,
                         onText: onText, onReasoning: onReasoning, onUsage: onUsage)
                 }
                 if resumed != nil {
