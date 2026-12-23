@@ -1,0 +1,613 @@
+<!doctype html>
+<html lang="fr" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Eudes — Personas auto-exécutables (sans saisie utilisateur)</title>
+<style>
+  /* ===== Tokens DesignSystem.swift ===== */
+  html[data-theme="light"]{
+    --background:#FFFFFF; --background-top:#FFFFFF; --background-middle:#FFFFFF;
+    --surface:#F7F7F7; --user-bubble:#F0F0F0; --ink:#171717;
+    --accent:#171717; --on-accent:#FFFFFF;
+    --muted:#6B6B6B; --border:#E8E8E8; --track:#D8D8DE;
+    --page:#ECECEE; --page-ink:#171717; --page-muted:#6B6B6B; --card:#FFFFFF; --card-border:#DFDFDF;
+    --scrim:rgba(0,0,0,.06);
+    --auto-bg:#EEF2FF; --auto-border:#5B5CE6; --auto-ink:#4338CA;
+    --ok:#22C55E;
+  }
+  html[data-theme="dark"]{
+    --background:#171717; --background-top:#303030; --background-middle:#242424;
+    --surface:#242424; --user-bubble:#343434; --ink:#FFFFFF;
+    --accent:#FFFFFF; --on-accent:#000000;
+    --muted:#A3A3A3; --border:#383838; --track:#414146;
+    --page:#0D0D0D; --page-ink:#F2F2F2; --page-muted:#9A9A9A; --card:#1D1D1D; --card-border:#2E2E2E;
+    --scrim:rgba(255,255,255,.08);
+    --auto-bg:#26294A; --auto-border:#818CF8; --auto-ink:#A5B4FC;
+    --ok:#4ADE80;
+  }
+
+  *{box-sizing:border-box; -webkit-font-smoothing:antialiased;}
+  body{
+    margin:0;
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;
+    background:var(--page); color:var(--page-ink);
+    transition:background .25s, color .25s;
+  }
+  .wrap{max-width:1180px; margin:0 auto; padding:28px 20px 80px;}
+  h1{font-size:26px; margin:0 0 6px; letter-spacing:-.02em;}
+  .page-sub{color:var(--page-muted); font-size:14.5px; line-height:1.5; margin:0 0 18px; max-width:900px;}
+  .page-sub code{background:var(--scrim); border-radius:5px; padding:1px 5px; font-size:12.5px;}
+
+  .controls{display:flex; align-items:center; gap:12px; margin-bottom:26px; flex-wrap:wrap;}
+  .seg{display:inline-flex; background:var(--card); border:1px solid var(--card-border); border-radius:12px; padding:3px;}
+  .seg button{font:inherit; font-size:13px; font-weight:600; border:0; background:transparent; color:var(--page-muted); padding:7px 15px; border-radius:9px; cursor:pointer; transition:background .15s, color .15s;}
+  .seg button.on{background:var(--accent); color:var(--on-accent);}
+  .hint{font-size:12.5px; color:var(--page-muted);}
+
+  .figs{display:grid; grid-template-columns:repeat(auto-fit,minmax(340px,1fr)); gap:42px 32px;}
+  figure.fig{margin:0;}
+  figcaption.fig-title{font-size:15.5px; font-weight:700; margin-bottom:14px; letter-spacing:-.01em;}
+  figcaption.fig-title small{display:block; font-weight:400; color:var(--page-muted); margin-top:3px; font-size:12.5px; line-height:1.4;}
+
+  /* ===== Châssis iPhone ===== */
+  .phone{
+    width:340px; max-width:100%; margin:0 auto;
+    background:#0B0B0C; border-radius:56px; padding:11px;
+    box-shadow:0 24px 50px -12px rgba(0,0,0,.45), 0 0 0 1px rgba(128,128,128,.18);
+  }
+  .screen{
+    background:linear-gradient(180deg,var(--background-top) 0%,var(--background-middle) 55%,var(--background) 100%);
+    border-radius:46px; overflow:hidden; position:relative; height:700px;
+    display:flex; flex-direction:column; color:var(--ink);
+  }
+  .sb{display:flex; justify-content:space-between; align-items:center; padding:14px 26px 4px; flex:none; z-index:4;}
+  .sb .time{font-size:15px; font-weight:600;}
+  .sb .icons{display:flex; gap:6px; align-items:center;}
+  .island{position:absolute; top:11px; left:50%; transform:translateX(-50%); width:118px; height:34px; background:#000; border-radius:20px; z-index:5;}
+  .home-bar{position:absolute; bottom:8px; left:50%; transform:translateX(-50%); width:124px; height:4.5px; border-radius:99px; background:currentColor; opacity:.28; z-index:5;}
+
+  /* ===== En-tête app ===== */
+  .app-nav{display:flex; align-items:center; justify-content:space-between; padding:6px 16px 8px;}
+  .model-capsule{
+    flex:1; display:flex; align-items:center; justify-content:center; gap:6px; min-height:36px;
+    padding:0 10px; border-radius:999px; border:1px solid var(--border); background:var(--surface);
+    color:var(--ink); font-size:13px; font-weight:600; min-width:0; margin:0 8px;
+  }
+  .model-capsule .cap-name{overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .round-btn{
+    width:36px; height:36px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+    background:var(--surface); border:1px solid var(--border); color:var(--ink); flex:none;
+  }
+
+  /* ===== Avatar animé (simplifié) ===== */
+  .av-wrap{display:inline-flex; align-items:center; justify-content:center; position:relative; flex:none;}
+  .av-svg{width:100%; height:100%; overflow:visible; display:block;}
+  .av-state-idle .av-body{transform-origin:32px 38px; animation:avBreathe 3.4s ease-in-out infinite;}
+  .av-state-thinking .av-body{transform-origin:32px 36px; animation:avThinkTilt 2.1s ease-in-out infinite;}
+  .av-state-responding .av-body{transform-origin:32px 42px; animation:avTalkBounce .75s ease-in-out infinite;}
+  @keyframes avBreathe{0%,100%{transform:translateY(0) scale(1,1);} 50%{transform:translateY(-1.3px) scale(1.015,.988);}}
+  @keyframes avThinkTilt{0%,100%{transform:translateY(0) rotate(-3.5deg);} 50%{transform:translateY(-2.4px) rotate(3.5deg);}}
+  @keyframes avTalkBounce{0%,100%{transform:translateY(0) scale(1,1);} 50%{transform:translateY(-2px) scale(1.02,.98);}}
+
+  /* ===== Écran vide (accueil) ===== */
+  .empty-area{
+    flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    padding:8px 14px 10px; gap:12px; overflow-y:auto;
+  }
+  .empty-area::-webkit-scrollbar{width:0;}
+  .hero-title{font-size:18px; font-weight:700; letter-spacing:-.02em; margin:0; text-align:center;}
+  .hero-sub{font-size:12.5px; color:var(--muted); text-align:center; margin:2px 0 0; line-height:1.4; max-width:250px;}
+
+  .auto-badge{
+    display:inline-flex; align-items:center; gap:5px; padding:4px 10px; border-radius:999px;
+    background:var(--auto-bg); border:1px solid var(--auto-border);
+    font-size:11px; font-weight:600; color:var(--auto-ink);
+  }
+
+  .strip-label{
+    width:100%; display:flex; align-items:center; justify-content:space-between;
+    font-size:11px; font-weight:600; color:var(--muted); padding:0 2px; margin-bottom:-4px;
+  }
+  .persona-grid{width:100%; display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:7px;}
+  .p-card{
+    display:flex; align-items:center; gap:8px; padding:7px 8px; border-radius:14px;
+    background:var(--surface); border:1.2px solid var(--border); color:var(--ink);
+    font:inherit; text-align:left; cursor:pointer; transition:transform .12s, border-color .15s; min-width:0; position:relative;
+  }
+  .p-card:active{transform:scale(.98);}
+  .p-card.on{border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset;}
+  .p-card.auto{border-color:var(--auto-border); background:var(--auto-bg);}
+  .p-card.auto.on{border-color:var(--auto-border); box-shadow:0 0 0 1.5px var(--auto-border) inset;}
+  .p-card .auto-tag{
+    position:absolute; top:4px; right:6px; font-size:8.5px; font-weight:700; color:var(--auto-ink);
+    letter-spacing:.03em; text-transform:uppercase;
+  }
+  .p-meta{min-width:0; flex:1;}
+  .p-name{font-size:12.5px; font-weight:600; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .p-model{font-size:10px; color:var(--muted); display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:1px;}
+  .p-card.add-card{justify-content:center; border-style:dashed; color:var(--muted); font-size:12px; font-weight:600; min-height:48px;}
+
+  /* ===== Transcript (chat actif) ===== */
+  .transcript{
+    flex:1; overflow-y:auto; padding:10px 14px 14px; display:flex; flex-direction:column; gap:14px;
+  }
+  .transcript::-webkit-scrollbar{width:0;}
+  .msg-user{
+    align-self:flex-end; max-width:82%; background:var(--user-bubble); color:var(--ink);
+    padding:9px 13px; border-radius:18px 18px 5px 18px; font-size:13px; line-height:1.45;
+  }
+  .msg-ai-row{display:flex; align-items:flex-start; gap:9px;}
+  .msg-ai-col{flex:1; min-width:0;}
+  .msg-ai-meta{display:flex; align-items:center; gap:6px; margin-bottom:4px;}
+  .msg-ai-name{font-size:12px; font-weight:700;}
+  .msg-ai-state{
+    font-size:10.5px; color:var(--muted); padding:2px 7px; border-radius:999px;
+    background:var(--surface); border:1px solid var(--border);
+  }
+  .msg-ai-text{font-size:13px; line-height:1.5; color:var(--ink);}
+  .msg-ai-text .auto-note{
+    display:inline-flex; align-items:center; gap:4px; font-size:10px; color:var(--auto-ink);
+    background:var(--auto-bg); border:1px solid var(--auto-border); border-radius:999px; padding:2px 8px; margin-bottom:6px;
+  }
+  .cursor-blink{
+    display:inline-block; width:2px; height:13px; background:var(--ink);
+    vertical-align:-2px; margin-left:2px; animation:cur .8s steps(2) infinite;
+  }
+  @keyframes cur{0%,100%{opacity:1;} 50%{opacity:0;}}
+
+  /* ===== Zone auto-execute (remplace le composeur) ===== */
+  .auto-zone{
+    flex:none; margin:6px 12px 12px; padding:12px 14px; border-radius:20px;
+    background:var(--auto-bg); border:1.2px solid var(--auto-border);
+    display:flex; flex-direction:column; gap:8px; align-items:center; text-align:center;
+  }
+  .auto-zone .az-title{font-size:13px; font-weight:700; color:var(--auto-ink); display:flex; align-items:center; gap:6px;}
+  .auto-zone .az-sub{font-size:11px; color:var(--auto-ink); opacity:.8; line-height:1.4;}
+  .auto-zone .az-btn{
+    font:inherit; font-size:12px; font-weight:600; padding:7px 16px; border-radius:999px; cursor:pointer;
+    background:transparent; color:var(--auto-ink); border:1px solid var(--auto-border);
+    transition:background .15s;
+  }
+  .auto-zone .az-btn:active{background:var(--auto-border); color:var(--background);}
+
+  /* ===== Composeur normal (caché en mode auto) ===== */
+  .composer{
+    flex:none; margin:6px 12px 12px; padding:8px 9px; border-radius:20px;
+    background:var(--surface); border:1px solid var(--border);
+    display:flex; align-items:center; gap:8px;
+  }
+  .composer .field{flex:1; font-size:13px; color:var(--muted); padding:4px 6px;}
+  .composer .send{
+    width:34px; height:34px; border-radius:50%; border:0; flex:none;
+    background:var(--accent); color:var(--on-accent);
+    display:flex; align-items:center; justify-content:center;
+  }
+  .hidden{display:none !important;}
+
+  /* ===== Éditeur de persona (fig 3) ===== */
+  .editor-scroll{
+    flex:1; overflow-y:auto; padding:12px 14px 16px; display:flex; flex-direction:column; gap:11px;
+  }
+  .editor-scroll::-webkit-scrollbar{width:0;}
+  .preview-stage{
+    display:flex; flex-direction:column; align-items:center; gap:8px; padding:12px 10px 10px;
+    border-radius:16px; background:var(--surface); border:1px solid var(--border);
+  }
+  .preview-meta{text-align:center;}
+  .preview-meta .pn{font-size:14.5px; font-weight:700;}
+  .preview-meta .ps{font-size:11px; color:var(--muted); margin-top:1px;}
+
+  .field-grp{display:flex; flex-direction:column; gap:5px;}
+  .field-lbl{
+    font-size:10.5px; font-weight:700; letter-spacing:.04em; text-transform:uppercase;
+    color:var(--muted); display:flex; align-items:center; justify-content:space-between;
+  }
+  .input, .textarea{
+    width:100%; font:inherit; font-size:12.5px; color:var(--ink); background:var(--surface);
+    border:1px solid var(--border); border-radius:11px; padding:8px 10px; outline:none;
+  }
+  .input:focus, .textarea:focus{border-color:var(--accent);}
+  .textarea{resize:none; min-height:50px; line-height:1.4;}
+
+  .auto-section{
+    background:var(--auto-bg); border:1.2px solid var(--auto-border); border-radius:14px; padding:12px;
+    display:flex; flex-direction:column; gap:10px;
+  }
+  .auto-section .as-title{font-size:12.5px; font-weight:700; color:var(--auto-ink); display:flex; align-items:center; gap:6px;}
+  .toggle-row{display:flex; align-items:center; justify-content:space-between; gap:10px;}
+  .toggle-row .tr-label{font-size:12.5px; font-weight:600; color:var(--ink);}
+  .toggle-row .tr-sub{font-size:10.5px; color:var(--muted); margin-top:1px; line-height:1.35;}
+  .switch{
+    width:44px; height:26px; border-radius:999px; background:var(--track); border:0; position:relative;
+    cursor:pointer; transition:background .2s; flex:none; padding:0;
+  }
+  .switch::after{
+    content:''; position:absolute; top:2px; left:2px; width:22px; height:22px; border-radius:50%;
+    background:#fff; transition:transform .2s; box-shadow:0 1px 3px rgba(0,0,0,.25);
+  }
+  .switch.on{background:var(--auto-border);}
+  .switch.on::after{transform:translateX(18px);}
+  .primary-btn{
+    width:100%; border:0; border-radius:12px; padding:10px; font:inherit; font-size:13px;
+    font-weight:700; background:var(--accent); color:var(--on-accent); cursor:pointer;
+  }
+  .primary-btn:disabled{opacity:.4;}
+
+  .sheet-nav{
+    display:flex; align-items:center; justify-content:space-between; gap:8px;
+    padding:4px 14px 8px; flex:none; border-bottom:.5px solid var(--border);
+  }
+  .sheet-nav h2{font-size:13.5px; font-weight:700; margin:0;}
+
+  /* ===== Notes ===== */
+  .notes{
+    background:var(--card); border:1px solid var(--card-border); border-radius:16px;
+    padding:16px 18px; margin-top:28px; font-size:13.5px; line-height:1.55;
+  }
+  .notes h2{font-size:15px; margin:0 0 10px;}
+  .notes ul{margin:0; padding-left:18px;}
+  .notes li{margin-bottom:7px;}
+  .notes li:last-child{margin-bottom:0;}
+  .notes code{background:var(--scrim); border-radius:5px; padding:1px 5px; font-size:12px;}
+  .foot{margin-top:34px; font-size:12.5px; color:var(--page-muted); line-height:1.6; border-top:1px solid var(--card-border); padding-top:16px;}
+  svg{display:block;}
+  .ic{width:1em; height:1em; stroke:currentColor; fill:none; stroke-width:1.85; stroke-linecap:round; stroke-linejoin:round; flex:none;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>Personas auto-exécutables</h1>
+  <p class="page-sub">
+    Maquette interactive pour des <b>personas qui s'exécutent sans saisie utilisateur</b> :
+    un persona « Météo » qui cherche la météo du jour dès l'ouverture, un « Brief » qui résume tes messages,
+    etc. Le champ de saisie est masqué, le persona s'exécute automatiquement avec son prompt de déclenchement.
+    Un bouton discret permet de reprendre la main manuellement.
+  </p>
+  <div class="controls">
+    <div class="seg" role="group" aria-label="Thème">
+      <button id="btn-light" class="on" type="button">Clair</button>
+      <button id="btn-dark" type="button">Sombre</button>
+    </div>
+    <span class="hint">4 figures : accueil avec badge « auto », chat sans composeur, éditeur de persona, et le résultat météo.</span>
+  </div>
+</header>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-menu" viewBox="0 0 24 24"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></symbol>
+    <symbol id="i-compose" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M17 3a2.8 2.8 0 114 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M18 10h-1.3A8 8 0 109 20h9a5 5 0 000-10z"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.2" y1="4.2" x2="5.6" y2="5.6"/><line x1="18.4" y1="18.4" x2="19.8" y2="19.8"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.2" y1="19.8" x2="5.6" y2="18.4"/><line x1="18.4" y1="5.6" x2="19.8" y2="4.2"/></symbol>
+  </defs>
+</svg>
+
+<div class="figs">
+
+  <!-- ===== FIG 1 : Accueil avec personas dont un "auto" ===== -->
+  <figure class="fig">
+    <figcaption class="fig-title">
+      Fig. 1 · Accueil — badge « auto » sur le persona Météo
+      <small>Les personas auto-exécutables portent un badge <b>⚡ auto</b> et une bordure violette. Tap = exécution immédiate sans saisie.</small>
+    </figcaption>
+    <div class="phone"><div class="screen">
+      <div class="island"></div>
+      <div class="sb"><span class="time">9:41</span><span class="icons">▮▮▮</span></div>
+      <div class="app-nav">
+        <span class="round-btn"><svg class="ic"><use href="#i-menu"/></svg></span>
+        <span class="model-capsule"><span class="cap-name">Qwen 3.5 2B · Local</span></span>
+        <span class="round-btn"><svg class="ic"><use href="#i-compose"/></svg></span>
+      </div>
+      <div class="empty-area">
+        <div class="av-wrap av-state-idle" style="width:72px;height:72px;">
+          <svg class="av-svg" viewBox="0 0 64 64">
+            <rect x="2" y="2" width="60" height="60" rx="18" fill="#EEF2FF"/>
+            <g class="av-body">
+              <circle cx="32" cy="36" r="16" fill="#5B5CE6"/>
+              <circle cx="25.5" cy="33" r="3.1" fill="#fff"/><circle cx="38.5" cy="33" r="3.1" fill="#fff"/>
+              <path d="M27.5 40.5 q4.5 4.2 9 0" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+            </g>
+          </svg>
+        </div>
+        <div>
+          <p class="hero-title">Quotidien</p>
+          <p class="hero-sub">Simple et rapide</p>
+        </div>
+        <div class="strip-label"><span>Tes personas</span><span>Tap = discuter · ⚡ = auto</span></div>
+        <div class="persona-grid">
+          <button class="p-card on">
+            <span class="av-wrap" style="width:32px;height:32px;">
+              <svg class="av-svg" viewBox="0 0 64 64"><rect x="2" y="2" width="60" height="60" rx="30" fill="#E8E8EC"/><circle cx="32" cy="36" r="16" fill="#222"/><circle cx="25.5" cy="33" r="3" fill="#fff"/><circle cx="38.5" cy="33" r="3" fill="#fff"/><path d="M27.5 40.5 q4.5 4.2 9 0" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg>
+            </span>
+            <span class="p-meta"><span class="p-name">Quotidien</span><span class="p-model">Auto · Quotidien</span></span>
+          </button>
+          <button class="p-card auto">
+            <span class="auto-tag">⚡ auto</span>
+            <span class="av-wrap" style="width:32px;height:32px;">
+              <svg class="av-svg" viewBox="0 0 64 64"><rect x="2" y="2" width="60" height="60" rx="18" fill="#E0F2FE"/><path d="M18 42 a8 8 0 018-8 h20 a8 8 0 010 16 H26 a8 8 0 01-8-8z" fill="#0284C7"/><circle cx="27" cy="36" r="2.5" fill="#fff"/><circle cx="39" cy="36" r="2.5" fill="#fff"/><path d="M28 44 q4 3 8 0" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+            </span>
+            <span class="p-meta"><span class="p-name">Météo</span><span class="p-model">Auto · executes alone</span></span>
+          </button>
+          <button class="p-card">
+            <span class="av-wrap" style="width:32px;height:32px;">
+              <svg class="av-svg" viewBox="0 0 64 64"><rect x="2" y="2" width="60" height="60" rx="18" fill="#EEF2FF"/><rect x="18" y="18" width="28" height="28" rx="8" fill="#5B5CE6"/><circle cx="27" cy="32" r="2.5" fill="#fff"/><circle cx="37" cy="32" r="2.5" fill="#fff"/><line x1="24" y1="27" x2="30" y2="27.5" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/><line x1="34" y1="27.5" x2="40" y2="27" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>
+            </span>
+            <span class="p-meta"><span class="p-name">Réflexion</span><span class="p-model">Auto · Réflexion</span></span>
+          </button>
+          <button class="p-card">
+            <span class="av-wrap" style="width:32px;height:32px;">
+              <svg class="av-svg" viewBox="0 0 64 64"><rect x="2" y="2" width="60" height="60" rx="18" fill="#FEF3C7"/><ellipse cx="32" cy="36" rx="16" ry="14" fill="#D97706"/><circle cx="26" cy="34" r="2.5" fill="#fff"/><circle cx="38" cy="34" r="2.5" fill="#fff"/><path d="M28 42 q4 3 8 0" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/><ellipse cx="32" cy="18" rx="14" ry="5" fill="#D97706" stroke="#FEF3C7" stroke-width="1.5"/></svg>
+            </span>
+            <span class="p-meta"><span class="p-name">Rédaction</span><span class="p-model">Auto · Quotidien</span></span>
+          </button>
+          <button class="p-card add-card">+ Créer</button>
+        </div>
+      </div>
+      <div class="composer">
+        <span class="field">Écrire à Quotidien…</span>
+        <span class="send"><svg class="ic" style="color:var(--on-accent)"><use href="#i-up"/></svg></span>
+      </div>
+      <div class="home-bar"></div>
+    </div></div>
+  </figure>
+
+  <!-- ===== FIG 2 : Chat avec persona auto — pas de composeur ===== -->
+  <figure class="fig">
+    <figcaption class="fig-title">
+      Fig. 2 · Chat « Météo » — exécution automatique, champ de saisie masqué
+      <small>Dès le tap sur le persona auto, le prompt de déclenchement part seul. En bas : une zone violette à la place du composeur, avec un bouton « Écrire un message » pour reprendre la main.</small>
+    </figcaption>
+    <div class="phone"><div class="screen">
+      <div class="island"></div>
+      <div class="sb"><span class="time">9:41</span><span class="icons">▮▮▮</span></div>
+      <div class="app-nav">
+        <span class="round-btn"><svg class="ic"><use href="#i-menu"/></svg></span>
+        <span class="model-capsule">
+          <span class="av-wrap" style="width:22px;height:22px;">
+            <svg class="av-svg" viewBox="0 0 64 64"><rect x="2" y="2" width="60" height="60" rx="18" fill="#E0F2FE"/><path d="M18 42 a8 8 0 018-8 h20 a8 8 0 010 16 H26 a8 8 0 01-8-8z" fill="#0284C7"/><circle cx="27" cy="36" r="2.5" fill="#fff"/><circle cx="39" cy="36" r="2.5" fill="#fff"/><path d="M28 44 q4 3 8 0" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+          </span>
+          <span class="cap-name">Météo · Qwen 3.5 2B</span>
+        </span>
+        <span class="round-btn"><svg class="ic"><use href="#i-compose"/></svg></span>
+      </div>
+      <div class="transcript">
+        <div class="msg-ai-row">
+          <span class="av-wrap av-state-responding" style="width:42px;height:42px;">
+            <svg class="av-svg" viewBox="0 0 64 64">
+              <rect x="2" y="2" width="60" height="60" rx="18" fill="#E0F2FE"/>
+              <g class="av-body">
+                <path d="M18 42 a8 8 0 018-8 h20 a8 8 0 010 16 H26 a8 8 0 01-8-8z" fill="#0284C7"/>
+                <circle cx="27" cy="36" r="2.5" fill="#fff"/><circle cx="39" cy="36" r="2.5" fill="#fff"/>
+                <ellipse cx="33" cy="43" rx="3.5" ry="2.5" fill="#fff"/>
+              </g>
+            </svg>
+          </span>
+          <div class="msg-ai-col">
+            <div class="msg-ai-meta">
+              <span class="msg-ai-name">Météo</span>
+              <span class="msg-ai-state">Répond…</span>
+            </div>
+            <div class="msg-ai-text">
+              <span class="auto-note"><svg class="ic" style="font-size:10px;"><use href="#i-bolt"/></svg> Exécuté automatiquement — aucun message saisi</span><br><br>
+              Voici la météo du jour à <b>Paris</b> :<br>
+              • <b>12 °C</b>, ciel dégagé <svg class="ic" style="display:inline;font-size:12px;vertical-align:-1px;"><use href="#i-sun"/></svg><br>
+              • Vent faible de 10 km/h<br>
+              • Aucune pluie prévue aujourd'hui<br><br>
+              <i>Conseil : une veste légère suffit.</i><span class="cursor-blink"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- Zone auto remplace le composeur -->
+      <div class="auto-zone">
+        <span class="az-title"><svg class="ic"><use href="#i-bolt"/></svg> Persona auto-exécutable</span>
+        <span class="az-sub">Ce persona s'exécute seul à l'ouverture.<br>Tu peux reprendre la main si besoin.</span>
+        <button class="az-btn" id="override-btn" type="button"><svg class="ic" style="display:inline;font-size:11px;vertical-align:-1px;"><use href="#i-pencil"/></svg> Écrire un message</button>
+      </div>
+      <div class="home-bar"></div>
+    </div></div>
+  </figure>
+
+  <!-- ===== FIG 3 : Éditeur de persona avec section "Mode automatique" ===== -->
+  <figure class="fig">
+    <figcaption class="fig-title">
+      Fig. 3 · Studio d'édition — nouvelle section « Mode automatique »
+      <small>Un toggle active le mode auto-execute. Le prompt de déclenchement devient obligatoire. La recherche Web auto est proposée pour les personas d'info (météo, actu…).</small>
+    </figcaption>
+    <div class="phone"><div class="screen">
+      <div class="island"></div>
+      <div class="sb"><span class="time">9:41</span><span class="icons">▮▮▮</span></div>
+      <div class="sheet-nav">
+        <span style="color:var(--accent);font-size:13px;font-weight:600;">Annuler</span>
+        <h2>Modifier le persona</h2>
+        <span style="color:var(--accent);font-size:13px;font-weight:700;">Enregistrer</span>
+      </div>
+      <div class="editor-scroll">
+        <div class="preview-stage">
+          <span class="av-wrap av-state-thinking" style="width:64px;height:64px;">
+            <svg class="av-svg" viewBox="0 0 64 64">
+              <rect x="2" y="2" width="60" height="60" rx="18" fill="#E0F2FE"/>
+              <g class="av-body">
+                <path d="M18 42 a8 8 0 008-8 h20 a8 8 0 010 16 H26 a8 8 0 01-8-8z" fill="#0284C7"/>
+                <circle cx="27" cy="35" r="2.5" fill="#fff"/><circle cx="39" cy="34" r="3" fill="#fff"/>
+                <circle cx="33" cy="43" r="2" fill="#fff"/>
+              </g>
+            </svg>
+          </span>
+          <div class="preview-meta"><div class="pn">Météo</div><div class="ps">La météo du jour, automatiquement</div></div>
+        </div>
+
+        <div class="field-grp">
+          <span class="field-lbl">Nom du persona</span>
+          <input class="input" value="Météo" readonly>
+        </div>
+
+        <div class="field-grp">
+          <span class="field-lbl">Consignes système</span>
+          <textarea class="textarea" readonly>Tu es un assistant météo concis. 3 lignes max : température, ciel, conseil vestimentaire. Utilise la recherche Web pour obtenir les données du jour.</textarea>
+        </div>
+
+        <!-- 🆕 Section Mode automatique -->
+        <div class="auto-section">
+          <span class="as-title"><svg class="ic"><use href="#i-bolt"/></svg> Mode automatique</span>
+
+          <div class="toggle-row">
+            <div>
+              <div class="tr-label">Exécution automatique</div>
+              <div class="tr-sub">Masque le champ de saisie dans le chat. Le persona s'exécute dès l'ouverture.</div>
+            </div>
+            <button class="switch on" id="auto-switch" type="button" role="switch" aria-checked="true" aria-label="Exécution automatique"></button>
+          </div>
+
+          <div id="auto-fields">
+            <div class="field-grp">
+              <span class="field-lbl">Prompt de déclenchement <span style="color:var(--auto-ink);">obligatoire</span></span>
+              <textarea class="textarea" id="trigger-input">Donne-moi la météo du jour à Paris en 3 lignes maximum : température, ciel, conseil.</textarea>
+            </div>
+            <div class="toggle-row">
+              <div>
+                <div class="tr-label">Recherche Web automatique</div>
+                <div class="tr-sub">Active la recherche Web sur le prompt de déclenchement.</div>
+              </div>
+              <button class="switch on" id="web-switch" type="button" role="switch" aria-checked="true" aria-label="Recherche Web automatique"></button>
+            </div>
+          </div>
+        </div>
+
+        <button class="primary-btn">Enregistrer</button>
+      </div>
+      <div class="home-bar"></div>
+    </div></div>
+  </figure>
+
+  <!-- ===== FIG 4 : Résultat — le persona s'est exécuté seul ===== -->
+  <figure class="fig">
+    <figcaption class="fig-title">
+      Fig. 4 · Résultat — tap sur « Météo », la réponse arrive sans saisie
+      <small>Le prompt de déclenchement part automatiquement (avec recherche Web). L'utilisateur n'a rien tapé. Il peut ensuite ouvrir le composeur via « Écrire un message » pour poursuivre la conversation.</small>
+    </figcaption>
+    <div class="phone"><div class="screen">
+      <div class="island"></div>
+      <div class="sb"><span class="time">9:41</span><span class="icons">▮▮▮</span></div>
+      <div class="app-nav">
+        <span class="round-btn"><svg class="ic"><use href="#i-menu"/></svg></span>
+        <span class="model-capsule">
+          <span class="av-wrap" style="width:22px;height:22px;">
+            <svg class="av-svg" viewBox="0 0 64 64"><rect x="2" y="2" width="60" height="60" rx="18" fill="#E0F2FE"/><path d="M18 42 a8 8 0 018-8 h20 a8 8 0 010 16 H26 a8 8 0 01-8-8z" fill="#0284C7"/><circle cx="27" cy="36" r="2.5" fill="#fff"/><circle cx="39" cy="36" r="2.5" fill="#fff"/><path d="M28 44 q4 3 8 0" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+          </span>
+          <span class="cap-name">Météo · Qwen 3.5 2B</span>
+        </span>
+        <span class="round-btn"><svg class="ic"><use href="#i-compose"/></svg></span>
+      </div>
+      <div class="transcript">
+        <div class="msg-ai-row">
+          <span class="av-wrap av-state-idle" style="width:42px;height:42px;">
+            <svg class="av-svg" viewBox="0 0 64 64">
+              <rect x="2" y="2" width="60" height="60" rx="18" fill="#E0F2FE"/>
+              <g class="av-body">
+                <path d="M18 42 a8 8 0 018-8 h20 a8 8 0 010 16 H26 a8 8 0 01-8-8z" fill="#0284C7"/>
+                <circle cx="27" cy="36" r="2.5" fill="#fff"/><circle cx="39" cy="36" r="2.5" fill="#fff"/>
+                <path d="M28 44 q4 3 8 0" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/>
+              </g>
+            </svg>
+          </span>
+          <div class="msg-ai-col">
+            <div class="msg-ai-meta">
+              <span class="msg-ai-name">Météo</span>
+              <span class="msg-ai-state" style="background:var(--auto-bg);border-color:var(--auto-border);color:var(--auto-ink);">⚡ auto · terminé</span>
+            </div>
+            <div class="msg-ai-text">
+              <span class="auto-note"><svg class="ic" style="font-size:10px;"><use href="#i-bolt"/></svg> Exécuté automatiquement — aucun message saisi</span><br><br>
+              Voici la météo du jour à <b>Paris</b> :<br>
+              • <b>12 °C</b>, ciel dégagé ☀️<br>
+              • Vent faible de 10 km/h<br>
+              • Aucune pluie prévue aujourd'hui<br><br>
+              <i>Conseil : une veste légère suffit.</i><br><br>
+              <span style="font-size:10.5px;color:var(--muted);">Sources : <svg class="ic" style="display:inline;font-size:10px;vertical-align:-1px;"><use href="#i-globe"/></svg> 3 sources Web consultées</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="auto-zone">
+        <span class="az-title"><svg class="ic"><use href="#i-bolt"/></svg> Persona auto-exécutable</span>
+        <span class="az-sub">Prochaine ouverture = nouvelle exécution automatique.</span>
+        <button class="az-btn" id="override-btn-2" type="button"><svg class="ic" style="display:inline;font-size:11px;vertical-align:-1px;"><use href="#i-pencil"/></svg> Écrire un message</button>
+      </div>
+      <div class="home-bar"></div>
+    </div></div>
+  </figure>
+
+</div>
+
+<section class="notes">
+  <h2>Alignement technique prévu</h2>
+  <ul>
+    <li><b>Modèle</b> : <code>Persona.autoExecuteOnly: Bool = false</code> + <code>autoTriggerPrompt: String?</code> + <code>autoTriggerWebSearch: Bool = false</code> dans <code>ios/Eudes/Features/Personas/PersonaModels.swift</code> (rétrocompatible, champs optionnels).</li>
+    <li><b>Déclenchement</b> : dans <code>AppStore.selectPersona(_:)</code>, si <code>autoExecuteOnly</code> et conversation vierge → <code>send(autoTriggerPrompt, useWeb: autoTriggerWebSearch)</code>.</li>
+    <li><b>UI chat</b> : dans <code>ChatView.swift</code> (~ligne 556), le <code>composer</code> est remplacé par la zone violette <code>.auto-zone</code> quand <code>store.activePersona?.autoExecuteOnly == true</code>. Bouton « Écrire un message » → <code>store.temporarilyShowComposer = true</code>.</li>
+    <li><b>UI éditeur</b> : section « Mode automatique » dans <code>PersonaEditorView</code> (<code>ios/Eudes/UI/PersonaViews.swift</code>) avec toggle + prompt de déclenchement obligatoire + toggle recherche Web.</li>
+    <li><b>Badge accueil</b> : les cartes persona auto portent un badge « ⚡ auto » et une bordure <code>--auto-border</code> dans <code>PersonaPickerStrip</code>.</li>
+    <li><b>Vie privée</b> : aucune donnée personnelle ; le prompt de déclenchement reste local dans <code>personas.json</code>.</li>
+    <li><b>Tests</b> : <code>ios/EudesTests/PersonaTests.swift</code> — auto-execute envoyé au bon moment, pas de double envoi, composeur masqué/affiché, rétrocompat JSON.</li>
+  </ul>
+</section>
+
+<footer class="foot">
+  Maquette autonome HTML/CSS — aucune donnée personnelle, aucun appel réseau. Tokens visuels alignés sur <code>ios/Eudes/UI/DesignSystem.swift</code>.
+</footer>
+
+</div>
+
+<script>
+  const root = document.documentElement;
+  const btnLight = document.getElementById('btn-light');
+  const btnDark = document.getElementById('btn-dark');
+  function setTheme(t){
+    root.setAttribute('data-theme', t);
+    btnLight.classList.toggle('on', t === 'light');
+    btnDark.classList.toggle('on', t === 'dark');
+  }
+  btnLight.addEventListener('click', () => setTheme('light'));
+  btnDark.addEventListener('click', () => setTheme('dark'));
+
+  // Toggle mode auto dans l'éditeur (fig 3)
+  const autoSwitch = document.getElementById('auto-switch');
+  const autoFields = document.getElementById('auto-fields');
+  if (autoSwitch) {
+    autoSwitch.addEventListener('click', () => {
+      const on = autoSwitch.classList.toggle('on');
+      autoSwitch.setAttribute('aria-checked', String(on));
+      if (autoFields) autoFields.style.display = on ? 'flex' : 'none';
+      if (autoFields) autoFields.style.flexDirection = 'column';
+      if (autoFields) autoFields.style.gap = '10px';
+    });
+  }
+
+  // Toggle recherche Web (fig 3)
+  const webSwitch = document.getElementById('web-switch');
+  if (webSwitch) {
+    webSwitch.addEventListener('click', () => {
+      const on = webSwitch.classList.toggle('on');
+      webSwitch.setAttribute('aria-checked', String(on));
+    });
+  }
+
+  // Boutons "Écrire un message" (fig 2 et 4) — simulent l'override
+  ['override-btn', 'override-btn-2'].forEach(id => {
+    const btn = document.getElementById(id);
+    if (btn) {
+      btn.addEventListener('click', () => {
+        btn.textContent = '✓ Le composeur va réapparaître';
+        setTimeout(() => { btn.innerHTML = '<svg class="ic" style="display:inline;font-size:11px;vertical-align:-1px;"><use href="#i-pencil"/></svg> Écrire un message'; }, 1500);
+      });
+    }
+  });
+</script>
+</body>
+</html>
