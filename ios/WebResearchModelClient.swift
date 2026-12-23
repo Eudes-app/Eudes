@@ -34,6 +34,21 @@ protocol WebResearchModelClient: Sendable {
     func turn(profile: ServerProfile, key: String, model: String,
               messages: [ChatMessage], systemPrompt: String, temperature: Double,
               maxTokens: Int?, exchanges: [WebToolExchange]) async throws -> WebResearchTurn
+    func turn(profile: ServerProfile, key: String, model: String,
+              messages: [ChatMessage], systemPrompt: String, temperature: Double,
+              maxTokens: Int?, exchanges: [WebToolExchange],
+              sessionID: String?) async throws -> WebResearchTurn
+}
+
+extension WebResearchModelClient {
+    func turn(profile: ServerProfile, key: String, model: String,
+              messages: [ChatMessage], systemPrompt: String, temperature: Double,
+              maxTokens: Int?, exchanges: [WebToolExchange],
+              sessionID: String?) async throws -> WebResearchTurn {
+        try await turn(profile: profile, key: key, model: model, messages: messages,
+                       systemPrompt: systemPrompt, temperature: temperature,
+                       maxTokens: maxTokens, exchanges: exchanges)
+    }
 }
 
 protocol WebResearchModelTransport: Sendable {
@@ -51,10 +66,19 @@ struct LocalWebResearchModelClient: WebResearchModelClient {
     func turn(profile: ServerProfile, key: String, model: String,
               messages: [ChatMessage], systemPrompt: String, temperature: Double,
               maxTokens: Int?, exchanges: [WebToolExchange]) async throws -> WebResearchTurn {
+        try await turn(profile: profile, key: key, model: model, messages: messages,
+                       systemPrompt: systemPrompt, temperature: temperature,
+                       maxTokens: maxTokens, exchanges: exchanges, sessionID: nil)
+    }
+
+    func turn(profile: ServerProfile, key: String, model: String,
+              messages: [ChatMessage], systemPrompt: String, temperature: Double,
+              maxTokens: Int?, exchanges: [WebToolExchange],
+              sessionID: String?) async throws -> WebResearchTurn {
         try Task.checkCancellation()
         let request = try Self.request(profile: profile, key: key, model: model,
             messages: messages, systemPrompt: systemPrompt, temperature: temperature,
-            maxTokens: maxTokens, exchanges: exchanges)
+            maxTokens: maxTokens, exchanges: exchanges, sessionID: sessionID)
         let (data, response) = try await transport.response(for: request)
         try Task.checkCancellation()
         guard data.count <= Self.maximumResponseBytes else { throw EudesError.responseTooLarge }
@@ -64,12 +88,14 @@ struct LocalWebResearchModelClient: WebResearchModelClient {
 
     static func request(profile: ServerProfile, key: String, model: String,
                         messages: [ChatMessage], systemPrompt: String, temperature: Double,
-                        maxTokens: Int?, exchanges: [WebToolExchange]) throws -> URLRequest {
+                        maxTokens: Int?, exchanges: [WebToolExchange],
+                        sessionID: String? = nil) throws -> URLRequest {
         guard !profile.isApple else { throw WebResearchModelError.unsupportedTools }
         let callIDs = exchanges.flatMap { $0.assistant.calls.map(\.id) }
         guard Set(callIDs).count == callIDs.count else { throw EudesError.invalidResponse }
         var request = try LocalAPIClient.completionRequest(profile: profile, key: key, model: model,
-            messages: messages, systemPrompt: systemPrompt, temperature: temperature, maxTokens: maxTokens)
+            messages: messages, systemPrompt: systemPrompt, temperature: temperature, maxTokens: maxTokens,
+            sessionID: sessionID)
         guard let data = request.httpBody,
               var body = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw EudesError.invalidResponse
@@ -268,6 +294,9 @@ struct LocalWebResearchModelClient: WebResearchModelClient {
             if [400, 422].contains(status) {
                 if LocalAPIClient.isContextExceeded(data) { throw EudesError.contextExceeded }
                 if explicitlyRejectsTools(data) { throw WebResearchModelError.unsupportedTools }
+                if let code = LocalAPIClient.structuredErrorCode(data) {
+                    DiagnosticLog.log(.server, "HTTP \(status) (\(code))", level: .error)
+                }
             }
             throw EudesError.server(status)
         }

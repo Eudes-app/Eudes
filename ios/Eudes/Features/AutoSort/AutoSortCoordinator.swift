@@ -91,7 +91,8 @@ final class AutoSortCoordinator: ObservableObject {
             return
         }
         guard let classifier = makeClassifier() else {
-            state = .error(AutoSortError.noModel.errorDescription ?? "")
+            DiagnosticLog.record(AutoSortError.noModel, context: "rangement automatique")
+            state = .error(AutoSortError.noModel.errorDescription ?? "Choisis d’abord un modèle actif.")
             return
         }
         state = .analyzing
@@ -143,7 +144,9 @@ final class AutoSortCoordinator: ObservableObject {
             }
         } catch {
             guard analysisID == operationID else { return }
-            state = .error(error.localizedDescription)
+            DiagnosticLog.record(error, context: "rangement automatique")
+            let message = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+            state = .error(message.isEmpty ? (AutoSortError.analysisFailed.errorDescription ?? "Le modèle n’a pas renvoyé de plan exploitable. Réessaie.") : message)
         }
     }
 
