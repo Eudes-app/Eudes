@@ -2,7 +2,28 @@
 
 ## Développement
 
-Workflow GitHub par défaut : à chaque pull request ouverte, synchronisée ou repassée en « ready for review », la CI lance les tests Python puis la suite XCTest complète sur un runner macOS hébergé par GitHub (`ios.yml`). Les brouillons ne déclenchent rien. Une CI en échec bloque la fusion si le check est requis ; pour un incident de runner, relancer les jobs concernés. Les demandes de changements d’une review sont bloquantes via les protections de branche.
+Workflow GitHub par défaut : à chaque pull request ouverte, synchronisée ou repassée en « ready for review », la CI lance les tests Python, la suite XCTest complète puis les tests UI Maestro sur un unique runner macOS hébergé par GitHub (`ios.yml`). Les brouillons ne déclenchent rien. Sur `merge_group`, seule la suite XCTest est exécutée (Maestro est sauté pour garder la merge queue rapide). Une CI en échec bloque la fusion si le check est requis. Les demandes de changements d’une review sont bloquantes via les protections de branche.
+
+### Relances CI et diagnostic des annulations
+
+Pour relancer un job échoué ou annulé (incident de runner, contrainte de capacité), utiliser la commande GitHub CLI en espaçant les tentatives plutôt que de pousser des commits artificiels (`<!-- relance CI -->`) qui relancent toute la CI et saturent les runners :
+
+```bash
+gh run rerun <run-id> --job <job-id>
+```
+
+En cas d’annulation ou d’échec suspect sur un runner macOS `xcode-27`, relever et consigner :
+- les annotations GitHub Actions du run (notamment `not acquired` ou `capacity constraints`) ;
+- la version d’image du runner (`ImageOS` / `ImageVersion`) et le contenu de `environment.log` présents dans l’artefact `ios-test-logs-*`.
+
+### Mutualisation XCTest et Maestro
+
+XCTest et Maestro s’exécutent séquentiellement dans le même job `iOS tests` (`ios.yml`) afin de réutiliser le build `DerivedData` et le simulateur déjà démarré, et de diviser par deux la consommation simultanée de runners `xcode-27`.
+
+Dans un premier temps, l’étape Maestro reste **non bloquante** (`continue-on-error: true`, avec avertissement et artefact `maestro-ui-screenshots-*`). Les critères qui justifieraient de la rendre bloquante sont :
+- un taux de faux positifs nul ou négligeable sur au moins 20 runs consécutifs sur `pull_request` ;
+- un temps d’exécution maîtrisé (installation + scénarios sous 5 minutes) ;
+- des diagnostics exploitables et reproductibles en cas d’échec (rapport JUnit et captures disponibles sans bruit de démarrage du driver).
 
 Deux caches accélèrent ce parcours : la tranche simulateur de llama.cpp (`ios/Packages/EudesLlama/Artifacts`) et `build/DerivedData`. GitHub limite un cache créé par une pull request à sa propre référence de fusion : une PR ne peut donc pas réutiliser le cache d’une autre. `ios-cache.yml` s’exécute à chaque fusion sur `main` qui touche les fichiers iOS et publie ces deux caches sur la branche par défaut, que toute PR restaure. Sur `ios.yml`, `build/DerivedData` est restauré en lecture seule (`actions/cache/restore`) afin d’éviter d’encombrer le quota de 10 Go du cache à chaque push ; `tools/restore_git_mtimes.py` normalise les dates de modification des sources d’après Git afin que `xcodebuild` ne recompile que les fichiers modifiés, et `tools/test-ios.sh` chevauche le démarrage du simulateur avec `build-for-testing` avant de lancer `test-without-building`. En CI, `LLAMA_BUILD_SLICES=simulator` ne compile que la tranche simulateur, la seule chargée par les tests ; la tranche appareil reste produite par défaut pour les builds locaux et exigée par `tools/build-device.sh`. La technique est inspirée de [l’optimisation de la CI de llama.cpp](https://huggingface.co/blog/ggml-org/llama-cpp-ci-buckets).
 
@@ -40,7 +61,7 @@ En cas de défaut constaté, retirer `validé iPhone` et rouvrir la review ; une
 
 ## Compilation et livraison
 
-`build-ipa.yml` reste autonome : déclenché manuellement ou sur tag `v*`, il réserve les numéros de livraison via `tools/delivery_version.py` (branche orpheline `eudes-delivery-versions`, indépendante de tout projet) et produit un IPA non signé. Rien à détacher.
+`build-ipa.yml` reste autonome : déclenché manuellement ou sur tag `v*`, il réserve les numéros de livraison sur `ubuntu-latest` via `tools/delivery_version.py` (branche orpheline `eudes-delivery-versions`, indépendante de tout projet) puis produit un IPA non signé sur `xcode-27`. Rien à détacher.
 
 La fusion se fait via l’interface GitHub (bouton Merge) une fois la CI verte, sous réserve des protections de branche. Une automation dédiée existe aussi : le workflow `merge-pr.yml` (`workflow_dispatch`, entrée `pr_number`) vérifie que la PR est ouverte, non brouillon, issue du dépôt (pas d’un fork), mergeable, et que les checks requis de `main` sont au vert sur le commit head ; il fusionne alors en merge commit sans contourner la protection de branche, puis pose un commentaire d’audit neutre (numéro de run, commit de merge, horodatage). Un agent IA peut lancer ce workflow pour une PR à la fois, sans confirmation humaine préalable, dès que la PR est ouverte, non brouillon, mergeable et que les checks requis sont au vert sur le commit head (voir `AGENTS.md`) ; aucun autre dispatch de workflow n’est autorisé aux agents.
 
