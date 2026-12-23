@@ -256,4 +256,3 @@ Une **permission supplémentaire**, prévue par la section 7 de la GPL, autorise
 
 Le texte de la licence et celui de cette permission accompagnent l'application, et les licences des modèles et des composants tiers embarqués sont réunies dans `ios/Eudes/Resources/Licenses/`.
 
-<!-- CI retry -->
