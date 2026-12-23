@@ -38,3 +38,5 @@ Format : version marketing (numéro de build). Les numéros sont alloués par `t
 - Distribution hors App Store par sideloading ; licence **GNU GPL v3** avec une permission supplémentaire au sens de la section 7 pour les magasins d'applications.
 - Compilation et tests sur des runners macOS hébergés par GitHub, sans runner auto-hébergé.
 - Le développement antérieur à cette publication s'est fait dans un dépôt privé ; son journal n'est pas publié.
+
+<!-- relance CI -->
