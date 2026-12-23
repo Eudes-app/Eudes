@@ -117,6 +117,7 @@
 		A16500000000000000000001 /* Eudes/Services/ConversationExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A16500000000000000000002 /* Eudes/Services/ConversationExport.swift */; };
 		A16500000000000000000003 /* Eudes/UI/ConversationExportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A16500000000000000000004 /* Eudes/UI/ConversationExportView.swift */; };
 		A16500000000000000000005 /* EudesTests/ConversationExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A16500000000000000000006 /* EudesTests/ConversationExportTests.swift */; };
+		D608C200C72F1D8683B17CBA /* Eudes/Core/SendReceipt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 683C57452729AFE5F15AC6F5 /* Eudes/Core/SendReceipt.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -263,6 +264,7 @@
 		A16500000000000000000002 /* Eudes/Services/ConversationExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/ConversationExport.swift; sourceTree = SOURCE_ROOT; };
 		A16500000000000000000004 /* Eudes/UI/ConversationExportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/UI/ConversationExportView.swift; sourceTree = SOURCE_ROOT; };
 		A16500000000000000000006 /* EudesTests/ConversationExportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EudesTests/ConversationExportTests.swift; sourceTree = SOURCE_ROOT; };
+		683C57452729AFE5F15AC6F5 /* Eudes/Core/SendReceipt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Core/SendReceipt.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -314,7 +316,8 @@
 			children = (
 				D8FA2F47F3E7EC43D47ECE54 /* Eudes/App/AppStore.swift */,
 				9646756F4666B1E84E589420 /* Eudes/App/EudesApp.swift */,
-			);
+			
+				683C57452729AFE5F15AC6F5 /* Eudes/Core/SendReceipt.swift */,);
 			name = App;
 			sourceTree = "<group>";
 		};
@@ -599,7 +602,8 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-			);
+			
+				D608C200C72F1D8683B17CBA /* Eudes/Core/SendReceipt.swift in Sources */,);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		F9187E824FE171A6F0EFAE28 /* Resources */ = {
