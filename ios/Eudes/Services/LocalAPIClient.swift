@@ -145,9 +145,25 @@ protocol EudesAPIClient {
                 maxTokens: Int?, onText: @escaping @MainActor (String) -> Void,
                 onReasoning: @escaping @MainActor (String) -> Void,
                 onUsage: @escaping @MainActor (TokenUsage) -> Void) async throws
+    func streamWithReasoning(profile: ServerProfile, key: String, model: String,
+                messages: [ChatMessage], systemPrompt: String, temperature: Double,
+                maxTokens: Int?, sessionID: String?,
+                onText: @escaping @MainActor (String) -> Void,
+                onReasoning: @escaping @MainActor (String) -> Void,
+                onUsage: @escaping @MainActor (TokenUsage) -> Void) async throws
 }
 
 extension EudesAPIClient {
+    func streamWithReasoning(profile: ServerProfile, key: String, model: String,
+                messages: [ChatMessage], systemPrompt: String, temperature: Double,
+                maxTokens: Int?, sessionID: String?,
+                onText: @escaping @MainActor (String) -> Void,
+                onReasoning: @escaping @MainActor (String) -> Void,
+                onUsage: @escaping @MainActor (TokenUsage) -> Void) async throws {
+        try await streamWithReasoning(profile: profile, key: key, model: model, messages: messages,
+                                      systemPrompt: systemPrompt, temperature: temperature, maxTokens: maxTokens,
+                                      onText: onText, onReasoning: onReasoning, onUsage: onUsage)
+    }
     func streamWithReasoning(profile: ServerProfile, key: String, model: String,
                 messages: [ChatMessage], systemPrompt: String, temperature: Double,
                 maxTokens: Int?, onText: @escaping @MainActor (String) -> Void,
@@ -290,16 +306,38 @@ struct LocalAPIClient: EudesAPIClient {
         return try ModelCatalog.decode(data)
     }
 
+    /// OpenCode Go requires a stable per-conversation `x-opencode-session` header
+    /// for routing and prompt caching on generation endpoints. Never send it to
+    /// other hosts or over cleartext HTTP.
+    static func isOpenCodeOrigin(_ url: URL?) -> Bool {
+        url?.scheme?.lowercased() == "https" && url?.host?.lowercased() == "opencode.ai"
+    }
+
+    private static func normalizedOpenCodeSessionID(_ raw: String?) -> String {
+        if let raw {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty, trimmed.utf8.count <= 128,
+               !trimmed.utf8.contains(where: { $0 < 0x20 || $0 == 0x7f }) {
+                return trimmed
+            }
+        }
+        return UUID().uuidString.lowercased()
+    }
+
     /// Builds the payload without opening a session or performing any network I/O.
     static func completionRequest(profile: ServerProfile, key: String, model: String,
                                   messages: [ChatMessage], systemPrompt: String,
-                                  temperature: Double, maxTokens: Int?, includeUsage: Bool = false) throws -> URLRequest {
+                                  temperature: Double, maxTokens: Int?, includeUsage: Bool = false,
+                                  sessionID: String? = nil) throws -> URLRequest {
         guard !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw EudesError.noModel }
         var request = try Self.request(profile: profile, key: key, route: profile.protocolKind.route)
         request.httpMethod = "POST"
         request.timeoutInterval = 120
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if Self.isOpenCodeOrigin(request.url) {
+            request.setValue(Self.normalizedOpenCodeSessionID(sessionID), forHTTPHeaderField: "x-opencode-session")
+        }
         var wireMessages: [[String: Any]] = []
         if !systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { wireMessages.append(["role": "system", "content": systemPrompt]) }
         let complete = messages.filter { $0.state == .complete }
@@ -398,15 +436,26 @@ struct LocalAPIClient: EudesAPIClient {
                 maxTokens: Int?, onText: @escaping @MainActor (String) -> Void,
                 onReasoning: @escaping @MainActor (String) -> Void,
                 onUsage: @escaping @MainActor (TokenUsage) -> Void) async throws {
+        try await streamWithReasoning(profile: profile, key: key, model: model, messages: messages,
+            systemPrompt: systemPrompt, temperature: temperature, maxTokens: maxTokens,
+            sessionID: nil, onText: onText, onReasoning: onReasoning, onUsage: onUsage)
+    }
+
+    func streamWithReasoning(profile: ServerProfile, key: String, model: String,
+                messages: [ChatMessage], systemPrompt: String, temperature: Double,
+                maxTokens: Int?, sessionID: String?,
+                onText: @escaping @MainActor (String) -> Void,
+                onReasoning: @escaping @MainActor (String) -> Void,
+                onUsage: @escaping @MainActor (TokenUsage) -> Void) async throws {
         try await streamResponse(profile: profile, key: key, model: model, messages: messages,
             systemPrompt: systemPrompt, temperature: temperature, maxTokens: maxTokens,
-            recoverable: false, onCreated: { _ in }, onText: onText,
+            recoverable: false, sessionID: sessionID, onCreated: { _ in }, onText: onText,
             onReasoning: onReasoning, onUsage: onUsage)
     }
 
     fileprivate func streamResponse(profile: ServerProfile, key: String, model: String,
                 messages: [ChatMessage], systemPrompt: String, temperature: Double,
-                maxTokens: Int?, recoverable: Bool,
+                maxTokens: Int?, recoverable: Bool, sessionID: String? = nil,
                 onCreated: @escaping @MainActor (String) throws -> Void,
                 onText: @escaping @MainActor (String) -> Void,
                 onReasoning: @escaping @MainActor (String) -> Void,
@@ -420,7 +469,8 @@ struct LocalAPIClient: EudesAPIClient {
                 temperature: temperature, maxTokens: maxTokens)
         } else {
             request = try Self.completionRequest(profile: profile, key: key, model: model,
-                messages: messages, systemPrompt: systemPrompt, temperature: temperature, maxTokens: maxTokens, includeUsage: requestUsage)
+                messages: messages, systemPrompt: systemPrompt, temperature: temperature, maxTokens: maxTokens,
+                includeUsage: requestUsage, sessionID: sessionID)
         }
         let delegate = NoRedirectDelegate()
         let session = URLSession(configuration: controlConfiguration ?? Self.generationConfiguration(), delegate: delegate, delegateQueue: nil)
@@ -435,6 +485,9 @@ struct LocalAPIClient: EudesAPIClient {
                     body.append(byte)
                 }
                 if Self.isContextExceeded(body) { throw EudesError.contextExceeded }
+                if let code = Self.structuredErrorCode(body) {
+                    DiagnosticLog.log(.server, "HTTP \(http.statusCode) (\(code))", level: .error)
+                }
             }
             try Self.check(response)
         }
@@ -599,6 +652,31 @@ struct LocalAPIClient: EudesAPIClient {
               let error = root["error"] as? [String: Any],
               let code = error["code"] as? String else { return false }
         return code == "context_length_exceeded"
+    }
+
+    /// Extracts only a short structured error identifier (`code` or `type`) from a
+    /// 400/422 JSON payload for diagnostic logging. Free-form `message` text is
+    /// never read or logged.
+    static func structuredErrorCode(_ data: Data) -> String? {
+        guard data.count <= 65_536,
+              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        let error = root["error"] as? [String: Any]
+        let candidates: [Any?] = [error?["code"], error?["type"], root["code"], root["type"]]
+        for case let raw as String in candidates {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if isSafeErrorIdentifier(trimmed), trimmed.lowercased() != "error" {
+                return trimmed
+            }
+        }
+        return nil
+    }
+
+    private static func isSafeErrorIdentifier(_ value: String) -> Bool {
+        guard !value.isEmpty, value.utf8.count <= 64 else { return false }
+        return value.utf8.allSatisfy {
+            (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0)
+                || $0 == 45 || $0 == 46 || $0 == 95
+        }
     }
 }
 
