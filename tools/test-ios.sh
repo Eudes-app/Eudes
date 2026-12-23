@@ -36,6 +36,7 @@ mkdir -p "$results_dir" "$screenshots_dir"
     xcrun --sdk iphonesimulator --show-sdk-version
     printf 'Revision: '
     git rev-parse HEAD
+    printf 'Runner image: %s (%s)\n' "${ImageOS:-local}" "${ImageVersion:-local}"
     printf 'llama.cpp slices: %s\n' "${LLAMA_BUILD_SLICES:-all}"
 } | tee "$results_dir/environment.log"
 
@@ -76,9 +77,10 @@ print(f'Simulator: {device["name"]} ({device["udid"]})', file=sys.stderr)
 PY
 
 read -r simulator_id simulator_state < "$results_dir/destination.txt"
+printf '%s\n' "$simulator_id" > "$repo_root/build/test-results/simulator-id.txt"
 
 cleanup() {
-    if [[ "${CI:-}" == "true" && -n "${simulator_id:-}" ]]; then
+    if [[ "${CI:-}" == "true" && "${EUDES_KEEP_SIMULATOR_BOOTED:-0}" != "1" && -n "${simulator_id:-}" ]]; then
         xcrun simctl shutdown "$simulator_id" >/dev/null 2>&1 || true
     fi
 }

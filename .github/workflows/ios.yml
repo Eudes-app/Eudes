@@ -45,7 +45,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: |
-          if git diff --name-only "$BASE...$HEAD" | grep -qE '^(ios/|tools/(test-ios|prepare-llama-simulator|build-device)\.sh|tools/(ci_screenshots|restore_git_mtimes)\.py|\.github/workflows/ios\.yml)'; then
+          if git diff --name-only "$BASE...$HEAD" | grep -qE '^(ios/|\.maestro/|tools/(test-ios|prepare-llama-simulator|build-device)\.sh|tools/(ci_screenshots|restore_git_mtimes)\.py|\.github/workflows/ios\.yml)'; then
             echo "ios_changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "ios_changed=false" >> "$GITHUB_OUTPUT"
@@ -100,7 +100,64 @@ jobs:
 
       - name: Run the complete XCTest suite
         if: steps.changed.outputs.ios_changed == 'true'
+        env:
+          EUDES_KEEP_SIMULATOR_BOOTED: ${{ github.event_name == 'pull_request' && '1' || '0' }}
         run: bash tools/test-ios.sh
+
+      # Maestro réutilise le build et le simulateur déjà démarrés par XCTest
+      # afin de diviser par deux la consommation de runners xcode-27 (issue #195).
+      # Exécuté uniquement sur pull_request (jamais sur merge_group) et non
+      # bloquant dans un premier temps.
+      - name: Install Maestro
+        if: github.event_name == 'pull_request' && steps.changed.outputs.ios_changed == 'true'
+        continue-on-error: true
+        run: |
+          curl -Ls "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Run Maestro UI tests (non-blocking)
+        if: github.event_name == 'pull_request' && steps.changed.outputs.ios_changed == 'true'
+        continue-on-error: true
+        env:
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: "300000"
+          MAESTRO_CLI_NO_ANALYTICS: "1"
+        run: |
+          SIM_ID="$(cat build/test-results/simulator-id.txt)"
+          APP_PATH="build/DerivedData/Build/Products/Debug-iphonesimulator/Eudes.app"
+          test -d "$APP_PATH"
+          xcrun simctl install "$SIM_ID" "$APP_PATH"
+          mkdir -p build/maestro-results
+          set +e
+          maestro --udid "$SIM_ID" test .maestro/ \
+            --format junit \
+            --output build/maestro-results/report.xml \
+            --debug-output build/maestro-results/debug
+          STATUS=$?
+          set -e
+          find . -maxdepth 2 -name "*.png" -exec mv {} build/maestro-results/ \;
+          if [ -d "$HOME/.maestro/tests" ]; then
+            cp -R "$HOME/.maestro/tests" build/maestro-results/maestro-logs || true
+          fi
+          if [ "$STATUS" -ne 0 ]; then
+            echo "::warning title=Maestro UI tests::Maestro a échoué (code $STATUS). Étape non bloquante — consulter l'artefact maestro-ui-screenshots."
+          fi
+          exit "$STATUS"
+
+      - name: Shut down iOS Simulator
+        if: always() && github.event_name == 'pull_request' && steps.changed.outputs.ios_changed == 'true'
+        run: |
+          if [ -f build/test-results/simulator-id.txt ]; then
+            xcrun simctl shutdown "$(cat build/test-results/simulator-id.txt)" >/dev/null 2>&1 || true
+          fi
+
+      - name: Upload Maestro screenshots and logs
+        if: always() && github.event_name == 'pull_request' && steps.changed.outputs.ios_changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: maestro-ui-screenshots-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/maestro-results/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload test logs
         if: always() && steps.changed.outputs.ios_changed == 'true'
