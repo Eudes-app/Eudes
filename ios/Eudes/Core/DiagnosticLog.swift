@@ -294,6 +294,9 @@ extension DiagnosticLog {
         case let error as ImageAttachmentError:
             return DiagnosticFault(category: .generation, label: String(describing: error),
                                    detail: error.localizedDescription, level: .error)
+        case let error as AutoSortError:
+            return DiagnosticFault(category: .generation, label: String(describing: error),
+                                   detail: error.localizedDescription, level: .warning)
         case let error as PocketTTSError:
             return DiagnosticFault(category: .voice, label: String(describing: error),
                                    detail: error.localizedDescription, level: .error)

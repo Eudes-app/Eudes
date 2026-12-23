@@ -659,6 +659,67 @@ final class ResponsesTests: XCTestCase {
         XCTAssertNil(try body(profile, flash)["reasoning_effort"])
     }
 
+    func testOpenCodeSessionHeaderScopedToOpenCodeHTTPS() throws {
+        let openCodeGo = ServerProfile(baseURL: "https://opencode.ai/zen/go/v1", model: "deepseek-v4.1-flash")
+        let session = "11111111-2222-4333-8444-555555555555"
+        let first = try LocalAPIClient.completionRequest(profile: openCodeGo, key: "", model: openCodeGo.model,
+            messages: [ChatMessage(role: .user, text: "Bonjour")], systemPrompt: "", temperature: 0.7, maxTokens: nil,
+            sessionID: session)
+        let second = try LocalAPIClient.completionRequest(profile: openCodeGo, key: "", model: openCodeGo.model,
+            messages: [ChatMessage(role: .user, text: "Suite")], systemPrompt: "", temperature: 0.7, maxTokens: nil,
+            sessionID: session)
+        XCTAssertEqual(first.value(forHTTPHeaderField: "x-opencode-session"), session)
+        XCTAssertEqual(second.value(forHTTPHeaderField: "x-opencode-session"), session)
+
+        let autoA = try LocalAPIClient.completionRequest(profile: openCodeGo, key: "", model: openCodeGo.model,
+            messages: [], systemPrompt: "", temperature: 0.7, maxTokens: nil)
+        let autoB = try LocalAPIClient.completionRequest(profile: openCodeGo, key: "", model: openCodeGo.model,
+            messages: [], systemPrompt: "", temperature: 0.7, maxTokens: nil)
+        let headerA = try XCTUnwrap(autoA.value(forHTTPHeaderField: "x-opencode-session"))
+        let headerB = try XCTUnwrap(autoB.value(forHTTPHeaderField: "x-opencode-session"))
+        XCTAssertNotNil(UUID(uuidString: headerA))
+        XCTAssertNotNil(UUID(uuidString: headerB))
+        XCTAssertNotEqual(headerA, headerB)
+
+        let badSession = try LocalAPIClient.completionRequest(profile: openCodeGo, key: "", model: openCodeGo.model,
+            messages: [], systemPrompt: "", temperature: 0.7, maxTokens: nil, sessionID: "bad\r\nheader")
+        let fallback = try XCTUnwrap(badSession.value(forHTTPHeaderField: "x-opencode-session"))
+        XCTAssertNotNil(UUID(uuidString: fallback))
+
+        var cleartextOpenCode = ServerProfile(baseURL: "http://opencode.ai/zen/go/v1", model: "deepseek-v4.1-flash")
+        cleartextOpenCode.allowsHTTP = true
+        let cleartextReq = try LocalAPIClient.completionRequest(profile: cleartextOpenCode, key: "", model: cleartextOpenCode.model,
+            messages: [], systemPrompt: "", temperature: 0.7, maxTokens: nil, sessionID: session)
+        XCTAssertNil(cleartextReq.value(forHTTPHeaderField: "x-opencode-session"))
+
+        for otherURL in ["https://api.openai.com/v1", "https://opencode.ai.example.com/v1", "https://example.com/v1"] {
+            let other = ServerProfile(baseURL: otherURL, model: "alpha")
+            let req = try LocalAPIClient.completionRequest(profile: other, key: "", model: "alpha",
+                messages: [], systemPrompt: "", temperature: 0.7, maxTokens: nil, sessionID: session)
+            XCTAssertNil(req.value(forHTTPHeaderField: "x-opencode-session"), "Unexpected header for \(otherURL)")
+        }
+    }
+
+    func testStructuredErrorCodeExtractsOnlySafeIdentifiers() {
+        XCTAssertEqual(
+            LocalAPIClient.structuredErrorCode(Data(#"{"type":"error","error":{"type":"MissingSessionID","message":"secret prompt"}}"#.utf8)),
+            "MissingSessionID"
+        )
+        XCTAssertEqual(
+            LocalAPIClient.structuredErrorCode(Data(#"{"error":{"type":"invalid_request_error","code":"unsupported_parameter","message":"secret"}}"#.utf8)),
+            "unsupported_parameter"
+        )
+        XCTAssertEqual(
+            LocalAPIClient.structuredErrorCode(Data(#"{"error":{"type":"invalid_request_error"}}"#.utf8)),
+            "invalid_request_error"
+        )
+        XCTAssertNil(LocalAPIClient.structuredErrorCode(Data(#"{"type":"error","message":"free form error"}"#.utf8)))
+        XCTAssertNil(LocalAPIClient.structuredErrorCode(Data(#"{"error":{"code":"contains spaces"}}"#.utf8)))
+        XCTAssertNil(LocalAPIClient.structuredErrorCode(Data(#"{"error":{"code":"https://example.com"}}"#.utf8)))
+        XCTAssertNil(LocalAPIClient.structuredErrorCode(Data("{\"error\":{\"code\":\"\(String(repeating: "a", count: 65))\"}}".utf8)))
+        XCTAssertNil(LocalAPIClient.structuredErrorCode(Data("not json".utf8)))
+    }
+
 }
 
 private final class ResponsesURLStub: URLProtocol {

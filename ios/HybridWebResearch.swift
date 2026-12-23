@@ -30,6 +30,7 @@ struct HybridWebResearch {
     func prepare(profile: ServerProfile, key: String, model: String, messages: [ChatMessage],
                  systemPrompt: String, temperature: Double, maxTokens: Int?,
                  maximumToolCalls: Int = WebResearchBudget.defaultMaximumCalls,
+                 sessionID: String? = nil,
                  onSearchAttempt: @escaping WebSearchAttemptObserver = {},
                  onTrace: @escaping @MainActor @Sendable (WebResearchTrace) -> Void = { _ in }) async throws -> WebSearchContext? {
         if profile.isApple {
@@ -44,6 +45,7 @@ struct HybridWebResearch {
             let context = try await collect(profile: profile, key: key, model: model, messages: messages,
                 systemPrompt: systemPrompt, temperature: temperature, maxTokens: maxTokens,
                 maximumToolCalls: WebResearchBudget.normalized(maximumToolCalls),
+                sessionID: sessionID,
                 trace: &trace, onSearchAttempt: onSearchAttempt, onTrace: onTrace)
             try Task.checkCancellation()
             trace.state = .completed
@@ -67,6 +69,7 @@ struct HybridWebResearch {
     private func collect(profile: ServerProfile, key: String, model: String, messages: [ChatMessage],
                          systemPrompt: String, temperature: Double, maxTokens: Int?,
                          maximumToolCalls: Int,
+                         sessionID: String?,
                          trace: inout WebResearchTrace,
                          onSearchAttempt: @escaping WebSearchAttemptObserver,
                          onTrace: @MainActor @Sendable (WebResearchTrace) -> Void) async throws -> WebSearchContext? {
@@ -126,7 +129,7 @@ struct HybridWebResearch {
                 await onTrace(trace)
                 turn = try await modelClient.turn(profile: profile, key: key, model: model,
                     messages: history, systemPrompt: instructions, temperature: temperature,
-                    maxTokens: maxTokens, exchanges: exchanges)
+                    maxTokens: maxTokens, exchanges: exchanges, sessionID: sessionID)
             } catch EudesError.contextExceeded {
                 try Task.checkCancellation()
                 guard !context.sources.isEmpty else { throw EudesError.contextExceeded }
