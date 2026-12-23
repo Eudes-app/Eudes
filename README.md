@@ -255,3 +255,5 @@ Eudes est distribué sous **GNU General Public License, version 3** — ni « ou
 Une **permission supplémentaire**, prévue par la section 7 de la GPL, autorise en plus la distribution de l'application par les magasins d'applications (App Store, TestFlight) : voir [LICENSE-EXCEPTIONS.md](LICENSE-EXCEPTIONS.md). Elle ajoute un droit, ne retire rien, et chacun peut la retirer de sa propre copie.
 
 Le texte de la licence et celui de cette permission accompagnent l'application, et les licences des modèles et des composants tiers embarqués sont réunies dans `ios/Eudes/Resources/Licenses/`.
+
+<!-- retry -->
