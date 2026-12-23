@@ -119,6 +119,8 @@
 		A16500000000000000000005 /* EudesTests/ConversationExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A16500000000000000000006 /* EudesTests/ConversationExportTests.swift */; };
 		07A1CF58E60E837AE7E22E96 /* ios/Eudes/Core/ConversationBranch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9286D15566870AD6C7589D28 /* ios/Eudes/Core/ConversationBranch.swift */; };
 		47386125AABEF29BEF94445C /* ios/EudesTests/ConversationBranchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69167C2CEA394F533F2BA5C3 /* ios/EudesTests/ConversationBranchTests.swift */; };
+		00F5956762F810E0A4F2223E /* ios/Eudes/Core/ConversationBranch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E09E88763399BE9F66339B2 /* ios/Eudes/Core/ConversationBranch.swift */; };
+		031A1DBDC3EF5B0E2B31BBBA /* ios/EudesTests/ConversationBranchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EAE2C7ED3B71A5C875A4114 /* ios/EudesTests/ConversationBranchTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -267,6 +269,8 @@
 		A16500000000000000000006 /* EudesTests/ConversationExportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EudesTests/ConversationExportTests.swift; sourceTree = SOURCE_ROOT; };
 		9286D15566870AD6C7589D28 /* ios/Eudes/Core/ConversationBranch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ios/Eudes/Core/ConversationBranch.swift; sourceTree = SOURCE_ROOT; };
 		69167C2CEA394F533F2BA5C3 /* ios/EudesTests/ConversationBranchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ios/EudesTests/ConversationBranchTests.swift; sourceTree = SOURCE_ROOT; };
+		3E09E88763399BE9F66339B2 /* ios/Eudes/Core/ConversationBranch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ios/Eudes/Core/ConversationBranch.swift; sourceTree = SOURCE_ROOT; };
+		4EAE2C7ED3B71A5C875A4114 /* ios/EudesTests/ConversationBranchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ios/EudesTests/ConversationBranchTests.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -697,6 +701,7 @@
 				A16500000000000000000001 /* Eudes/Services/ConversationExport.swift in Sources */,
 				A16500000000000000000003 /* Eudes/UI/ConversationExportView.swift in Sources */,
 			);
+				00F5956762F810E0A4F2223E /* ios/Eudes/Core/ConversationBranch.swift in Sources */,
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		DA6900000000000000000016 /* Sources */ = {
@@ -745,6 +750,7 @@
 				E0DE6BDC85B3025003B0E9CX /* EudesTests/PromptInjectionTests.swift in Sources */,
 				A16500000000000000000005 /* EudesTests/ConversationExportTests.swift in Sources */,
 			);
+				031A1DBDC3EF5B0E2B31BBBA /* ios/EudesTests/ConversationBranchTests.swift in Sources */,
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
