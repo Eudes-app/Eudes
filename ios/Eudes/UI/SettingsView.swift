@@ -336,8 +336,11 @@ private struct AppearanceSettingsView: View {
                                     Circle()
                                         .stroke(store.accentColor == .preset(preset.id) ? Color.primary : Color.clear, lineWidth: 2)
                                 )
+                                .contentShape(Circle())
                         }
+                        .buttonStyle(.plain)
                         .accessibilityLabel(preset.name)
+                        .accessibilityAddTraits(store.accentColor == .preset(preset.id) ? .isSelected : [])
                         .accessibilityIdentifier("accent.preset.\(preset.id)")
                     }
                 }
