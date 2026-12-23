@@ -20,7 +20,7 @@ struct ConnectionSettingsView: View {
             Section {
                 currentModelCard
             } header: { Text("Modèle actuel") }
-            footer: { Text("Un seul modèle répond à la fois. Tout reste sur l’iPhone.") }
+            footer: { Text(currentModelFooter) }
             .listRowBackground(Palette.surface)
             .listRowSeparatorTint(Palette.border)
 
@@ -194,6 +194,16 @@ struct ConnectionSettingsView: View {
         if selected.isApple { return "L'iPhone répond, sans téléchargement." }
         if selected.isLocalLFM { return "Fichiers absents : ouvre le catalogue pour le télécharger." }
         return "Les réponses viennent de ce serveur."
+    }
+
+    private var currentModelFooter: String {
+        guard let selected = store.selectedServer else {
+            return "Un seul modèle répond à la fois."
+        }
+        if selected.isOnDevice {
+            return "Un seul modèle répond à la fois. Tout reste sur l’iPhone."
+        }
+        return "Un seul modèle répond à la fois. Les messages sont envoyés au serveur sélectionné."
     }
 }
 
