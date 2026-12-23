@@ -95,6 +95,8 @@ final class DiagnosticLogTests: XCTestCase {
             EudesError.storage("Le profil n’a pas pu être enregistré."),
             AppleModelError.context,
             ImageAttachmentError.invalid,
+            AutoSortError.noModel,
+            AutoSortError.analysisFailed,
             LocalModelPrompt.PromptError.modelUnavailable,
             LocalLlamaEngine.EngineError.contextLimit
         ]
