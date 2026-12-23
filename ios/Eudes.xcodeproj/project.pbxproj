@@ -317,7 +317,8 @@
 				D8FA2F47F3E7EC43D47ECE54 /* Eudes/App/AppStore.swift */,
 				9646756F4666B1E84E589420 /* Eudes/App/EudesApp.swift */,
 			
-				683C57452729AFE5F15AC6F5 /* Eudes/Core/SendReceipt.swift */,);
+				683C57452729AFE5F15AC6F5 /* Eudes/Core/SendReceipt.swift */
+			);
 			name = App;
 			sourceTree = "<group>";
 		};
@@ -603,7 +604,8 @@
 			buildActionMask = 2147483647;
 			files = (
 			
-				D608C200C72F1D8683B17CBA /* Eudes/Core/SendReceipt.swift in Sources */,);
+				D608C200C72F1D8683B17CBA /* Eudes/Core/SendReceipt.swift in Sources */
+			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		F9187E824FE171A6F0EFAE28 /* Resources */ = {
