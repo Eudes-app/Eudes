@@ -118,6 +118,7 @@
 		A16500000000000000000003 /* Eudes/UI/ConversationExportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A16500000000000000000004 /* Eudes/UI/ConversationExportView.swift */; };
 		A16500000000000000000005 /* EudesTests/ConversationExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A16500000000000000000006 /* EudesTests/ConversationExportTests.swift */; };
 		4851C3A195DC2E87EB797657 /* ios/EudesTests/ShareStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA0008B5993F08B4ADEC29D7 /* ios/EudesTests/ShareStoreTests.swift */; };
+		2BC9BAF313ACE36C0B254F57 /* ios/EudesTests/ShareStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CC20E90E7CD13CE42AD076F /* ios/EudesTests/ShareStoreTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -265,6 +266,7 @@
 		A16500000000000000000004 /* Eudes/UI/ConversationExportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/UI/ConversationExportView.swift; sourceTree = SOURCE_ROOT; };
 		A16500000000000000000006 /* EudesTests/ConversationExportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EudesTests/ConversationExportTests.swift; sourceTree = SOURCE_ROOT; };
 		CA0008B5993F08B4ADEC29D7 /* ios/EudesTests/ShareStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ios/EudesTests/ShareStoreTests.swift; sourceTree = SOURCE_ROOT; };
+		1CC20E90E7CD13CE42AD076F /* ios/EudesTests/ShareStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ios/EudesTests/ShareStoreTests.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -742,6 +744,7 @@
 				E0DE6BDC85B3025003B0E9CX /* EudesTests/PromptInjectionTests.swift in Sources */,
 				A16500000000000000000005 /* EudesTests/ConversationExportTests.swift in Sources */,
 			);
+				2BC9BAF313ACE36C0B254F57 /* ios/EudesTests/ShareStoreTests.swift in Sources */,
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
