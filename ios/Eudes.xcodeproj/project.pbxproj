@@ -117,6 +117,9 @@
 		A16500000000000000000001 /* Eudes/Services/ConversationExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A16500000000000000000002 /* Eudes/Services/ConversationExport.swift */; };
 		A16500000000000000000003 /* Eudes/UI/ConversationExportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A16500000000000000000004 /* Eudes/UI/ConversationExportView.swift */; };
 		A16500000000000000000005 /* EudesTests/ConversationExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A16500000000000000000006 /* EudesTests/ConversationExportTests.swift */; };
+		C3E6367F0ED50A851689DBBD /* ios/Eudes/Core/SendReceipt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B1B3CDCF490918C71F283AA /* ios/Eudes/Core/SendReceipt.swift */; };
+		1D12C5B308FDBEECCC0F7D0A /* ios/Eudes/UI/SendReceiptView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7456A35B00F0C6EEB3877338 /* ios/Eudes/UI/SendReceiptView.swift */; };
+		546979C4BEAE48F47B55E9DE /* ios/EudesTests/SendReceiptTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6157DE9F0A3B2CB7D4569874 /* ios/EudesTests/SendReceiptTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -263,6 +266,9 @@
 		A16500000000000000000002 /* Eudes/Services/ConversationExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Services/ConversationExport.swift; sourceTree = SOURCE_ROOT; };
 		A16500000000000000000004 /* Eudes/UI/ConversationExportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/UI/ConversationExportView.swift; sourceTree = SOURCE_ROOT; };
 		A16500000000000000000006 /* EudesTests/ConversationExportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EudesTests/ConversationExportTests.swift; sourceTree = SOURCE_ROOT; };
+		5B1B3CDCF490918C71F283AA /* ios/Eudes/Core/SendReceipt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ios/Eudes/Core/SendReceipt.swift; sourceTree = SOURCE_ROOT; };
+		7456A35B00F0C6EEB3877338 /* ios/Eudes/UI/SendReceiptView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ios/Eudes/UI/SendReceiptView.swift; sourceTree = SOURCE_ROOT; };
+		6157DE9F0A3B2CB7D4569874 /* ios/EudesTests/SendReceiptTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ios/EudesTests/SendReceiptTests.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -329,6 +335,7 @@
 				A87946A941EC8D425CCBF532 /* Eudes/Core/SSEDecoder.swift */,
 				F03811F8309865A800FF8BDE /* WebSearchPolicy.swift */,
 			);
+				5B1B3CDCF490918C71F283AA /* ios/Eudes/Core/SendReceipt.swift */,
 			name = Core;
 			sourceTree = "<group>";
 		};
@@ -409,6 +416,7 @@
 				EA9A00000000000000000014 /* Eudes/UI/PersonaViews.swift */,
 				E0DE56B070E965E0B884070X /* Eudes/UI/BackupSettingsView.swift */,
 			);
+				7456A35B00F0C6EEB3877338 /* ios/Eudes/UI/SendReceiptView.swift */,
 			name = UI;
 			sourceTree = "<group>";
 		};
@@ -468,6 +476,7 @@
 				FE11AA22BB33CC44DD55EE06 /* EudesTests/SSEDecoderToolCallsTests.swift */,
 				E0DE680184EEDEA6725C735X /* EudesTests/PromptInjectionTests.swift */,
 			);
+				6157DE9F0A3B2CB7D4569874 /* ios/EudesTests/SendReceiptTests.swift */,
 			name = EudesTests;
 			sourceTree = "<group>";
 		};
