@@ -22,20 +22,62 @@ struct AutoSortPlanView: View {
                     }
                     .listRowBackground(Palette.surface)
                 }
-                if let plan = coordinator.plan, !plan.folderActions.isEmpty {
-                    Section("Arborescence proposée · \(plan.checkedFolderActions.count) action(s)") {
-                        ForEach(plan.folderActions) { action in
-                            PlanActionRow(action: folderActionBinding(action))
-                                .listRowBackground(Palette.surface)
+                switch coordinator.state {
+                case .analyzing:
+                    Section {
+                        HStack(spacing: 12) {
+                            ProgressView()
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Analyse en cours…")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Palette.ink)
+                                Text("Le modèle actif prépare un plan de rangement.")
+                                    .font(.caption)
+                                    .foregroundStyle(Palette.muted)
+                            }
                         }
+                        .padding(.vertical, 4)
+                        .listRowBackground(Palette.surface)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("autoSort.analyzing")
                     }
-                }
-                if let plan = coordinator.plan {
-                    Section("Conversations à ranger · \(plan.moves.count) dont \(plan.checkedMoves.count) proposées") {
-                        ForEach(plan.moves) { move in
-                            PlanMoveRow(move: moveBinding(move), coordinator: coordinator)
-                                .listRowBackground(Palette.surface)
+                case .error(let message):
+                    errorSection(message: message)
+                case .planReady:
+                    if let plan = coordinator.plan, (!plan.folderActions.isEmpty || !plan.moves.isEmpty) {
+                        if !plan.folderActions.isEmpty {
+                            Section("Arborescence proposée · \(plan.checkedFolderActions.count) action(s)") {
+                                ForEach(plan.folderActions) { action in
+                                    PlanActionRow(action: folderActionBinding(action))
+                                        .listRowBackground(Palette.surface)
+                                }
+                            }
                         }
+                        if !plan.moves.isEmpty {
+                            Section("Conversations à ranger · \(plan.moves.count) dont \(plan.checkedMoves.count) proposées") {
+                                ForEach(plan.moves) { move in
+                                    PlanMoveRow(move: moveBinding(move), coordinator: coordinator)
+                                        .listRowBackground(Palette.surface)
+                                }
+                            }
+                        }
+                    } else {
+                        errorSection(message: AutoSortError.analysisFailed.errorDescription ?? "")
+                    }
+                case .idle, .applied:
+                    Section {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Aucune analyse en cours.")
+                                .font(.subheadline)
+                                .foregroundStyle(Palette.muted)
+                            Button("Lancer l’analyse") {
+                                Task { await coordinator.buildPlan() }
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityIdentifier("autoSort.start")
+                        }
+                        .padding(.vertical, 4)
+                        .listRowBackground(Palette.surface)
                     }
                 }
             }
@@ -44,6 +86,11 @@ struct AutoSortPlanView: View {
             .themedPanel(background: Palette.historyBackground)
             .navigationTitle("Plan de rangement")
             .navigationBarTitleDisplayMode(.inline)
+            .onDisappear {
+                if case .analyzing = coordinator.state {
+                    coordinator.dismissPlan()
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Annuler") { coordinator.dismissPlan(); dismiss() }
@@ -61,6 +108,40 @@ struct AutoSortPlanView: View {
 }
 
 private extension AutoSortPlanView {
+    @ViewBuilder
+    func errorSection(message: String) -> some View {
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        let displayMessage = trimmed.isEmpty
+            ? (AutoSortError.analysisFailed.errorDescription ?? "Le modèle n’a pas renvoyé de plan exploitable. Réessaie.")
+            : trimmed
+        Section {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top, spacing: 9) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(Palette.warningText)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Impossible de proposer un plan")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Palette.ink)
+                        Text(displayMessage)
+                            .font(.caption)
+                            .foregroundStyle(Palette.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Button("Réessayer") {
+                    Task { await coordinator.buildPlan() }
+                }
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("autoSort.retry")
+            }
+            .padding(.vertical, 4)
+            .listRowBackground(Palette.surface)
+            .accessibilityIdentifier("autoSort.error")
+        }
+    }
+
     func folderActionBinding(_ action: PlanFolderNode) -> Binding<PlanFolderNode> {
         Binding(
             get: { coordinator.plan?.folderActions.first { $0.id == action.id } ?? action },

@@ -408,6 +408,7 @@ final class SiriAssistantService {
         var text = ""
         var usage: TokenUsage?
         var tooLong = false
+        let sessionID = (voiceSession?.conversation.id ?? id).uuidString.lowercased()
         do {
             try Task.checkCancellation()
             if needsWeb {
@@ -419,7 +420,7 @@ final class SiriAssistantService {
                         systemPrompt: modelInstructions(configuration: configuration,
                             conversation: voiceSession?.conversation, webContext: nil),
                         temperature: configuration.profile.effectiveCreativity, maxTokens: configuration.maxTokens,
-                        maximumToolCalls: maximumToolCalls,
+                        maximumToolCalls: maximumToolCalls, sessionID: sessionID,
                         onSearchAttempt: { [weak self] in
                             guard self?.active?.id == id else { return }
                             self?.active?.webSearchAttempts += 1
@@ -456,6 +457,7 @@ final class SiriAssistantService {
                 messages: modelMessages(question: question, conversation: voiceSession?.conversation, webContext: webContext),
                 systemPrompt: modelInstructions(configuration: configuration, conversation: voiceSession?.conversation, webContext: webContext),
                 temperature: configuration.profile.effectiveCreativity, maxTokens: configuration.maxTokens,
+                sessionID: sessionID,
                 onText: { [weak self] update in
                     guard self?.active?.id == id else { return }
                     if update.utf8.count > Self.maximumReplyBytes {
