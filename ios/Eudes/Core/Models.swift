@@ -326,6 +326,7 @@ struct ChatMessage: Identifiable, Codable, Equatable {
     // The context window stopped this reply. Kept optional so older histories decode.
     var contextLimitReached: Bool? = nil
     var sendReceipt: SendReceipt? = nil
+    // Reçu d'envoi (issue #164) : métadonnées de transmission, jamais de contenu.
 
     /// Presentation only: historical source markers stay in the saved/model transcript.
     var presentationText: String {
