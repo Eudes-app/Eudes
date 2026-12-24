@@ -325,6 +325,7 @@ struct ChatMessage: Identifiable, Codable, Equatable {
     var engineLabel: String? = nil
     // The context window stopped this reply. Kept optional so older histories decode.
     var contextLimitReached: Bool? = nil
+    var sendReceipt: SendReceipt? = nil
 
     /// Presentation only: historical source markers stay in the saved/model transcript.
     var presentationText: String {
