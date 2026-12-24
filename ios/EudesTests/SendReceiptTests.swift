@@ -98,9 +98,11 @@ final class SendReceiptTests: XCTestCase {
     func testChatMessageWithReceiptDecodes() throws {
         // Un ancien message sans sendReceipt doit toujours décoder (champ optionnel).
         let json = """
-        {"id": "D9E8B79C-8DF2-4AF5-93B0-83552D804D16", "role": "assistant", "text": "Bonjour", "state": "complete"}
+        {"id": "D9E8B79C-8DF2-4AF5-93B0-83552D804D16", "role": "assistant", "text": "Bonjour", "state": "complete", "createdAt": 1234567890}
         """.data(using: .utf8)!
-        let message = try JSONDecoder().decode(ChatMessage.self, from: json)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        let message = try decoder.decode(ChatMessage.self, from: json)
         XCTAssertNil(message.sendReceipt)
     }
 
