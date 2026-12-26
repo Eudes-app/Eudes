@@ -23,6 +23,10 @@ enum Palette {
     static let shadow = Color.black.opacity(0.08)
     static let cornerRadius: CGFloat = 14
     static let separatorWidth: CGFloat = 0.5
+    /// Teintes du mode auto-exécution des personas (maquette PR #191 / issue #189).
+    static let autoBackground = Color(light: 0xEEF2FF, dark: 0x26294A)
+    static let autoBorder = Color(light: 0x5B5CE6, dark: 0x818CF8)
+    static let autoInk = Color(light: 0x4338CA, dark: 0xA5B4FC)
 }
 
 struct ThemeBackground: View {
@@ -185,8 +189,6 @@ struct EudesTextFieldStyle: TextFieldStyle {
 }
 
 /// Poids d'un modèle en cinq paliers absolus, indépendants de l'appareil.
-/// Le palier se déduit du poids total téléchargé (fichiers du modèle et, pour la
-/// vision, le projecteur d'images) : aucune valeur n'est écrite par modèle.
 enum ModelWeightLevel: Int, CaseIterable, Sendable {
     case veryLight = 1
     case light = 2
@@ -214,7 +216,6 @@ enum ModelWeightLevel: Int, CaseIterable, Sendable {
         }
     }
 
-    /// Couleur du segment à cette position, du vert au rouge.
     static func segmentColor(_ index: Int) -> Color {
         switch index {
         case 1: Color(red: 34 / 255, green: 197 / 255, blue: 94 / 255)
@@ -225,13 +226,9 @@ enum ModelWeightLevel: Int, CaseIterable, Sendable {
         }
     }
 
-    /// Couleur d'un segment vide : une piste visible, pour que la jauge se lise même
-    /// quand elle n'est remplie qu'au premier palier.
     static let emptyColor = Palette.track
 }
 
-/// Cinq segments arrondis : les `level` premiers prennent leur couleur, les autres
-/// restent sur la piste. `wide` les répartit sur la largeur disponible (carte du modèle actuel).
 struct ModelWeightGauge: View {
     let level: ModelWeightLevel
     var compact = false
@@ -257,7 +254,6 @@ struct ModelWeightGauge: View {
     }
 }
 
-/// Bande de démonstration : les cinq couleurs de la jauge, dans l'ordre.
 struct ModelWeightLegend: View {
     var body: some View {
         HStack(spacing: 3) {
@@ -272,8 +268,6 @@ struct ModelWeightLegend: View {
     }
 }
 
-/// Only the four conversation controls use a frosted fallback when Liquid Glass is off.
-/// Accessibility always wins: the local button surface becomes fully opaque.
 private struct FloatingControlSurface: ViewModifier {
     @EnvironmentObject private var store: AppStore
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
