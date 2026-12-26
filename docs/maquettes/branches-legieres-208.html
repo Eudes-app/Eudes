@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Eudes — Maquette Branches légères depuis un message (issue #208)</title>
+<style>
+  :root {
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+    --ui-fg: #171717;
+    --ui-muted: #6B6B6B;
+    --ui-card: #FFFFFF;
+    --ui-secondary: #F4F4F5;
+    --ui-border: #E4E4E7;
+    --ui-primary: #171717;
+    --ui-primary-fg: #FFFFFF;
+    --ui-radius: 12px;
+  }
+  body[data-page-theme="dark"] {
+    --ui-fg: #FFFFFF;
+    --ui-muted: #A3A3A3;
+    --ui-card: #242424;
+    --ui-secondary: #303030;
+    --ui-border: #383838;
+    --ui-primary: #FFFFFF;
+    --ui-primary-fg: #000000;
+  }
+
+  /* ===== Palette Eudes — tokens de ios/Eudes/UI/DesignSystem.swift ===== */
+  .phone[data-eudes-theme="light"] {
+    --e-accent: #171717;
+    --e-on-accent: #FFFFFF;
+    --e-bg: #FFFFFF;
+    --e-bg-top: #FFFFFF;
+    --e-bg-mid: #FFFFFF;
+    --e-surface: #F7F7F7;
+    --e-history-bg: #FFFFFF;
+    --e-user-bubble: #F0F0F0;
+    --e-assistant-bubble: #FAFAFA;
+    --e-ink: #171717;
+    --e-muted: #777777;
+    --e-border: #E8E8E8;
+    --e-dash: #A3A3A3;
+    --e-warning: #B42318;
+    --e-menu-bg: rgba(250, 250, 250, 0.96);
+    --e-scrim: rgba(0, 0, 0, 0.25);
+    --e-shadow: rgba(0, 0, 0, 0.08);
+    --e-select: rgba(23, 23, 23, 0.10);
+  }
+  .phone[data-eudes-theme="dark"] {
+    --e-accent: #FFFFFF;
+    --e-on-accent: #000000;
+    --e-bg: #171717;
+    --e-bg-top: #303030;
+    --e-bg-mid: #242424;
+    --e-surface: #242424;
+    --e-history-bg: #171717;
+    --e-user-bubble: #343434;
+    --e-assistant-bubble: #252525;
+    --e-ink: #FFFFFF;
+    --e-muted: #A3A3A3;
+    --e-border: #383838;
+    --e-dash: #6E6E6E;
+    --e-warning: #FF6961;
+    --e-menu-bg: rgba(38, 38, 38, 0.96);
+    --e-scrim: rgba(0, 0, 0, 0.50);
+    --e-shadow: rgba(0, 0, 0, 0.30);
+    --e-select: rgba(255, 255, 255, 0.12);
+  }
+
+  * { box-sizing: border-box; -webkit-font-smoothing: antialiased; }
+  html, body { margin: 0; padding: 0; font-family: var(--font); color: var(--ui-fg); background: var(--ui-card); }
+  body { padding: 18px; }
+
+  svg { width: 1em; height: 1em; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 4px; }
+  .page-lead { margin: 0 0 16px; font-size: 13px; color: var(--ui-muted); max-width: 720px; line-height: 1.5; }
+  .page-lead code { font-size: 12px; background: var(--ui-secondary); padding: 1px 5px; border-radius: 5px; }
+
+  /* ===== Barre de contrôles ===== */
+  .controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
+  .tabs { display: inline-flex; flex-wrap: wrap; gap: 4px; background: var(--ui-secondary); border: 1px solid var(--ui-border); border-radius: 10px; padding: 3px; }
+  .tab-btn { font: inherit; font-size: 12.5px; font-weight: 600; border: 0; background: transparent; color: var(--ui-muted); padding: 6px 11px; border-radius: 7px; cursor: pointer; }
+  .tab-btn.on { background: var(--ui-primary); color: var(--ui-primary-fg); }
+  .theme-seg { display: inline-flex; gap: 2px; background: var(--ui-secondary); border: 1px solid var(--ui-border); border-radius: 10px; padding: 3px; }
+  .theme-btn { font: inherit; font-size: 12px; font-weight: 600; border: 0; background: transparent; color: var(--ui-muted); padding: 6px 10px; border-radius: 7px; cursor: pointer; }
+  .theme-btn.on { background: var(--ui-card); color: var(--ui-fg); box-shadow: 0 1px 2px rgba(0,0,0,0.12); }
+
+  /* ===== Grille ===== */
+  .stage { display: grid; grid-template-columns: 326px minmax(0, 1fr); gap: 18px; align-items: start; }
+  @media (max-width: 680px) { .stage { grid-template-columns: 1fr; } body { padding: 12px; } }
+
+  /* ===== iPhone ===== */
+  .phone { width: 326px; max-width: 100%; margin: 0 auto; background: #0B0B0C; border-radius: 50px; padding: 10px; box-shadow: 0 18px 40px -12px rgba(0,0,0,0.38), 0 0 0 1px rgba(128,128,128,0.22); }
+  .screen { background: linear-gradient(180deg, var(--e-bg-top) 0%, var(--e-bg-mid) 55%, var(--e-bg) 100%); border-radius: 41px; overflow: hidden; position: relative; height: 660px; display: flex; flex-direction: column; color: var(--e-ink); }
+  .island { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); width: 106px; height: 30px; background: #000; border-radius: 18px; z-index: 20; pointer-events: none; }
+  .status-bar { display: flex; justify-content: space-between; align-items: center; padding: 13px 22px 4px; flex: none; z-index: 5; }
+  .status-bar .time { font-size: 14px; font-weight: 600; }
+  .status-bar .right { display: flex; gap: 5px; font-size: 11px; font-weight: 600; opacity: .9; }
+
+  .chat-head { display: flex; align-items: center; gap: 8px; padding: 4px 14px 6px; flex: none; position: relative; z-index: 6; }
+  .round-btn { width: 38px; height: 38px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--e-surface); border: 0.5px solid var(--e-border); color: var(--e-ink); cursor: pointer; flex: none; }
+  .round-btn svg { font-size: 16px; }
+  .model-capsule { flex: 1; min-width: 0; height: 38px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border-radius: 999px; background: var(--e-surface); border: 0.5px solid var(--e-border); color: var(--e-ink); font-size: 13px; font-weight: 500; }
+  .model-capsule span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .model-capsule svg { font-size: 11px; opacity: .7; }
+
+  .chat-body { flex: 1; min-height: 0; position: relative; overflow-y: auto; padding: 8px 14px 12px; }
+  .chat-body::-webkit-scrollbar { width: 0; }
+
+  .messages { display: flex; flex-direction: column; gap: 14px; padding: 6px 2px 16px; }
+  .msg-user { align-self: flex-end; max-width: 84%; background: var(--e-user-bubble); color: var(--e-ink); padding: 10px 13px; border-radius: 16px; border-bottom-right-radius: 5px; font-size: 13px; line-height: 1.45; }
+  .msg-assistant { align-self: flex-start; max-width: 96%; color: var(--e-ink); font-size: 13px; line-height: 1.5; padding: 2px 2px; }
+  .msg-assistant p { margin: 0 0 8px; }
+  .msg-assistant p:last-child { margin-bottom: 0; }
+  .msg-meta { display: flex; align-items: center; gap: 10px; margin-top: 6px; font-size: 11px; color: var(--e-muted); }
+  .msg-meta svg { font-size: 12px; }
+
+  /* Bulle sélectionnée (appui long) */
+  .msg-selected { outline: 2px solid var(--e-accent); outline-offset: 2px; border-radius: 16px; }
+  .msg-hint { font-size: 10.5px; color: var(--e-muted); text-align: center; margin: 0 0 8px; }
+
+  /* Menu contextuel ancré sur le message */
+  .ctx-scrim { position: absolute; inset: 0; z-index: 12; }
+  .ctx-menu { position: absolute; z-index: 15; width: 236px; border-radius: 14px; padding: 5px; background: var(--e-menu-bg); border: 0.5px solid var(--e-border); box-shadow: 0 14px 34px var(--e-shadow), 0 2px 8px rgba(0,0,0,0.10); backdrop-filter: blur(16px); }
+  .menu-row { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 10px; border: 0; border-radius: 9px; background: transparent; color: var(--e-ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+  .menu-row:hover { background: var(--e-user-bubble); }
+  .menu-row.highlight { background: var(--e-select); font-weight: 600; }
+  .menu-row.destructive { color: var(--e-warning); }
+  .menu-row svg { font-size: 15px; }
+  .menu-sep { height: 0.5px; background: var(--e-border); margin: 4px 6px; }
+
+  /* Composeur */
+  .composer-wrap { flex: none; padding: 6px 14px 10px; background: var(--e-bg); }
+  .composer { padding: 8px 8px 6px; border-radius: 20px; background: var(--e-surface); border: 0.5px solid var(--e-border); }
+  .composer .field { font-size: 13.5px; color: var(--e-muted); padding: 4px 8px 10px; min-height: 30px; }
+  .composer .tools { display: flex; align-items: center; gap: 4px; }
+  .composer .tools .spacer { flex: 1; }
+  .composer .tool { width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: transparent; border: 0; color: var(--e-ink); cursor: pointer; }
+  .composer .tool.subtle { background: rgba(128,128,128,0.08); border: 0.5px solid var(--e-border); }
+  .composer .tool.send { background: var(--e-accent); color: var(--e-on-accent); }
+  .composer .tool svg { font-size: 15px; }
+  .home-indicator { width: 112px; height: 4px; border-radius: 999px; background: var(--e-ink); opacity: 0.22; margin: 4px auto 6px; flex: none; }
+
+  /* Feuille bottom sheet « Nouvelle branche » */
+  .sheet-scrim { position: absolute; inset: 0; z-index: 16; background: var(--e-scrim); display: flex; align-items: flex-end; }
+  .sheet { width: 100%; background: var(--e-bg); border-top-left-radius: 22px; border-top-right-radius: 22px; border-top: 0.5px solid var(--e-border); padding: 10px 16px 18px; box-shadow: 0 -12px 30px var(--e-shadow); }
+  .sheet-grabber { width: 36px; height: 4px; border-radius: 999px; background: var(--e-border); margin: 2px auto 10px; }
+  .sheet-title { font-size: 16px; font-weight: 700; margin: 0 0 4px; text-align: center; }
+  .sheet-sub { font-size: 12px; color: var(--e-muted); text-align: center; margin: 0 0 12px; line-height: 1.45; }
+  .sheet-field-label { font-size: 11px; font-weight: 700; letter-spacing: 0.05em; color: var(--e-muted); margin: 10px 2px 4px; text-transform: uppercase; }
+  .sheet-input { width: 100%; font: inherit; font-size: 13.5px; color: var(--e-ink); background: var(--e-surface); border: 0.5px solid var(--e-border); border-radius: 12px; padding: 9px 11px; }
+  .sheet-input.area { min-height: 56px; line-height: 1.45; resize: none; }
+  .sheet-note { display: flex; gap: 7px; align-items: flex-start; font-size: 11.5px; color: var(--e-muted); background: var(--e-surface); border: 0.5px solid var(--e-border); border-radius: 11px; padding: 8px 10px; margin-top: 10px; line-height: 1.4; }
+  .sheet-note svg { font-size: 13px; margin-top: 1px; color: var(--e-ink); }
+  .btn-primary { width: 100%; font: inherit; font-size: 14px; font-weight: 600; padding: 12px; border: 0; border-radius: 14px; background: var(--e-accent); color: var(--e-on-accent); cursor: pointer; margin-top: 14px; }
+  .btn-secondary { width: 100%; font: inherit; font-size: 13.5px; font-weight: 600; padding: 11px; border: 0; border-radius: 14px; background: var(--e-user-bubble); color: var(--e-ink); cursor: pointer; margin-top: 8px; }
+  .btn-plain { width: 100%; font: inherit; font-size: 13.5px; padding: 10px; border: 0; background: transparent; color: var(--e-ink); cursor: pointer; margin-top: 4px; }
+
+  /* Tiroir Historique */
+  .drawer { position: absolute; inset: 0; z-index: 14; background: var(--e-history-bg); display: flex; flex-direction: column; padding: 52px 14px 12px; color: var(--e-ink); }
+  .drawer-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+  .drawer-brand { font-size: 16px; font-weight: 500; }
+  .drawer-actions { display: flex; gap: 6px; }
+  .drawer-actions .round-btn { width: 32px; height: 32px; }
+  .drawer-actions .round-btn svg { font-size: 14px; }
+  .drawer-title { font-size: 19px; font-weight: 700; margin: 0 0 10px; }
+  .drawer-sec { font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; color: var(--e-muted); margin: 6px 4px 6px; }
+  .drawer-card { background: var(--e-surface); border-radius: 12px; overflow: hidden; border: 0.5px solid var(--e-border); }
+  .drawer-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; font-size: 12.5px; color: var(--e-ink); border-bottom: 0.5px solid var(--e-border); cursor: pointer; }
+  .drawer-item:last-child { border-bottom: 0; }
+  .drawer-item small { font-size: 11px; color: var(--e-muted); white-space: nowrap; }
+  .drawer-item .titles { min-width: 0; }
+  .drawer-item .titles .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .branch-badge { display: inline-flex; align-items: center; gap: 4px; margin-top: 3px; font-size: 10.5px; font-weight: 600; color: var(--e-muted); background: var(--e-user-bubble); border-radius: 999px; padding: 2px 7px; }
+  .branch-badge svg { font-size: 10px; }
+
+  /* Toast */
+  .toast { position: absolute; left: 50%; bottom: 86px; transform: translateX(-50%); background: var(--e-accent); color: var(--e-on-accent); padding: 7px 12px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; z-index: 19; opacity: 0; pointer-events: none; transition: opacity .2s; }
+  .toast.show { opacity: 1; }
+
+  /* ===== Panneau de spec ===== */
+  .spec-panel { display: flex; flex-direction: column; gap: 12px; }
+  .spec-card { background: var(--ui-card); border: 1px solid var(--ui-border); border-radius: var(--ui-radius); padding: 16px; }
+  .spec-eyebrow { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ui-muted); margin-bottom: 4px; }
+  .spec-title { margin: 0 0 8px; font-size: 16px; font-weight: 700; letter-spacing: -0.015em; }
+  .spec-lead { margin: 0 0 12px; font-size: 13px; line-height: 1.5; color: var(--ui-muted); }
+  .spec-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+  .spec-list li { display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px; line-height: 1.45; color: var(--ui-fg); }
+  .spec-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ui-primary); margin-top: 6px; flex: none; }
+  .spec-list b { font-weight: 600; }
+  .spec-list code { font-size: 11.5px; background: var(--ui-secondary); padding: 1px 5px; border-radius: 5px; }
+  .try-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .try-btn { font: inherit; font-size: 12px; font-weight: 600; padding: 6px 10px; border-radius: 8px; background: var(--ui-secondary); border: 1px solid var(--ui-border); color: var(--ui-fg); cursor: pointer; }
+  .try-btn:hover { filter: brightness(0.96); }
+</style>
+</head>
+<body data-page-theme="light">
+<h1>Branches légères — dupliquer une conversation depuis un message</h1>
+<p class="page-lead">Maquette de la partie UI de l'issue #166 (logique déjà mergée via la PR #203 : <code>ConversationBranch.createBranch</code>). Trois écrans : menu contextuel sur un message, feuille « Nouvelle branche », badge dans l'historique. Données strictement fictives.</p>
+
+<div class="controls">
+  <div class="tabs" role="tablist">
+    <button class="tab-btn on" data-step="menu" role="tab">Fig. 1 · Menu sur un message</button>
+    <button class="tab-btn" data-step="sheet" role="tab">Fig. 2 · Feuille « Nouvelle branche »</button>
+    <button class="tab-btn" data-step="history" role="tab">Fig. 3 · Historique et badge</button>
+  </div>
+  <div class="theme-seg">
+    <button class="theme-btn on" data-theme="light">Clair</button>
+    <button class="theme-btn" data-theme="dark">Sombre</button>
+  </div>
+</div>
+
+<div class="stage">
+  <div class="phone" data-eudes-theme="light">
+    <div class="screen" id="screen"></div>
+  </div>
+  <div class="spec-panel">
+    <div class="spec-card" id="specCard"></div>
+  </div>
+</div>
+
+<script>
+const ICONS = {
+  menu: '<svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
+  chevDown: '<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>',
+  ellipsis: '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"/></svg>',
+  compose: '<svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+  copy: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+  refresh: '<svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>',
+  branch: '<svg viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.2"/><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="9" r="2.2"/><path d="M6 7.2v9.6"/><path d="M6 12a6 6 0 0 0 6 6h3.8"/></svg>',
+  plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  globe: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 0 0 18M12 3a14 14 0 0 1 0 18"/></svg>',
+  sparkles: '<svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.8 4.7 1.7-4.7 1.7L12 16l-1.8-4.8L5.5 9.5l4.7-1.7Z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9Z"/></svg>',
+  arrowUp: '<svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
+  xmark: '<svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>',
+  shield: '<svg viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3Z"/></svg>',
+  check: '<svg viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5"/></svg>',
+  link: '<svg viewBox="0 0 24 24"><path d="M10 14a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 10a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>',
+  clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>'
+};
+
+const state = { step: 'menu', theme: 'light', ctxOpen: true, toast: '' };
+let toastTimer = null;
+function showToast(msg) {
+  state.toast = msg; render();
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { state.toast = ''; render(); }, 2200);
+}
+
+const SPECS = {
+  menu: {
+    eyebrow: 'Fig. 1 · Point d\u2019entrée sur un message',
+    title: 'Appui long sur une bulle → menu contextuel ancré',
+    lead: 'Le menu s\u2019ouvre à l\u2019endroit du message touché, comme un menu natif iOS. L\u2019action nouvelle est « Dupliquer jusqu\u2019ici… ».',
+    bullets: [
+      '<b>Appui long sur n\u2019importe quel message</b> (utilisateur ou assistant) : la bulle est surlignée et le menu s\u2019ancre dessus.',
+      '<b>« Dupliquer jusqu\u2019ici… »</b> : copie tous les messages jusqu\u2019au message touché, inclus.',
+      '<b>Actions existantes conservées</b> : « Copier » et « Régénérer » (réponse uniquement) restent telles quelles.',
+      'Une réponse <b>en cours de streaming n\u2019est pas copiable</b> (critère #166) : l\u2019action est désactivée sur ce message.'
+    ],
+    actions: [
+      { label: 'Ouvrir / fermer le menu', fn: () => { state.ctxOpen = !state.ctxOpen; render(); } },
+      { label: 'Passer à la feuille →', fn: () => goStep('sheet') }
+    ]
+  },
+  sheet: {
+    eyebrow: 'Fig. 2 · Feuille « Nouvelle branche »',
+    title: 'Créer la branche seule, ou la régénérer explicitement',
+    lead: 'La feuille récapitule ce qui sera copié, permet de renommer la branche et de modifier le dernier message avant création.',
+    bullets: [
+      '<b>« 4 messages copiés »</b> depuis la conversation d\u2019origine, avec nouveaux identifiants (logique #203).',
+      '<b>Titre éditable</b> (défaut « Branche ») et <b>dernier message modifiable</b> avant création.',
+      '<b>Deux actions distinctes</b> : « Créer la branche » (aucun envoi réseau) ou « Créer et régénérer » (envoi explicite ensuite).',
+      '<b>La conversation originale n\u2019est jamais modifiée</b> ; un toast de confirmation ramène à l\u2019historique.'
+    ],
+    actions: [
+      { label: '« Créer la branche » →', fn: () => { goStep('history'); showToast('Branche créée · aucun envoi réseau'); } },
+      { label: 'Revenir au chat', fn: () => goStep('menu') }
+    ]
+  },
+  history: {
+    eyebrow: 'Fig. 3 · Historique',
+    title: 'La branche est visible, reliée à son parent, indépendante',
+    lead: 'Dans le tiroir, la branche porte un badge « Branche de … » qui renvoie vers la conversation d\u2019origine.',
+    bullets: [
+      '<b>Badge « Branche de “…” »</b> sous le titre de la branche, avec l\u2019icône <code>arrow.branch</code> (monochrome, comme tout Eudes).',
+      '<b>Toucher le badge</b> ouvre la conversation parente (navigation explicite, pas de fusion).',
+      '<b>Indépendance</b> : supprimer la conversation parente ne supprime pas la branche (critère #166, champs <code>parentConversationID</code> / <code>branchFromMessageID</code>).',
+      'La branche apparaît dans la section « Récentes » comme toute conversation.'
+    ],
+    actions: [
+      { label: 'Retour au chat', fn: () => goStep('menu') },
+      { label: 'Revoir la feuille', fn: () => goStep('sheet') }
+    ]
+  }
+};
+
+function goStep(step) { state.step = step; state.ctxOpen = (step === 'menu'); render(); }
+
+function renderStatusBar() {
+  return '<div class="island"></div><div class="status-bar"><span class="time">9:41</span><span class="right"><span>5G</span><span>100 %</span></span></div>';
+}
+
+function renderHeader() {
+  return '<div class="chat-head">' +
+    '<button class="round-btn" data-act="open-history" aria-label="Ouvrir les conversations">' + ICONS.menu + '</button>' +
+    '<div class="model-capsule"><span>Apple Intelligence</span>' + ICONS.chevDown + '</div>' +
+    '<button class="round-btn" aria-label="Actions">' + ICONS.ellipsis + '</button>' +
+  '</div>';
+}
+
+function renderComposer() {
+  return '<div class="composer-wrap"><div class="composer">' +
+    '<div class="field">Écris ton message…</div>' +
+    '<div class="tools">' +
+      '<button class="tool" aria-label="Ajouter">' + ICONS.plus + '</button>' +
+      '<button class="tool subtle" aria-label="Web">' + ICONS.globe + '</button>' +
+      '<div class="spacer"></div>' +
+      '<button class="tool subtle" aria-label="Améliorer">' + ICONS.sparkles + '</button>' +
+      '<button class="tool send" aria-label="Envoyer">' + ICONS.arrowUp + '</button>' +
+    '</div></div></div><div class="home-indicator"></div>';
+}
+
+function renderMessages(selected) {
+  return '<div class="chat-body"><div class="messages">' +
+    (state.step === 'menu' ? '<p class="msg-hint">Appui long sur un message pour voir le menu</p>' : '') +
+    '<div class="msg-user">Peux-tu me proposer trois idées de week-end près de la côte ?</div>' +
+    '<div class="msg-assistant' + (selected ? ' msg-selected' : '') + '" id="msgAssistant">' +
+      '<p>Voici trois pistes :</p>' +
+      '<p>1. Randonnée sur le sentier du littoral, pique-nique au phare.<br>2. Kayak dans la ria au lever du soleil.<br>3. Visite d\u2019un village de pêcheurs et marché local.</p>' +
+      '<p>Tu préfères plutôt nature, sport ou détente ?</p>' +
+      '<div class="msg-meta">' + ICONS.copy + '<span>Copier</span>' + ICONS.refresh + '<span>Régénérer</span></div>' +
+    '</div>' +
+    '<div class="msg-user">plutôt sport !</div>' +
+    '<div class="msg-assistant"><p>Dans ce cas, privilégie le kayak : loueurs à 10 min en voiture, sortie de 2 h au coucher du soleil. Tu veux que je cherche les marées ?</p></div>' +
+  '</div></div>';
+}
+
+function renderCtxMenu() {
+  if (state.step !== 'menu' || !state.ctxOpen) return '';
+  return '<div class="ctx-scrim" data-act="close-ctx"></div>' +
+  '<div class="ctx-menu" style="top: 208px; right: 16px;">' +
+    '<button class="menu-row" data-act="noop"><span>Copier</span>' + ICONS.copy + '</button>' +
+    '<button class="menu-row" data-act="noop"><span>Régénérer</span>' + ICONS.refresh + '</button>' +
+    '<div class="menu-sep"></div>' +
+    '<button class="menu-row highlight" data-act="dup-to-here"><span>Dupliquer jusqu\u2019ici…</span>' + ICONS.branch + '</button>' +
+  '</div>';
+}
+
+function renderSheet() {
+  if (state.step !== 'sheet') return '';
+  return '<div class="sheet-scrim"><div class="sheet">' +
+    '<div class="sheet-grabber"></div>' +
+    '<h3 class="sheet-title">Nouvelle branche</h3>' +
+    '<p class="sheet-sub">4 messages copiés depuis « Idées de week-end ».<br>La conversation originale ne sera pas modifiée.</p>' +
+    '<div class="sheet-field-label">Titre</div>' +
+    '<input class="sheet-input" value="Branche" aria-label="Titre de la branche">' +
+    '<div class="sheet-field-label">Dernier message (modifiable)</div>' +
+    '<textarea class="sheet-input area" aria-label="Dernier message">plutôt sport !</textarea>' +
+    '<div class="sheet-note">' + ICONS.shield + '<span>100 % local : aucun envoi réseau à la création. Les messages copiés reçoivent de nouveaux identifiants.</span></div>' +
+    '<button class="btn-primary" data-act="create-branch">Créer la branche</button>' +
+    '<button class="btn-secondary" data-act="create-regen">Créer et régénérer</button>' +
+    '<button class="btn-plain" data-act="cancel">Annuler</button>' +
+  '</div></div>';
+}
+
+function renderHistory() {
+  if (state.step !== 'history') return '';
+  return '<div class="drawer">' +
+    '<div class="drawer-top"><span class="drawer-brand">Eudes</span>' +
+      '<div class="drawer-actions">' +
+        '<button class="round-btn" data-act="noop" title="Nouvelle conversation">' + ICONS.compose + '</button>' +
+        '<button class="round-btn" data-act="back-chat" title="Fermer">' + ICONS.xmark + '</button>' +
+      '</div>' +
+    '</div>' +
+    '<h3 class="drawer-title">Conversations</h3>' +
+    '<div class="drawer-sec">RÉCENTES (3)</div>' +
+    '<div class="drawer-card">' +
+      '<div class="drawer-item" data-act="pick-parent"><div class="titles"><div class="t">Branche</div>' +
+        '<span class="branch-badge" data-act="open-parent">' + ICONS.branch + ' Branche de « Idées de week-end »</span></div><small>maintenant</small></div>' +
+      '<div class="drawer-item" data-act="noop"><div class="titles"><div class="t">Idées de week-end</div></div><small>hier</small></div>' +
+      '<div class="drawer-item" data-act="noop"><div class="titles"><div class="t">Résumé du rapport annuel</div></div><small>lun.</small></div>' +
+    '</div>' +
+  '</div>';
+}
+
+function render() {
+  const phone = document.querySelector('.phone');
+  phone.setAttribute('data-eudes-theme', state.theme);
+  document.body.setAttribute('data-page-theme', state.theme);
+
+  const screen = document.getElementById('screen');
+  screen.innerHTML =
+    renderStatusBar() +
+    (state.step === 'history' ? '' : renderHeader()) +
+    (state.step === 'history' ? '' : renderMessages(state.step === 'menu')) +
+    (state.step === 'history' ? '' : renderComposer()) +
+    renderCtxMenu() +
+    renderSheet() +
+    renderHistory() +
+    '<div class="toast' + (state.toast ? ' show' : '') + '">' + state.toast + '</div>';
+
+  document.querySelectorAll('.tab-btn').forEach(b => {
+    const on = b.dataset.step === state.step;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  document.querySelectorAll('.theme-btn').forEach(b => b.classList.toggle('on', b.dataset.theme === state.theme));
+
+  const spec = SPECS[state.step];
+  const card = document.getElementById('specCard');
+  card.innerHTML =
+    '<div class="spec-eyebrow">' + spec.eyebrow + '</div>' +
+    '<h2 class="spec-title">' + spec.title + '</h2>' +
+    '<p class="spec-lead">' + spec.lead + '</p>' +
+    '<ul class="spec-list">' + spec.bullets.map(b => '<li><span class="spec-dot"></span><span>' + b + '</span></li>').join('') + '</ul>' +
+    '<div class="try-row">' + spec.actions.map((a, i) => '<button class="try-btn" data-try="' + i + '">' + a.label + '</button>').join('') + '</div>';
+  card.querySelectorAll('.try-btn').forEach(btn => {
+    btn.addEventListener('click', () => spec.actions[Number(btn.dataset.try)].fn());
+  });
+}
+
+document.querySelectorAll('.tab-btn').forEach(b => b.addEventListener('click', () => goStep(b.dataset.step)));
+document.querySelectorAll('.theme-btn').forEach(b => b.addEventListener('click', () => { state.theme = b.dataset.theme; render(); }));
+
+document.getElementById('screen').addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const act = el.dataset.act;
+  if (act === 'close-ctx') { state.ctxOpen = false; render(); }
+  else if (act === 'noop') { showToast('Démo : action existante'); }
+  else if (act === 'dup-to-here') { state.ctxOpen = false; goStep('sheet'); }
+  else if (act === 'create-branch' || act === 'create-regen') {
+    goStep('history');
+    showToast(act === 'create-branch' ? 'Branche créée · aucun envoi réseau' : 'Branche créée · régénération lancée');
+  }
+  else if (act === 'cancel') { goStep('menu'); }
+  else if (act === 'open-history') { goStep('history'); }
+  else if (act === 'back-chat') { goStep('menu'); }
+  else if (act === 'open-parent') { showToast('Démo : ouvre « Idées de week-end »'); }
+});
+
+render();
+</script>
+</body>
+</html>
