@@ -16,19 +16,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  tests:
+  # La détection tourne sur un runner ubuntu toujours disponible : une PR
+  # documentaire obtient son verdict en quelques secondes, sans dépendre d'un
+  # runner xcode-27 potentiellement saturé (voir issue #206).
+  detect:
+    name: Détecter les changements iOS
     if: github.event_name == 'merge_group' || (github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository)
-    # Nom du check-run aligné sur le contexte requis de main (voir issue #66).
-    name: iOS tests
-    runs-on: xcode-27
-    timeout-minutes: 60
-    # Les tests ne chargent que la tranche simulateur : ne pas compiler la
-    # tranche appareil, inutile ici.
-    env:
-      LLAMA_BUILD_SLICES: simulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       ios_changed: ${{ steps.changed.outputs.ios_changed }}
-      screenshots_artifact_name: ${{ steps.upload_screenshots.outputs.artifact-id != '' && format('ios-screenshots-{0}-{1}', github.run_id, github.run_attempt) || '' }}
     steps:
       - name: Check out current sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -42,8 +39,8 @@ jobs:
       - name: Detect iOS-relevant changes
         id: changed
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-          HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          BASE: ${{ github.event.pull_request.base.sha || github.merge_group.base_sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.merge_group.head_sha }}
         run: |
           if git diff --name-only "$BASE...$HEAD" | grep -qE '^(ios/|\.maestro/|tools/(test-ios|prepare-llama-simulator|build-device)\.sh|tools/(ci_screenshots|restore_git_mtimes)\.py|\.github/workflows/ios\.yml)'; then
             echo "ios_changed=true" >> "$GITHUB_OUTPUT"
@@ -51,16 +48,34 @@ jobs:
             echo "ios_changed=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Skip when no iOS-relevant file changed
-        if: steps.changed.outputs.ios_changed == 'false'
-        run: echo "Aucun changement iOS — tests sautés (PR documentaire)."
+  tests:
+    needs: detect
+    # Un job sauté est rapporté « skipped », ce qui compte comme un succès pour
+    # le check requis de main : une PR sans changement iOS reste fusionnable
+    # même sans runner macOS disponible (voir issue #206).
+    if: (github.event_name == 'merge_group' || (github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository)) && needs.detect.outputs.ios_changed == 'true'
+    # Nom du check-run aligné sur le contexte requis de main (voir issue #66).
+    name: iOS tests
+    runs-on: xcode-27
+    timeout-minutes: 60
+    # Les tests ne chargent que la tranche simulateur : ne pas compiler la
+    # tranche appareil, inutile ici.
+    env:
+      LLAMA_BUILD_SLICES: simulator
+    outputs:
+      screenshots_artifact_name: ${{ steps.upload_screenshots.outputs.artifact-id != '' && format('ios-screenshots-{0}-{1}', github.run_id, github.run_attempt) || '' }}
+    steps:
+      - name: Check out current sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Run Python unit tests
-        if: steps.changed.outputs.ios_changed == 'true'
         run: python3 -m unittest discover -s tests -v
 
       - name: Read toolchain version
-        if: steps.changed.outputs.ios_changed == 'true'
         id: toolchain
         run: echo "xcode=$(xcodebuild -version | head -1 | tr ' ' '-')" >> "$GITHUB_OUTPUT"
 
@@ -72,7 +87,6 @@ jobs:
       # Xcode et l'empreinte du script qui fixe la révision : toute mise à jour de l'un
       # ou de l'autre vide le cache au lieu de réutiliser un binaire périmé.
       - name: Restore the llama.cpp simulator build
-        if: steps.changed.outputs.ios_changed == 'true'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ios/Packages/EudesLlama/Artifacts
@@ -82,7 +96,6 @@ jobs:
       # recompile que les fichiers réellement modifiés par la PR par rapport au
       # cache DerivedData publié par main.
       - name: Normalize source timestamps from git
-        if: steps.changed.outputs.ios_changed == 'true'
         run: python3 tools/restore_git_mtimes.py ios
 
       # DerivedData contient les modules compilés de l'app et des tests :
@@ -90,7 +103,6 @@ jobs:
       # on le restaure en lecture seule (actions/cache/restore) pour éviter de
       # réécrire ~142 Mo à chaque push et de saturer le quota de 10 Go du cache.
       - name: Restore DerivedData
-        if: steps.changed.outputs.ios_changed == 'true'
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: build/DerivedData
@@ -99,7 +111,6 @@ jobs:
             derived-data-${{ runner.os }}-${{ steps.toolchain.outputs.xcode }}-
 
       - name: Run the complete XCTest suite
-        if: steps.changed.outputs.ios_changed == 'true'
         env:
           EUDES_KEEP_SIMULATOR_BOOTED: ${{ github.event_name == 'pull_request' && '1' || '0' }}
         run: bash tools/test-ios.sh
@@ -109,14 +120,14 @@ jobs:
       # Exécuté uniquement sur pull_request (jamais sur merge_group) et non
       # bloquant dans un premier temps.
       - name: Install Maestro
-        if: github.event_name == 'pull_request' && steps.changed.outputs.ios_changed == 'true'
+        if: github.event_name == 'pull_request'
         continue-on-error: true
         run: |
           curl -Ls "https://get.maestro.mobile.dev" | bash
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
 
       - name: Run Maestro UI tests (non-blocking)
-        if: github.event_name == 'pull_request' && steps.changed.outputs.ios_changed == 'true'
+        if: github.event_name == 'pull_request'
         continue-on-error: true
         env:
           MAESTRO_DRIVER_STARTUP_TIMEOUT: "300000"
@@ -144,14 +155,14 @@ jobs:
           exit "$STATUS"
 
       - name: Shut down iOS Simulator
-        if: always() && github.event_name == 'pull_request' && steps.changed.outputs.ios_changed == 'true'
+        if: always() && github.event_name == 'pull_request'
         run: |
           if [ -f build/test-results/simulator-id.txt ]; then
             xcrun simctl shutdown "$(cat build/test-results/simulator-id.txt)" >/dev/null 2>&1 || true
           fi
 
       - name: Upload Maestro screenshots and logs
-        if: always() && github.event_name == 'pull_request' && steps.changed.outputs.ios_changed == 'true'
+        if: always() && github.event_name == 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: maestro-ui-screenshots-${{ github.run_id }}-${{ github.run_attempt }}
@@ -160,7 +171,7 @@ jobs:
           retention-days: 14
 
       - name: Upload test logs
-        if: always() && steps.changed.outputs.ios_changed == 'true'
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ios-test-logs-${{ github.run_id }}-${{ github.run_attempt }}
@@ -171,7 +182,7 @@ jobs:
           retention-days: 14
 
       - name: Upload xcresult bundle on failure
-        if: failure() && steps.changed.outputs.ios_changed == 'true'
+        if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ios-tests-xcresult-${{ github.run_id }}-${{ github.run_attempt }}
@@ -181,7 +192,6 @@ jobs:
 
       - name: Upload screenshots artifact
         id: upload_screenshots
-        if: steps.changed.outputs.ios_changed == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ios-screenshots-${{ github.run_id }}-${{ github.run_attempt }}
@@ -191,8 +201,8 @@ jobs:
 
   publish-screenshots:
     name: Publier les captures d'écran sur la PR
-    needs: tests
-    if: github.event_name == 'pull_request' && needs.tests.outputs.ios_changed == 'true' && needs.tests.outputs.screenshots_artifact_name != '' && github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
+    needs: [detect, tests]
+    if: github.event_name == 'pull_request' && needs.detect.outputs.ios_changed == 'true' && needs.tests.outputs.screenshots_artifact_name != '' && github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
