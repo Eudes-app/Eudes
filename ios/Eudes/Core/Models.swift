@@ -487,6 +487,10 @@ struct Conversation: Identifiable, Codable, Equatable {
     var webSearchEnabled: Bool? = nil
     var personaID: UUID? = nil
     var recordedWebSearchAttempts: Int? = nil
+    // Branches légères (issue #166) : une conversation peut être dupliquée
+    // à partir d'un message. La conversation originale n'est jamais modifiée.
+    var parentConversationID: UUID? = nil
+    var branchFromMessageID: UUID? = nil
 
     /// Local-only transparency recap (issue #111): engines used by the assistant
     /// messages of this conversation, with response counts. Nothing leaves the device.
