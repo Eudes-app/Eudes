@@ -31,6 +31,20 @@ struct PersonaFallbackBanner: View {
     }
 }
 
+/// Petit badge « ⚡ auto » affiché sur les personas auto-exécutables.
+struct PersonaAutoBadge: View {
+    var body: some View {
+        Label("auto", systemImage: "bolt.fill")
+            .font(.system(size: 9, weight: .bold))
+            .foregroundStyle(Palette.autoInk)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Palette.autoBackground, in: Capsule())
+            .overlay(Capsule().stroke(Palette.autoBorder, lineWidth: 0.5))
+            .accessibilityLabel("Persona auto-exécutable")
+    }
+}
+
 /// Bandeau de sélection rapide des personas sur l'écran d'accueil d'une nouvelle conversation.
 struct PersonaPickerStrip: View {
     @EnvironmentObject private var store: AppStore
@@ -63,32 +77,44 @@ struct PersonaPickerStrip: View {
                     Button {
                         store.selectPersona(selected ? nil : persona.id)
                     } label: {
-                        HStack(spacing: 9) {
-                            PersonaAvatarView(avatar: persona.avatar, size: 36, state: .idle)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(persona.name)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(Palette.ink)
-                                    .lineLimit(1)
-                                Text(persona.modelTarget.shortLabel)
-                                    .font(.caption2)
-                                    .foregroundStyle(Palette.muted)
-                                    .lineLimit(1)
+                        ZStack(alignment: .topTrailing) {
+                            HStack(spacing: 9) {
+                                PersonaAvatarView(avatar: persona.avatar, size: 36, state: .idle)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(persona.name)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(Palette.ink)
+                                        .lineLimit(1)
+                                    Text(persona.modelTarget.shortLabel)
+                                        .font(.caption2)
+                                        .foregroundStyle(Palette.muted)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 0)
                             }
-                            Spacer(minLength: 0)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 8)
+                            .frame(minHeight: 52, alignment: .leading)
+                            .background(persona.autoExecuteOnly ? Palette.autoBackground : Palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .stroke(
+                                        persona.autoExecuteOnly
+                                            ? (selected ? Palette.autoBorder : Palette.autoBorder.opacity(0.5))
+                                            : (selected ? Palette.accent : Palette.border),
+                                        lineWidth: selected ? 1.5 : 0.5
+                                    )
+                            )
+                            if persona.autoExecuteOnly {
+                                PersonaAutoBadge()
+                                    .padding(.top, 4)
+                                    .padding(.trailing, 6)
+                            }
                         }
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 8)
-                        .frame(minHeight: 52, alignment: .leading)
-                        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .stroke(selected ? Palette.accent : Palette.border, lineWidth: selected ? 1.5 : 0.5)
-                        )
                     }
                     .buttonStyle(.plain)
                     .disabled(store.isGenerating || store.isPreparingSend)
-                    .accessibilityLabel("\(persona.name), \(persona.subtitle), modèle \(persona.modelTarget.shortLabel)")
+                    .accessibilityLabel("\(persona.name), \(persona.subtitle), modèle \(persona.modelTarget.shortLabel)\(persona.autoExecuteOnly ? ", auto-exécutable" : "")")
                     .accessibilityAddTraits(selected ? .isSelected : [])
                     .accessibilityIdentifier("persona.card.\(persona.id.uuidString)")
                 }
@@ -114,7 +140,7 @@ struct PersonaPickerStrip: View {
     }
 }
 
-/// Écran Réglages → Personas : liste quotidienne, création, modification, duplication et suppression.
+/// Écran Réglages → Personas.
 struct PersonasSettingsView: View {
     @EnvironmentObject private var store: AppStore
     @State private var editingPersona: Persona?
@@ -124,7 +150,7 @@ struct PersonasSettingsView: View {
         Form {
             Section {
                 if store.personas.isEmpty {
-                    Text("Aucun persona pour l’instant. Crée ton premier avatar ou restaure les personas par défaut.")
+                    Text("Aucun persona pour l’instant.")
                         .font(.footnote)
                         .foregroundStyle(Palette.muted)
                 } else {
@@ -144,6 +170,9 @@ struct PersonasSettingsView: View {
                                                 .padding(.vertical, 2)
                                                 .background(Palette.accent, in: Capsule())
                                                 .foregroundStyle(Palette.onAccent)
+                                        }
+                                        if persona.autoExecuteOnly {
+                                            PersonaAutoBadge()
                                         }
                                     }
                                     if !persona.subtitle.isEmpty {
@@ -167,13 +196,8 @@ struct PersonasSettingsView: View {
                         }
                         .buttonStyle(.plain)
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button("Supprimer", role: .destructive) {
-                                store.deletePersona(persona.id)
-                            }
-                            Button("Dupliquer") {
-                                _ = store.duplicatePersona(persona.id)
-                            }
-                            .tint(.gray)
+                            Button("Supprimer", role: .destructive) { store.deletePersona(persona.id) }
+                            Button("Dupliquer") { _ = store.duplicatePersona(persona.id) }.tint(.gray)
                         }
                         .contextMenu {
                             Button("Modifier", systemImage: "pencil") { editingPersona = persona }
@@ -187,22 +211,17 @@ struct PersonasSettingsView: View {
             } header: {
                 Text("Tes personas")
             } footer: {
-                Text("Chaque persona embarque sa personnalité, son petit avatar et un modèle par défaut. Tu peux toujours changer de modèle en haut du chat à tout moment.")
+                Text("Chaque persona embarque sa personnalité, son petit avatar et un modèle par défaut.")
             }
 
             Section {
-                Button {
-                    creatingNew = true
-                } label: {
-                    Label("Nouvel avatar persona", systemImage: "plus.circle.fill")
-                        .fontWeight(.semibold)
+                Button { creatingNew = true } label: {
+                    Label("Nouvel avatar persona", systemImage: "plus.circle.fill").fontWeight(.semibold)
                 }
                 .accessibilityIdentifier("settings.personas.add")
 
                 if store.canRestoreDefaultPersonas {
-                    Button {
-                        store.restoreDefaultPersonas()
-                    } label: {
+                    Button { store.restoreDefaultPersonas() } label: {
                         Label("Restaurer les personas par défaut", systemImage: "arrow.counterclockwise")
                     }
                     .accessibilityIdentifier("settings.personas.restore")
@@ -253,6 +272,10 @@ struct PersonaEditorView: View {
         PersonaStyle.closest(to: draft.creativity)
     }
 
+    private var autoPromptValid: Bool {
+        !draft.autoExecuteOnly || !(draft.autoTriggerPrompt?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -289,29 +312,21 @@ struct PersonaEditorView: View {
                 Section("Apparence de l’avatar") {
                     optionRow(title: "Silhouette") {
                         ForEach(PersonaAvatarShape.allCases) { shape in
-                            pillButton(shape.title, selected: draft.avatar.shape == shape) {
-                                draft.avatar.shape = shape
-                            }
+                            pillButton(shape.title, selected: draft.avatar.shape == shape) { draft.avatar.shape = shape }
                         }
                     }
                     optionRow(title: "Regard") {
                         ForEach(PersonaAvatarExpression.allCases) { expression in
-                            pillButton(expression.title, selected: draft.avatar.expression == expression) {
-                                draft.avatar.expression = expression
-                            }
+                            pillButton(expression.title, selected: draft.avatar.expression == expression) { draft.avatar.expression = expression }
                         }
                     }
                     optionRow(title: "Accessoire") {
                         ForEach(PersonaAvatarAccessory.allCases) { accessory in
-                            pillButton(accessory.title, selected: draft.avatar.accessory == accessory) {
-                                draft.avatar.accessory = accessory
-                            }
+                            pillButton(accessory.title, selected: draft.avatar.accessory == accessory) { draft.avatar.accessory = accessory }
                         }
                     }
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Couleur")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Palette.muted)
+                        Text("Couleur").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
                         HStack(spacing: 10) {
                             ForEach(PersonaTint.allCases) { tint in
                                 Button {
@@ -320,16 +335,8 @@ struct PersonaEditorView: View {
                                     Circle()
                                         .fill(tint.bodyColor)
                                         .frame(width: 28, height: 28)
-                                        .overlay(
-                                            Circle()
-                                                .stroke(Palette.background, lineWidth: 2)
-                                                .padding(2)
-                                                .opacity(draft.avatar.tint == tint ? 1 : 0)
-                                        )
-                                        .overlay(
-                                            Circle()
-                                                .stroke(Palette.accent, lineWidth: draft.avatar.tint == tint ? 2 : 0)
-                                        )
+                                        .overlay(Circle().stroke(Palette.background, lineWidth: 2).padding(2).opacity(draft.avatar.tint == tint ? 1 : 0))
+                                        .overlay(Circle().stroke(Palette.accent, lineWidth: draft.avatar.tint == tint ? 2 : 0))
                                 }
                                 .buttonStyle(.plain)
                                 .frame(minWidth: 32, minHeight: 32)
@@ -342,10 +349,8 @@ struct PersonaEditorView: View {
                 }
 
                 Section("Identité") {
-                    TextField("Nom (ex. Coach cuisine)", text: $draft.name)
-                        .accessibilityIdentifier("persona.editor.name")
-                    TextField("Rôle en une ligne", text: $draft.subtitle)
-                        .accessibilityIdentifier("persona.editor.subtitle")
+                    TextField("Nom (ex. Coach cuisine)", text: $draft.name).accessibilityIdentifier("persona.editor.name")
+                    TextField("Rôle en une ligne", text: $draft.subtitle).accessibilityIdentifier("persona.editor.subtitle")
                 }
 
                 Section {
@@ -377,7 +382,7 @@ struct PersonaEditorView: View {
                 } header: {
                     Text("Modèle LLM par défaut")
                 } footer: {
-                    Text("Tu peux toujours changer de modèle en haut de la conversation à tout moment (par exemple pour passer sur un modèle vision).")
+                    Text("Tu peux toujours changer de modèle en haut de la conversation à tout moment.")
                 }
 
                 Section("Personnalité et style") {
@@ -392,11 +397,9 @@ struct PersonaEditorView: View {
                                     Text(style.caption).font(.caption2).opacity(0.8)
                                 }
                                 .frame(maxWidth: .infinity, minHeight: 44)
-                                .background(on ? Palette.accent : Palette.background,
-                                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .background(on ? Palette.accent : Palette.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                                 .foregroundStyle(on ? Palette.onAccent : Palette.ink)
-                                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .stroke(on ? Palette.accent : Palette.border, lineWidth: 0.5))
+                                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(on ? Palette.accent : Palette.border, lineWidth: 0.5))
                             }
                             .buttonStyle(.plain)
                             .accessibilityAddTraits(on ? .isSelected : [])
@@ -404,20 +407,61 @@ struct PersonaEditorView: View {
                     }
                     .padding(.vertical, 2)
 
-                    TextField("Consignes (ex. Explique simplement avec des exemples concrets.)",
-                              text: $draft.systemInstruction, axis: .vertical)
+                    TextField("Consignes", text: $draft.systemInstruction, axis: .vertical)
                         .lineLimit(3...8)
                         .accessibilityIdentifier("persona.editor.instruction")
+                }
+
+                Section {
+                    Toggle(isOn: $draft.autoExecuteOnly) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Exécution automatique").font(.body)
+                            Text("Masque le champ de saisie dans le chat. Au tap sur le persona (conversation vierge), le prompt de déclenchement est envoyé automatiquement.")
+                                .font(.caption)
+                                .foregroundStyle(Palette.muted)
+                        }
+                    }
+                    .accessibilityIdentifier("persona.editor.autoExecute")
+                    .tint(Palette.autoBorder)
+
+                    if draft.autoExecuteOnly {
+                        VStack(alignment: .leading, spacing: 10) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Prompt de déclenchement").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                                Text("Obligatoire en mode auto.").font(.caption2).foregroundStyle(Palette.muted)
+                            }
+                            TextField("Prompt de déclenchement", text: Binding(
+                                get: { draft.autoTriggerPrompt ?? "" },
+                                set: { draft.autoTriggerPrompt = $0.isEmpty ? nil : $0 }
+                            ), axis: .vertical)
+                            .lineLimit(2...5)
+                            .accessibilityIdentifier("persona.editor.autoTriggerPrompt")
+
+                            Toggle(isOn: $draft.autoTriggerWebSearch) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Recherche Web automatique").font(.body)
+                                    Text("Active la recherche Web sur le prompt de déclenchement.").font(.caption).foregroundStyle(Palette.muted)
+                                }
+                            }
+                            .accessibilityIdentifier("persona.editor.autoWebSearch")
+                            .tint(Palette.autoBorder)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                } header: {
+                    Text("Mode automatique")
+                } footer: {
+                    if draft.autoExecuteOnly && !autoPromptValid {
+                        Text("Le prompt de déclenchement est obligatoire en mode automatique.").foregroundStyle(Palette.warningText)
+                    } else {
+                        Text("Le persona s’exécute seul au tap sur sa carte, sur une conversation vierge. Un bouton « Écrire un message » permet de reprendre la main.")
+                    }
                 }
 
                 if !isNew {
                     Section {
                         Button("Supprimer ce persona", role: .destructive) {
-                            if store.deletePersona(draft.id) {
-                                dismiss()
-                            } else {
-                                saveError = store.notice ?? AppStore.personaSaveFailureMessage
-                            }
+                            if store.deletePersona(draft.id) { dismiss() } else { saveError = store.notice ?? AppStore.personaSaveFailureMessage }
                         }
                         .accessibilityIdentifier("persona.editor.delete")
                     }
@@ -428,19 +472,13 @@ struct PersonaEditorView: View {
             .navigationTitle(isNew ? "Nouvel avatar" : "Modifier le persona")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Annuler") { dismiss() }
-                }
+                ToolbarItem(placement: .cancellationAction) { Button("Annuler") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Enregistrer") {
-                        if store.savePersona(draft, activate: activateOnSave) {
-                            dismiss()
-                        } else {
-                            saveError = store.notice ?? AppStore.personaSaveFailureMessage
-                        }
+                        if store.savePersona(draft, activate: activateOnSave) { dismiss() } else { saveError = store.notice ?? AppStore.personaSaveFailureMessage }
                     }
                     .fontWeight(.semibold)
-                    .disabled(draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !autoPromptValid)
                     .accessibilityIdentifier("persona.editor.save")
                 }
             }
@@ -452,8 +490,7 @@ struct PersonaEditorView: View {
         let selected = previewState == state
         return Button(title) { previewState = state }
             .font(.caption.weight(.semibold))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 10).padding(.vertical, 6)
             .background(selected ? Palette.accent : Palette.background, in: Capsule())
             .foregroundStyle(selected ? Palette.onAccent : Palette.muted)
             .overlay(Capsule().stroke(selected ? Palette.accent : Palette.border, lineWidth: 0.5))
@@ -462,12 +499,8 @@ struct PersonaEditorView: View {
 
     private func optionRow<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Palette.muted)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) { content() }
-            }
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+            ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 6) { content() } }
         }
         .padding(.vertical, 2)
     }
@@ -475,12 +508,10 @@ struct PersonaEditorView: View {
     private func pillButton(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(title, action: action)
             .font(.footnote.weight(.semibold))
-            .padding(.horizontal, 11)
-            .padding(.vertical, 7)
+            .padding(.horizontal, 11).padding(.vertical, 7)
             .background(selected ? Palette.accent : Palette.background, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .foregroundStyle(selected ? Palette.onAccent : Palette.ink)
-            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .stroke(selected ? Palette.accent : Palette.border, lineWidth: 0.5))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(selected ? Palette.accent : Palette.border, lineWidth: 0.5))
             .buttonStyle(.plain)
             .accessibilityAddTraits(selected ? .isSelected : [])
     }
