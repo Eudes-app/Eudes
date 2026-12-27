@@ -215,7 +215,10 @@ struct ChatView: View {
             guard pasteHelpCanPresent, store.claimPasteHelp() else { return }
             showPasteHelp = true
         }
-        .onAppear { applyEntryFocus(); refreshClipboardPresence() }
+        .onAppear {
+            applyEntryFocus(); refreshClipboardPresence()
+            store.restoreBlankConversationDraft()
+        }
         .onChange(of: scenePhase) { _, _ in refreshClipboardPresence() }
         .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in refreshClipboardPresence() }
         .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.removedNotification)) { _ in refreshClipboardPresence() }
@@ -239,12 +242,16 @@ struct ChatView: View {
             }
         }) { KeyboardIntroductionView() }
 
-         .onChange(of: store.data.selectedConversationID) { _, _ in
+         .onChange(of: store.data.selectedConversationID) { _, newValue in
             followsLatest = true
             isAtTop = true
             contextWarningDismissed = false
             showAutoCompactOffer = false
             store.dismissContextStatusNotice()
+            if newValue == nil { store.restoreBlankConversationDraft() }
+        }
+        .onChange(of: store.isEphemeralMode) { _, isEphemeral in
+            if !isEphemeral { store.restoreBlankConversationDraft() }
         }
         .onChange(of: store.restoredDraft) { _, value in
             guard value != nil else { return }

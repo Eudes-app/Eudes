@@ -19,6 +19,12 @@ struct HistoryMenuSnapshot {
         return count == 1 ? "\(title), 1 conversation" : "\(title), \(count) conversations"
     }
 
+    /// Repère « Brouillon » (issue #230) : uniquement dans les conversations récentes,
+    /// ni dans les dossiers ni dans les résultats de recherche.
+    static func showsDraftBadge(inFolder: Bool, searching: Bool, hasDraft: Bool) -> Bool {
+        !inFolder && !searching && hasDraft
+    }
+
     enum Entry: Identifiable {
         enum ID: Hashable { case folder(UUID), emptyFolder(UUID), conversation(UUID) }
         case folder(ConversationFolder, count: Int, expanded: Bool)
@@ -197,6 +203,9 @@ struct HistoryView: View {
                             ForEach(menu.recentConversations) { conversation in
                                 HistoryConversationRow(conversation: conversation, inFolder: false,
                                                        selecting: selecting, isSelected: selectedIDs.contains(conversation.id),
+                                                       showsDraft: HistoryMenuSnapshot.showsDraftBadge(
+                                                           inFolder: false, searching: menu.isSearching,
+                                                           hasDraft: store.hasDraft(for: conversation.id)),
                                                        action: handle)
                                     .listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14))
                                     .listRowBackground(conversation.id == store.data.selectedConversationID
@@ -516,7 +525,8 @@ private struct HistoryMenuEntryRow: View {
                 HistoryEmptyFolderRow(folder: folder)
             case .conversation(let conversation):
                 HistoryConversationRow(conversation: conversation, inFolder: true, selecting: selecting,
-                                       isSelected: selectedIDs.contains(conversation.id), action: action)
+                                       isSelected: selectedIDs.contains(conversation.id), showsDraft: false,
+                                       action: action)
             }
         }
     }
@@ -585,6 +595,31 @@ private struct HistoryFolderRow: View {
     }
 }
 
+/// Pastille discrète « Brouillon » avec crayon, fidèle à la maquette de l’issue #230.
+private struct HistoryDraftBadge: View {
+    let conversationID: UUID
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "pencil")
+                .font(.system(size: 9, weight: .semibold))
+            Text("Brouillon")
+                .font(.system(size: 9.5, weight: .semibold))
+        }
+        .foregroundStyle(Palette.muted)
+        .padding(.leading, 5)
+        .padding(.trailing, 6)
+        .padding(.vertical, 3)
+        .background(Palette.surface, in: Capsule())
+        .overlay(Capsule().stroke(Palette.border, lineWidth: 0.5))
+        .lineLimit(1)
+        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Brouillon")
+        .accessibilityIdentifier("history.draftBadge.\(conversationID.uuidString)")
+    }
+}
+
 private struct HistoryConversationRow: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject private var store: AppStore
@@ -592,6 +627,7 @@ private struct HistoryConversationRow: View {
     let inFolder: Bool
     let selecting: Bool
     let isSelected: Bool
+    let showsDraft: Bool
     let action: (HistoryMenuAction) -> Void
 
     var body: some View {
@@ -613,6 +649,9 @@ private struct HistoryConversationRow: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                if showsDraft {
+                    HistoryDraftBadge(conversationID: conversation.id)
+                }
             }
             .padding(.leading, inFolder ? 12 : 0)
             .padding(.vertical, 6)

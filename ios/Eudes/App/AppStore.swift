@@ -302,7 +302,14 @@ final class AppStore: ObservableObject {
     private var quickControlLoadingToken: UUID?
     private var conversationDrafts: [UUID: String] = [:]
     private var blankConversationDraft = ""
-    @Published var composerDraft = ""
+    private var suppressComposerDraftRecording = false
+    private var draftSaveTask: Task<Void, Never>?
+    @Published var composerDraft = "" {
+        didSet {
+            guard !suppressComposerDraftRecording, oldValue != composerDraft else { return }
+            recordComposerDraft()
+        }
+    }
     @Published private var ephemeralRoute = EphemeralRoute()
     private var ephemeralSavedConversationID: UUID?
     @Published private var ephemeralDraftImages: [ImageAttachment] = []
@@ -2315,7 +2322,14 @@ final class AppStore: ObservableObject {
                 }
             }
             self.storage = storage
+            loadDrafts(from: loaded)
             data = loaded
+            if let selected = loaded.selectedConversationID,
+               loaded.conversations.contains(where: { $0.id == selected }) {
+                setComposerDraft(conversationDrafts[selected] ?? "")
+            } else {
+                setComposerDraft(blankConversationDraft)
+            }
             reloadDocumentLibrary()
             needsReloadFromRecovery = false
             lastObservedPersonaSnapshot = PersonaStorageSnapshot(loaded)
@@ -2626,6 +2640,9 @@ final class AppStore: ObservableObject {
 
     @discardableResult private func persistOutcome(requirePersonas: Bool = false) -> PersistOutcome {
         guard let storage, startupError == nil else { return .failed }
+        draftSaveTask?.cancel()
+        draftSaveTask = nil
+        syncDraftsIntoData()
         do {
             let outcome = try storage.save(data, requirePersonas: requirePersonas)
             switch outcome {
@@ -2985,24 +3002,49 @@ final class AppStore: ObservableObject {
         if !isEphemeralMode { _ = persist() }
     }
 
+    /// Enregistre la saisie en cours dans les brouillons conservés localement.
+    /// Un brouillon éphémère ne quitte jamais sa session en cours.
+    private func recordComposerDraft() {
+        guard !isEphemeralMode else { return }
+        if let id = data.selectedConversationID {
+            if composerDraft.isEmpty {
+                conversationDrafts.removeValue(forKey: id)
+            } else {
+                conversationDrafts[id] = composerDraft
+            }
+        } else {
+            blankConversationDraft = composerDraft
+        }
+        scheduleDraftSave()
+    }
+
+    private func scheduleDraftSave() {
+        guard storage != nil, startupError == nil else { return }
+        draftSaveTask?.cancel()
+        draftSaveTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            self.draftSaveTask = nil
+            self.saveNow()
+        }
+    }
+
+    private func setComposerDraft(_ text: String) {
+        suppressComposerDraftRecording = true
+        composerDraft = text
+        suppressComposerDraftRecording = false
+    }
+
     private func stashComposerDraft() {
         guard !isEphemeralMode else { return }
-        guard let id = data.selectedConversationID else {
-            blankConversationDraft = composerDraft
-            return
-        }
-        if composerDraft.isEmpty {
-            conversationDrafts.removeValue(forKey: id)
-        } else {
-            conversationDrafts[id] = composerDraft
-        }
+        recordComposerDraft()
     }
 
     /// Passe le composeur au fil cible en conservant le brouillon du fil sortant.
     private func transitionComposerDraft(to nextID: UUID?) {
         guard !isEphemeralMode else { return }
         stashComposerDraft()
-        composerDraft = nextID.flatMap { conversationDrafts[$0] } ?? ""
+        setComposerDraft(nextID.flatMap { conversationDrafts[$0] } ?? "")
     }
 
     /// Restaure le brouillon conservé d’un fil vierge non enregistré, sans
@@ -3011,9 +3053,36 @@ final class AppStore: ObservableObject {
     func restoreBlankConversationDraft() -> Bool {
         guard !isEphemeralMode, data.selectedConversationID == nil,
               composerDraft.isEmpty, !blankConversationDraft.isEmpty else { return false }
-        composerDraft = blankConversationDraft
-        blankConversationDraft = ""
+        setComposerDraft(blankConversationDraft)
         return true
+    }
+
+    /// Vrai si le fil possède un brouillon texte non vide (repère de l’historique).
+    func hasDraft(for conversationID: UUID) -> Bool {
+        guard !isEphemeralMode else { return false }
+        return !(conversationDrafts[conversationID]?.isEmpty ?? true)
+    }
+
+    private func loadDrafts(from loaded: AppData) {
+        let existing = Set(loaded.conversations.map(\.id))
+        var restored: [UUID: String] = [:]
+        for (key, text) in loaded.conversationDrafts ?? [:] where !text.isEmpty {
+            if let id = UUID(uuidString: key), existing.contains(id) { restored[id] = text }
+        }
+        conversationDrafts = restored
+        blankConversationDraft = loaded.blankConversationDraft ?? ""
+    }
+
+    /// Recopie les brouillons en mémoire dans l’espace de travail avant sauvegarde.
+    private func syncDraftsIntoData() {
+        if conversationDrafts.isEmpty {
+            data.conversationDrafts = nil
+        } else {
+            var stored: [String: String] = [:]
+            for (id, text) in conversationDrafts where !text.isEmpty { stored[id.uuidString] = text }
+            data.conversationDrafts = stored.isEmpty ? nil : stored
+        }
+        data.blankConversationDraft = blankConversationDraft.isEmpty ? nil : blankConversationDraft
     }
 
     private func currentLocalPreloadIsStillNeeded(modelID: String, contextTokens: Int) -> Bool {
@@ -3029,7 +3098,7 @@ final class AppStore: ObservableObject {
         stop(reason: .conversationChanged)
         clearEphemeralState()
         data.selectedConversationID = nil
-        composerDraft = ""
+        setComposerDraft("")
         draftWebSearchEnabled = false
         personaFallbackNotice = nil
         personaMissingModelID = nil
@@ -3128,7 +3197,7 @@ final class AppStore: ObservableObject {
         stop(reason: .conversationChanged)
         clearEphemeralState()
         data.selectedConversationID = conversation.id
-        composerDraft = restored
+        setComposerDraft(restored)
         draftWebSearchEnabled = false
         data.selectedServerID = conversation.serverID
         data.selectedPersonaID = conversation.personaID
@@ -3181,7 +3250,7 @@ final class AppStore: ObservableObject {
     /// Ouvre une conversation éphémère en mémoire uniquement, jamais écrite dans `workspace.json`.
     func startEphemeralConversation() {
         stashComposerDraft()
-        composerDraft = ""
+        setComposerDraft("")
         composerEntryID = UUID()
         resetModelLoading()
         stop(reason: .conversationChanged)
@@ -3205,7 +3274,7 @@ final class AppStore: ObservableObject {
     /// Purge la conversation éphémère en mémoire et revient à une conversation normale vide.
     func discardEphemeralConversation() {
         guard isEphemeralMode else { return }
-        composerDraft = ""
+        setComposerDraft("")
         composerEntryID = UUID()
         resetModelLoading()
         stop(reason: .conversationChanged)
@@ -3252,7 +3321,7 @@ final class AppStore: ObservableObject {
         clearEphemeralState()
         // Le composeur repart de zéro : un résultat d’amélioration lancé dans la
         // session éphémère ne doit pas réapparaître dans un brouillon normal.
-        composerDraft = ""
+        setComposerDraft("")
         composerEntryID = UUID()
         syncSiriConfiguration()
         return true
@@ -3438,7 +3507,7 @@ final class AppStore: ObservableObject {
         if wasSelected { stop(); data.selectedConversationID = nil; draftWebSearchEnabled = false }
         data.conversations.removeAll { $0.id == conversation.id }
         conversationDrafts.removeValue(forKey: conversation.id)
-        if wasSelected, !isEphemeralMode { composerDraft = "" }
+        if wasSelected, !isEphemeralMode { setComposerDraft("") }
         return persist()
     }
 
@@ -3453,16 +3522,17 @@ final class AppStore: ObservableObject {
             return false
         }
         let previous = data
+        let previousDrafts = conversationDrafts
         if let active = data.selectedConversationID, existing.contains(active) {
             stop()
             data.selectedConversationID = nil
         draftWebSearchEnabled = false
         }
         data.conversations.removeAll { existing.contains($0.id) }
-        guard persist() else { data = previous; return false }
         for id in existing { conversationDrafts.removeValue(forKey: id) }
+        guard persist() else { data = previous; conversationDrafts = previousDrafts; return false }
         if !isEphemeralMode, let active = previous.selectedConversationID, existing.contains(active) {
-            composerDraft = ""
+            setComposerDraft("")
         }
         return true
     }
@@ -3478,9 +3548,9 @@ final class AppStore: ObservableObject {
         data.selectedConversationID = nil
         draftWebSearchEnabled = false
         conversationDrafts.removeAll()
+        blankConversationDraft = ""
         if !isEphemeralMode {
-            composerDraft = ""
-            blankConversationDraft = ""
+            setComposerDraft("")
         }
         _ = persist()
     }
@@ -3489,12 +3559,19 @@ final class AppStore: ObservableObject {
     func replaceAllData(_ newData: AppData) -> Bool {
         stop()
         let previous = data
+        let previousDrafts = conversationDrafts
+        let previousBlankDraft = blankConversationDraft
+        let previousComposerDraft = composerDraft
         var imported = newData
         imported.migrateServerResponseSettings()
+        imported.conversationDrafts = nil
+        imported.blankConversationDraft = nil
         if let selected = imported.selectedConversationID,
            !imported.conversations.contains(where: { $0.id == selected }) {
             imported.selectedConversationID = nil
         }
+        conversationDrafts = [:]
+        blankConversationDraft = ""
         data = imported
         draftWebSearchEnabled = false
         let outcome = persistOutcome(requirePersonas: true)
@@ -3509,10 +3586,10 @@ final class AppStore: ObservableObject {
             }
             data = historyOnly
             if persistOutcome() != .failed {
-                conversationDrafts = [:]
-                if !isEphemeralMode {
-                    composerDraft = ""
-                    blankConversationDraft = ""
+                if isEphemeralMode {
+                    blankConversationDraft = previousBlankDraft
+                } else {
+                    setComposerDraft("")
                 }
                 personaSaveFailed = true
                 notice = "La restauration a conservé les personas enregistrés, illisibles dans cette version. L’historique a été restauré."
@@ -3522,6 +3599,9 @@ final class AppStore: ObservableObject {
         }
         guard outcome == .complete else {
             data = previous
+            conversationDrafts = previousDrafts
+            blankConversationDraft = previousBlankDraft
+            setComposerDraft(previousComposerDraft)
             let rollback = persistOutcome()
             if rollback == .failed {
                 notice = "La restauration a échoué et l’historique précédent n’a pas pu être rétabli. Rouvre Eudes pour vérifier l’historique."
@@ -3532,10 +3612,10 @@ final class AppStore: ObservableObject {
             }
             return false
         }
-        conversationDrafts = [:]
-        if !isEphemeralMode {
-            composerDraft = ""
-            blankConversationDraft = ""
+        if isEphemeralMode {
+            blankConversationDraft = previousBlankDraft
+        } else {
+            setComposerDraft("")
         }
         syncSiriConfiguration()
         return true
@@ -3572,6 +3652,10 @@ final class AppStore: ObservableObject {
         guard messageBytes <= 131_072 else { notice = "Ce message est trop long pour cette version (128 Ko maximum)."; return false }
         guard !useWeb || !text.isEmpty else { notice = "Écris une question pour lancer la recherche Web."; return false }
         let beforeSend = data
+        let beforeSendDrafts = conversationDrafts
+        let beforeSendBlankDraft = blankConversationDraft
+        let beforeSendComposerDraft = composerDraft
+        let wasBlankConversation = currentIndex == nil
         let images = imagesOverride ?? draftImages
         let candidate = ChatMessage(role: .user, text: text, images: images.isEmpty ? nil : images,
                                     documents: documents.isEmpty ? nil : documents,
@@ -3654,10 +3738,27 @@ final class AppStore: ObservableObject {
                 : String(text.replacingOccurrences(of: "\n", with: " ").prefix(55))
         }
         data.conversations[index].updatedAt = Date()
+        if !isEphemeralMode, !isVoiceRequest {
+            if wasBlankConversation {
+                blankConversationDraft = ""
+            } else {
+                conversationDrafts.removeValue(forKey: data.conversations[index].id)
+            }
+            setComposerDraft("")
+        }
         let outcome = persistOutcome(requirePersonas: createsPersonaLinkedConversation)
-        guard outcome != .failed else { data = beforeSend; return false }
+        guard outcome != .failed else {
+            data = beforeSend
+            conversationDrafts = beforeSendDrafts
+            blankConversationDraft = beforeSendBlankDraft
+            setComposerDraft(beforeSendComposerDraft)
+            return false
+        }
         if outcome == .personasNotSaved, createsPersonaLinkedConversation {
             data = beforeSend
+            conversationDrafts = beforeSendDrafts
+            blankConversationDraft = beforeSendBlankDraft
+            setComposerDraft(beforeSendComposerDraft)
             _ = persistOutcome()
             return false
         }
@@ -3747,7 +3848,7 @@ final class AppStore: ObservableObject {
             data = previous
             conversationDrafts = previousDrafts
             blankConversationDraft = previousBlankDraft
-            composerDraft = previousComposerDraft
+            setComposerDraft(previousComposerDraft)
             throw EudesShortcutError.sendFailed
         }
         guard let task = generation, let shortcutGenerationID = generationID else { throw EudesShortcutError.sendFailed }
@@ -4126,6 +4227,7 @@ final class AppStore: ObservableObject {
                             self.notice = Self.standaloneContextOverflowFallbackNotice(profile: profile, model: model)
                         } else if let ci = self.data.conversations.firstIndex(where: { $0.id == conversationID }) {
                             self.data.conversations.remove(at: ci)
+                            self.conversationDrafts.removeValue(forKey: conversationID)
                             if self.data.selectedConversationID == conversationID {
                                 self.data.selectedConversationID = nil
                                 if self.data.imageDraft == nil { self.data.imageDraft = rejected.images }
