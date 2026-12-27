@@ -3143,6 +3143,41 @@ final class AppStore: ObservableObject {
         resumeLocalAfterForegroundReturn()
     }
 
+    /// Crée une branche légère à partir d'un message de la conversation courante (issue #208).
+    /// La conversation originale n'est jamais modifiée ; la nouvelle conversation est
+    /// ajoutée à l'historique, persistée et sélectionnée. Aucun envoi réseau n'a lieu.
+    @discardableResult
+    func branchConversation(atMessage messageID: UUID, title: String) -> Conversation? {
+        guard let source = current, !isEphemeralMode else { return nil }
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            let branch = try ConversationBranch.createBranch(
+                from: source,
+                atMessage: messageID,
+                title: trimmedTitle.isEmpty ? "Nouvelle conversation" : trimmedTitle
+            )
+            let previous = data
+            data.conversations.append(branch)
+            guard persist() else {
+                data = previous
+                notice = "La branche n’a pas pu être enregistrée. Réessaie."
+                return nil
+            }
+            selectConversation(branch)
+            notice = "Nouvelle conversation créée à partir du message."
+            return branch
+        } catch ConversationBranch.BranchError.pendingResponse {
+            notice = "Impossible de partir d’une réponse en cours de génération."
+            return nil
+        } catch ConversationBranch.BranchError.messageNotFound {
+            notice = "Message introuvable dans cette conversation."
+            return nil
+        } catch {
+            notice = "Impossible de créer la branche. Réessaie."
+            return nil
+        }
+    }
+
     /// Ouvre une conversation éphémère en mémoire uniquement, jamais écrite dans `workspace.json`.
     func startEphemeralConversation() {
         stashComposerDraft()
