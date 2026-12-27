@@ -1448,6 +1448,38 @@ private struct ConversationContextIndicator: View {
     }
 }
 
+struct EphemeralFactRow: View {
+    static let savingHint = "Enregistrable à tout moment via le menu « … »"
+
+    let symbol: String
+    let text: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: symbol)
+                .font(.subheadline)
+                .foregroundStyle(Palette.ink)
+                .frame(width: 20)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(.footnote)
+                .foregroundStyle(Palette.muted)
+                .multilineTextAlignment(.leading)
+                .lineLimit(nil)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(Palette.border, lineWidth: 0.5)
+        )
+    }
+}
+
 private struct EmptyConversationView: View {
     let topControlsHeight: CGFloat
     let needsServer: Bool
@@ -1605,37 +1637,15 @@ private struct EmptyConversationView: View {
                     .multilineTextAlignment(.center)
             } else {
                 VStack(spacing: 8) {
-                    ephemeralFactRow(symbol: "lock.shield",
+                    EphemeralFactRow(symbol: "lock.shield",
                                      text: "Absente de l’historique et du stockage local")
-                    ephemeralFactRow(symbol: "tray.and.arrow.down",
-                                     text: "Enregistrable à tout moment via le menu « … »")
+                    EphemeralFactRow(symbol: "tray.and.arrow.down",
+                                     text: EphemeralFactRow.savingHint)
                 }
                 .frame(maxWidth: 300)
             }
         }
         .accessibilityIdentifier("conversation.ephemeralEmpty")
-    }
-
-    private func ephemeralFactRow(symbol: String, text: String) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: symbol)
-                .font(.subheadline)
-                .foregroundStyle(Palette.ink)
-                .frame(width: 20)
-                .accessibilityHidden(true)
-            Text(text)
-                .font(.footnote)
-                .foregroundStyle(Palette.muted)
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Palette.border, lineWidth: 0.5)
-        )
     }
 
     private var documentReady: some View {

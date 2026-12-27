@@ -148,6 +148,47 @@ final class PrivateStorageTests: XCTestCase {
         XCTAssertFalse(expanded)
     }
 
+    func testExpandedEmptyFolderExposesExplicitEmptyMessageEntry() {
+        let folder = ConversationFolder(name: "Dossier QA")
+        let collapsed = HistoryMenuSnapshot(folders: [folder], conversations: [])
+        XCTAssertEqual(collapsed.folderEntries.count, 1)
+        guard case .folder(_, let collapsedCount, let collapsedExpanded) = collapsed.folderEntries.first else {
+            return XCTFail("The empty folder must remain visible")
+        }
+        XCTAssertEqual(collapsedCount, 0)
+        XCTAssertFalse(collapsedExpanded)
+
+        let expanded = HistoryMenuSnapshot(folders: [folder], conversations: [],
+                                           expandedFolderIDs: [folder.id])
+        XCTAssertEqual(expanded.folderEntries.count, 2)
+        guard case .folder(_, let count, let isExpanded) = expanded.folderEntries.first else {
+            return XCTFail("The folder header must come first")
+        }
+        XCTAssertEqual(count, 0)
+        XCTAssertTrue(isExpanded)
+        guard case .emptyFolder(let emptyFolder) = expanded.folderEntries.last else {
+            return XCTFail("An expanded empty folder must expose an empty-state row")
+        }
+        XCTAssertEqual(emptyFolder.id, folder.id)
+        XCTAssertEqual(HistoryMenuSnapshot.emptyFolderMessage, "Aucune conversation dans ce dossier.")
+        XCTAssertNotEqual(expanded.folderEntries[0].id, expanded.folderEntries[1].id)
+        XCTAssertTrue(expanded.visibleConversationIDs.isEmpty)
+    }
+
+    func testExpandedNonEmptyFolderDoesNotExposeEmptyMessageEntry() {
+        let folder = ConversationFolder(name: "Travail")
+        var filed = Conversation(title: "Classé", serverID: UUID(), model: "test")
+        filed.folderID = folder.id
+        let snapshot = HistoryMenuSnapshot(folders: [folder], conversations: [filed],
+                                           expandedFolderIDs: [folder.id])
+        XCTAssertEqual(snapshot.folderEntries.count, 2)
+        guard case .conversation(let conversation) = snapshot.folderEntries.last else {
+            return XCTFail("A non-empty expanded folder must only show its conversations")
+        }
+        XCTAssertEqual(conversation.id, filed.id)
+        XCTAssertEqual(snapshot.visibleConversationIDs, [filed.id])
+    }
+
     func testHistorySearchFindsMessageContentsInsideBothCollapsedGroups() {
         let folder = ConversationFolder(name: "Travail")
         let other = ConversationFolder(name: "Autre")
