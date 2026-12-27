@@ -427,6 +427,7 @@ struct PersonaEditorView: View {
             .themedPanel()
             .navigationTitle(isNew ? "Nouvel avatar" : "Modifier le persona")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationBarAccessibilityName(isNew ? "Nouvel avatar" : "Modifier le persona")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Annuler") { dismiss() }

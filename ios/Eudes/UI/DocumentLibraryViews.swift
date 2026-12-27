@@ -94,7 +94,6 @@ struct DocumentLibrarySettingsView: View {
         }
         .scrollContentBackground(.hidden)
         .themedPanel()
-        .navigationTitle("Bibliothèque")
         .fileImporter(isPresented: $showImporter,
                       allowedContentTypes: DocumentImport.allowedContentTypes,
                       allowsMultipleSelection: false,
@@ -218,6 +217,7 @@ struct DocumentLibraryDetailView: View {
             .themedPanel()
             .navigationTitle(currentDocument.name)
             .navigationBarTitleDisplayMode(.inline)
+            .navigationBarAccessibilityName(currentDocument.name)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Fermer") { dismiss() }
@@ -288,6 +288,7 @@ struct DocumentLibraryPickerView: View {
             .themedPanel()
             .navigationTitle("Depuis la bibliothèque")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationBarAccessibilityName("Depuis la bibliothèque")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Annuler") { dismiss() }

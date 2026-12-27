@@ -256,6 +256,7 @@ struct ServerEditorView: View {
             .textFieldStyle(.plain)
             .navigationTitle(isDuplicate ? "Dupliquer la connexion" : (isEditing ? "Modifier le serveur" : "Connecter un serveur"))
             .navigationBarTitleDisplayMode(.large)
+            .navigationBarAccessibilityName(isDuplicate ? "Dupliquer la connexion" : (isEditing ? "Modifier le serveur" : "Connecter un serveur"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Annuler") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -531,6 +532,7 @@ struct DetectedModelsView: View {
             .toolbarBackground(Palette.background, for: .navigationBar)
             .navigationTitle("Choisir un modèle")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationBarAccessibilityName("Choisir un modèle")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Fermer", systemImage: "xmark") { dismiss() }

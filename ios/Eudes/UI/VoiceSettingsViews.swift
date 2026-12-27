@@ -72,6 +72,7 @@ private struct VoiceInstructionEditorView: View {
         .foregroundStyle(Palette.ink)
         .navigationTitle("Instruction vocale")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarAccessibilityName("Instruction vocale")
         .toolbarBackground(Palette.background, for: .navigationBar)
         .safeAreaInset(edge: .bottom) {
             Button("Enregistrer") {
@@ -489,6 +490,7 @@ private struct VoiceChoiceSettingsView: View {
         .themedPanel()
         .navigationTitle("Voix de l’assistant")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarAccessibilityName("Voix de l’assistant")
         .onAppear { voices = Self.frenchVoices() }
         .onReceive(NotificationCenter.default.publisher(for: AVSpeechSynthesizer.availableVoicesDidChangeNotification)) { _ in
             voices = Self.frenchVoices()
@@ -715,6 +717,7 @@ struct PocketTTSSettingsView: View {
         .themedPanel()
         .navigationTitle("PocketTTS")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarAccessibilityName("PocketTTS")
         .onAppear {
             if !manager.availableVoices.contains(where: { $0.id == selectedVoiceID }) {
                 selectedVoiceID = PocketTTSVoices.defaultID
