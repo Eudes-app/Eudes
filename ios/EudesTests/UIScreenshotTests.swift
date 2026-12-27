@@ -19,6 +19,7 @@ final class UIScreenshotTests: XCTestCase {
         let server: ServerProfile
         let store: AppStore
         let emptyStore: AppStore
+        let ephemeralStore: AppStore
         let coordinator: AutoSortCoordinator
 
         func cleanUp() {
@@ -78,6 +79,13 @@ final class UIScreenshotTests: XCTestCase {
             )),
             ("10-conversation-export-ephemeral", AnyView(
                 ConversationExportView(conversation: conversation, isEphemeral: true)
+            )),
+            ("11-chat-ephemeral-empty", AnyView(
+                ZStack {
+                    ThemeBackground()
+                    ChatView(showAddServer: .constant(false), showConnection: .constant(false), covered: true)
+                }
+                .environmentObject(fixture.ephemeralStore)
             )),
         ]
 
@@ -230,6 +238,9 @@ final class UIScreenshotTests: XCTestCase {
         emptyData.selectedServerID = serverID
         emptyData.selectedConversationID = nil
         try PrivateStorage(directory: emptyDir).save(emptyData)
+        let ephemeralDir = baseDir.appendingPathComponent("ephemeral", isDirectory: true)
+        try FileManager.default.createDirectory(at: ephemeralDir, withIntermediateDirectories: true)
+        try PrivateStorage(directory: ephemeralDir).save(emptyData)
 
         let library = try DocumentLibraryStore(directory: populatedDir)
         let libraryText = "# Notes fictives\n- À réutiliser"
@@ -243,6 +254,8 @@ final class UIScreenshotTests: XCTestCase {
 
         let store = makeStore(directory: populatedDir, defaults: defaults)
         let emptyStore = makeStore(directory: emptyDir, defaults: defaults)
+        let ephemeralStore = makeStore(directory: ephemeralDir, defaults: defaults)
+        ephemeralStore.startEphemeralConversation()
 
         let coordinator = AutoSortCoordinator(store: store, makeClassifier: { nil }, defaults: defaults)
         coordinator.plan = AutoSortPlan(
@@ -263,6 +276,7 @@ final class UIScreenshotTests: XCTestCase {
             server: server,
             store: store,
             emptyStore: emptyStore,
+            ephemeralStore: ephemeralStore,
             coordinator: coordinator
         )
     }

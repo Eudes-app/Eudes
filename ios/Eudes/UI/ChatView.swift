@@ -1617,7 +1617,7 @@ private struct EmptyConversationView: View {
     }
 
     private func ephemeralFactRow(symbol: String, text: String) -> some View {
-        HStack(spacing: 10) {
+        HStack(alignment: .top, spacing: 10) {
             Image(systemName: symbol)
                 .font(.subheadline)
                 .foregroundStyle(Palette.ink)
@@ -1627,7 +1627,10 @@ private struct EmptyConversationView: View {
                 .font(.footnote)
                 .foregroundStyle(Palette.muted)
                 .multilineTextAlignment(.leading)
+                .lineLimit(nil)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
