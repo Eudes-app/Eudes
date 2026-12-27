@@ -310,6 +310,66 @@ final class WebResearchModelClientTests: XCTestCase {
         XCTAssertNil(otherRequest.value(forHTTPHeaderField: "x-opencode-session"))
     }
 
+    func testDeepSeekToolRequestsReplayPersistedReasoningOnExistingConversation() throws {
+        let openCode = ServerProfile(name: "OpenCode", baseURL: "https://opencode.ai/zen/go/v1", model: "deepseek-v4.1-flash")
+        let reasoned = ChatMessage(role: .assistant, text: "Réponse précédente", reasoning: "Raisonnement précédent")
+        let legacy = ChatMessage(role: .assistant, text: "Ancienne réponse sans raisonnement")
+        let messages = [
+            ChatMessage(role: .user, text: "Météo demain"),
+            reasoned,
+            ChatMessage(role: .user, text: "Et après-demain ?"),
+            legacy,
+            ChatMessage(role: .user, text: "Et ce soir ?")
+        ]
+        let request = try LocalWebResearchModelClient.request(
+            profile: openCode, key: "fixture-key", model: openCode.model,
+            messages: messages, systemPrompt: "Réponds en français.", temperature: 0.3, maxTokens: 2_048,
+            exchanges: [])
+        let payload = try body(request)
+        let wire = try XCTUnwrap(payload["messages"] as? [[String: Any]])
+        XCTAssertEqual(wire.compactMap { $0["role"] as? String },
+                       ["system", "user", "assistant", "user", "assistant", "user"])
+        XCTAssertEqual(wire[2]["reasoning_content"] as? String, "Raisonnement précédent")
+        XCTAssertEqual(wire[4]["reasoning_content"] as? String, "")
+        XCTAssertNil(wire[1]["reasoning_content"])
+        XCTAssertNil(wire[3]["reasoning_content"])
+        XCTAssertNil(wire[5]["reasoning_content"])
+        XCTAssertNotNil(payload["tools"])
+    }
+
+    func testDeepSeekToolExchangeReplayGetsReasoningPlaceholderWhenMissing() throws {
+        let openCode = ServerProfile(name: "OpenCode", baseURL: "https://opencode.ai/zen/go/v1", model: "deepseek-v4.1-flash")
+        let turn = WebResearchTurn(calls: [WebToolCall(id: "search-1", name: "web_search",
+                                                       arguments: #"{"query":"météo demain"}"#)])
+        let exchange = WebToolExchange(assistant: turn, outputs: [WebToolOutput(callID: "search-1", text: "[1] Résultat")])
+        let request = try LocalWebResearchModelClient.request(
+            profile: openCode, key: "fixture-key", model: openCode.model,
+            messages: [ChatMessage(role: .user, text: "Météo demain")], systemPrompt: "",
+            temperature: 0.3, maxTokens: nil, exchanges: [exchange])
+        let wire = try XCTUnwrap(body(request)["messages"] as? [[String: Any]])
+        XCTAssertEqual(wire.compactMap { $0["role"] as? String }, ["user", "assistant", "tool"])
+        XCTAssertEqual(wire[1]["reasoning_content"] as? String, "")
+    }
+
+    func testReasoningReplayStaysScopedToDeepSeekTools() throws {
+        let assistant = ChatMessage(role: .assistant, text: "Réponse", reasoning: "Raisonnement privé")
+        let messages = [ChatMessage(role: .user, text: "Question"), assistant, ChatMessage(role: .user, text: "Suite")]
+        let genericRequest = try LocalWebResearchModelClient.request(
+            profile: profile(), key: "fixture-key", model: "fixture-model", messages: messages,
+            systemPrompt: "", temperature: 0.3, maxTokens: nil, exchanges: [])
+        let genericWire = try XCTUnwrap(body(genericRequest)["messages"] as? [[String: Any]])
+        XCTAssertNil(genericWire[1]["reasoning_content"])
+
+        let openCode = ServerProfile(name: "OpenCode", baseURL: "https://opencode.ai/zen/go/v1", model: "deepseek-v4.1-flash")
+        let finalRequest = try LocalAPIClient.completionRequest(
+            profile: openCode, key: "fixture-key", model: openCode.model, messages: messages,
+            systemPrompt: "", temperature: 0.3, maxTokens: nil)
+        let finalBody = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(finalRequest.httpBody)) as? [String: Any])
+        let finalWire = try XCTUnwrap(finalBody["messages"] as? [[String: Any]])
+        XCTAssertNil(finalWire[1]["reasoning_content"])
+        XCTAssertNil(finalBody["tools"])
+    }
+
     func testValidateLogsStructured400ErrorCodeWithoutFreeFormMessage() throws {
         DiagnosticStore.shared.clear()
         let payload = Data(#"{"type":"error","error":{"type":"MissingSessionID","message":"never-log-this-secret"}}"#.utf8)

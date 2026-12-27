@@ -93,9 +93,10 @@ struct LocalWebResearchModelClient: WebResearchModelClient {
         guard !profile.isApple else { throw WebResearchModelError.unsupportedTools }
         let callIDs = exchanges.flatMap { $0.assistant.calls.map(\.id) }
         guard Set(callIDs).count == callIDs.count else { throw EudesError.invalidResponse }
+        let replayReasoningContent = LocalAPIClient.requiresReasoningContentReplay(profile: profile, model: model)
         var request = try LocalAPIClient.completionRequest(profile: profile, key: key, model: model,
             messages: messages, systemPrompt: systemPrompt, temperature: temperature, maxTokens: maxTokens,
-            sessionID: sessionID)
+            sessionID: sessionID, replayReasoningContent: replayReasoningContent)
         guard let data = request.httpBody,
               var body = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw EudesError.invalidResponse
@@ -126,7 +127,12 @@ struct LocalWebResearchModelClient: WebResearchModelClient {
             guard var wireMessages = body["messages"] as? [[String: Any]] else { throw EudesError.invalidResponse }
             for exchange in exchanges {
                 try validate(exchange)
-                wireMessages.append(try chatReplay(exchange.assistant))
+                var replay = try chatReplay(exchange.assistant)
+                if replayReasoningContent,
+                   replay["reasoning_content"] == nil || replay["reasoning_content"] is NSNull {
+                    replay["reasoning_content"] = ""
+                }
+                wireMessages.append(replay)
                 wireMessages.append(contentsOf: exchange.outputs.map {
                     ["role": "tool", "tool_call_id": $0.callID, "content": $0.text]
                 })
