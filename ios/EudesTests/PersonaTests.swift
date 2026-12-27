@@ -1771,20 +1771,14 @@ final class PersonaTests: XCTestCase {
     // MARK: - Auto-exécution des personas (issue #189)
 
     func testPersonaAutoExecuteFieldsDefaultToInactive() throws {
-        // Rétrocompatibilité : un persona sans les champs auto vaut false/nil.
-        let legacyJSON = """
-        {
-          "id": "11111111-1111-1111-1111-111111111111",
-          "name": "Test",
-          "subtitle": "Sous-titre",
-          "avatar": {"shape": "round", "expression": "happy", "accessory": "none", "tint": "monochrome"},
-          "systemInstruction": "Instruction",
-          "creativity": 0.7,
-          "modelTarget": {"_0": {"_0": "conversation"}},
-          "isBuiltIn": false
-        }
-        """.data(using: .utf8)!
-        let persona = try JSONDecoder().decode(Persona.self, from: legacyJSON)
+        // Rétrocompatibilité : un JSON sans les champs auto décode avec false/nil.
+        let original = PersonaDefaults.quotidien
+        var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as! [String: Any]
+        json.removeValue(forKey: "autoExecuteOnly")
+        json.removeValue(forKey: "autoTriggerPrompt")
+        json.removeValue(forKey: "autoTriggerWebSearch")
+        let legacyData = try JSONSerialization.data(withJSONObject: json)
+        let persona = try JSONDecoder().decode(Persona.self, from: legacyData)
         XCTAssertFalse(persona.autoExecuteOnly)
         XCTAssertNil(persona.autoTriggerPrompt)
         XCTAssertFalse(persona.autoTriggerWebSearch)
