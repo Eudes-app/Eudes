@@ -88,7 +88,6 @@ struct ConnectionSettingsView: View {
             .listRowBackground(Palette.surface)
             .listRowSeparatorTint(Palette.border)
         }
-        .navigationTitle(Text("Modèles et serveurs"))
         .navigationDestination(isPresented: $showingInfo) {
             if let info { ModelDetailView(model: info, inventory: inventory) }
         }
@@ -512,6 +511,7 @@ private struct AdvancedModelSettingsView: View {
         }
         .navigationTitle(Text("Réglages avancés"))
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarAccessibilityName("Réglages avancés")
         .task { await inventory.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: LocalModelDownloads.didChange)) { note in
             if let message = note.userInfo?["error"] as? String { inventory.errorMessage = message }
@@ -889,6 +889,7 @@ private struct AllModelsView: View {
             .listRowSeparatorTint(Palette.border)
         }
         .navigationTitle(Text("Choisir un modèle"))
+        .navigationBarAccessibilityName("Choisir un modèle")
         .navigationDestination(isPresented: $showingInfo) {
             if let info { ModelDetailView(model: info, inventory: inventory) }
         }
@@ -1063,6 +1064,7 @@ private struct ModelDetailView: View {
         }
         .navigationTitle(Text(model.title))
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarAccessibilityName(model.title)
         .task { await inventory.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: LocalModelDownloads.didChange)) { note in
             if let message = note.userInfo?["error"] as? String { inventory.errorMessage = message }

@@ -100,7 +100,6 @@ struct BackupSettingsView: View {
                 }
             }
         }
-        .navigationTitle("Sauvegarde")
         .sheet(isPresented: $showExportSheet) { exportSheet }
         .sheet(isPresented: $showConsentSheet) { consentSheet }
         .fileImporter(isPresented: $showImportPicker, allowedContentTypes: [.data]) { result in
@@ -148,6 +147,7 @@ struct BackupSettingsView: View {
                 }
             }
             .navigationTitle("Exporter chiffré")
+            .navigationBarAccessibilityName("Exporter chiffré")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Annuler") { showExportSheet = false }
@@ -192,6 +192,7 @@ struct BackupSettingsView: View {
             .padding()
             .navigationTitle("Sauvegarde iCloud")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationBarAccessibilityName("Sauvegarde iCloud")
         }
     }
 
@@ -247,6 +248,7 @@ struct BackupSettingsView: View {
                 }
             }
             .navigationTitle("Restaurer")
+            .navigationBarAccessibilityName("Restaurer")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Annuler") {
