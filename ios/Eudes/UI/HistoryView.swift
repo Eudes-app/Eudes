@@ -45,15 +45,21 @@ struct HistoryMenuSnapshot {
     var isSearching = false
     var recentsExpanded = true
 
+    private static func searchableText(_ text: String) -> String {
+        text.folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive],
+                     locale: Locale(identifier: "fr_FR"))
+    }
+
     init(folders: [ConversationFolder] = [], conversations: [Conversation] = [],
          search: String = "", expandedFolderIDs: Set<UUID> = [], recentsExpanded: Bool = true) {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let foldedQuery = Self.searchableText(query)
         isSearching = !query.isEmpty
         self.recentsExpanded = recentsExpanded || isSearching
         let folderIDs = Set(folders.map(\.id))
         let matches = conversations.filter {
-            query.isEmpty || $0.title.localizedCaseInsensitiveContains(query)
-                || $0.messages.contains { $0.text.localizedCaseInsensitiveContains(query) }
+            query.isEmpty || Self.searchableText($0.title).contains(foldedQuery)
+                || $0.messages.contains { Self.searchableText($0.text).contains(foldedQuery) }
         }.sorted {
             $0.updatedAt == $1.updatedAt ? $0.id.uuidString < $1.id.uuidString : $0.updatedAt > $1.updatedAt
         }
@@ -417,7 +423,7 @@ private struct HistorySearchBar: View {
             TextField("Rechercher", text: $search)
                 .focused(focused).autocorrectionDisabled().submitLabel(.search)
                 .onSubmit { focused.wrappedValue = false }
-                .accessibilityLabel("Rechercher sur cet iPhone")
+                .accessibilityLabel("Rechercher dans les conversations")
                 .accessibilityIdentifier("history.search")
             if !search.isEmpty {
                 Button { search = "" } label: {
