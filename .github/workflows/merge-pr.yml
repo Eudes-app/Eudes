@@ -71,24 +71,44 @@ jobs:
           done
           echo "HEAD_SHA=$head_sha" >> "$GITHUB_ENV"
       - name: Merge the PR (gh gère le repli vers la merge queue)
+        env:
+          # Un événement merge_group causé par GITHUB_TOKEN ne déclenche aucun
+          # workflow : la file attendrait des checks qui ne démarrent jamais
+          # puis expulserait la PR (checks_timed_out). L'enfilage doit donc
+          # utiliser un jeton distinct (PAT ou jeton d'application GitHub).
+          MERGE_TOKEN: ${{ secrets.PROJECT_AUTOMATION_TOKEN }}
         run: |
           set -euo pipefail
+          if [ -z "${MERGE_TOKEN:-}" ]; then
+            echo "::error::secret PROJECT_AUTOMATION_TOKEN manquant : un jeton autre que GITHUB_TOKEN est requis pour enfiler une PR dans la merge queue (sinon les workflows merge_group ne démarrent pas)"
+            exit 1
+          fi
           # main exige la merge queue pour les non-admins : le REST direct renvoie
           # 405 « Changes must be made through the merge queue » ; gh bascule alors
-          # sur l'auto-merge, qui enfile la PR dans la queue (nécessite
-          # allow_auto_merge=true sur le dépôt). La mutation GraphQL
+          # sur l'auto-merge, qui enfile la PR dans la queue. La mutation GraphQL
           # addPullRequestToMergeQueue n'existe pas dans le schéma exposé au runner.
           head_now=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .head.sha)
           base_now=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .base.ref)
           [ "$head_now" = "$HEAD_SHA" ] || { echo "::error::le head de la PR #$PR_NUMBER a changé depuis la vérification ($HEAD_SHA -> $head_now)"; exit 1; }
           [ "$base_now" = "main" ] || { echo "::error::la base de la PR #$PR_NUMBER a changé depuis la vérification ($base_now)"; exit 1; }
-          gh pr merge "$PR_NUMBER" --repo "$REPO" --merge
+          echo "MERGE_STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+          GH_TOKEN="$MERGE_TOKEN" gh pr merge "$PR_NUMBER" --repo "$REPO" --merge
       - name: Wait for the merge to be effective
         run: |
           set -euo pipefail
-          for i in $(seq 1 160); do
-            merged=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .merged)
+          owner="${REPO%/*}"
+          name="${REPO#*/}"
+          for _ in $(seq 1 160); do
+            pr=$(gh api "repos/$REPO/pulls/$PR_NUMBER")
+            merged=$(jq -r .merged <<<"$pr")
+            state=$(jq -r .state <<<"$pr")
             [ "$merged" = "true" ] && { echo "PR #$PR_NUMBER fusionnée"; exit 0; }
+            [ "$state" = "open" ] || { echo "::error::PR #$PR_NUMBER fermée sans fusion (state=$state)"; exit 1; }
+            removed=$(gh api graphql -f query='query($owner:String!,$name:String!,$number:Int!){ repository(owner:$owner,name:$name){ pullRequest(number:$number){ timelineItems(last:20){ nodes { __typename ... on RemovedFromMergeQueueEvent { createdAt reason } } } } } }' -F owner="$owner" -F name="$name" -F number="$PR_NUMBER" | jq -r --arg since "$MERGE_STARTED_AT" '[.data.repository.pullRequest.timelineItems.nodes[] | select(.__typename == "RemovedFromMergeQueueEvent" and .createdAt >= $since and .reason != "merged")] | last // empty | "\(.reason) @ \(.createdAt)"')
+            if [ -n "$removed" ]; then
+              echo "::error::PR #$PR_NUMBER retirée de la merge queue sans fusion ($removed)"
+              exit 1
+            fi
             sleep 30
           done
           echo "::error::PR #$PR_NUMBER non fusionnée après 80 min d'attente"
