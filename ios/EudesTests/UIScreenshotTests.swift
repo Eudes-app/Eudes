@@ -112,6 +112,18 @@ final class UIScreenshotTests: XCTestCase {
         XCTAssertEqual(writtenFiles.count, screens.count * 2)
     }
 
+    @MainActor
+    func testEphemeralFactRowWrapsFullSavingHintInsideCardWidth() {
+        let row = EphemeralFactRow(symbol: "tray.and.arrow.down",
+                                   text: EphemeralFactRow.savingHint)
+            .frame(width: 300)
+        let controller = UIHostingController(rootView: row)
+        let size = controller.sizeThatFits(in: CGSize(width: 300, height: CGFloat.greatestFiniteMagnitude))
+        XCTAssertEqual(EphemeralFactRow.savingHint, "Enregistrable à tout moment via le menu « … »")
+        XCTAssertGreaterThan(size.height, 42, "La phrase complète doit se replier sur plusieurs lignes")
+        XCTAssertLessThanOrEqual(size.width, 301)
+    }
+
     private func screenshotOutputDirectory() throws -> URL {
         let base: URL
         if let configured = ProcessInfo.processInfo.environment["EUDES_SCREENSHOT_DIR"],
