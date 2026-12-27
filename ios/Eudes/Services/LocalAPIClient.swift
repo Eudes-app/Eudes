@@ -313,6 +313,14 @@ struct LocalAPIClient: EudesAPIClient {
         url?.scheme?.lowercased() == "https" && url?.host?.lowercased() == "opencode.ai"
     }
 
+    /// DeepSeek's thinking mode requires `reasoning_content` on each assistant
+    /// history message as soon as a Chat Completions request carries `tools`.
+    /// It is ignored on tool-free requests, so ordinary generation keeps its
+    /// existing minimal history.
+    static func requiresReasoningContentReplay(profile: ServerProfile, model: String) -> Bool {
+        profile.protocolKind == .chatCompletions && model.lowercased().contains("deepseek")
+    }
+
     private static func normalizedOpenCodeSessionID(_ raw: String?) -> String {
         if let raw {
             let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -328,7 +336,7 @@ struct LocalAPIClient: EudesAPIClient {
     static func completionRequest(profile: ServerProfile, key: String, model: String,
                                   messages: [ChatMessage], systemPrompt: String,
                                   temperature: Double, maxTokens: Int?, includeUsage: Bool = false,
-                                  sessionID: String? = nil) throws -> URLRequest {
+                                  sessionID: String? = nil, replayReasoningContent: Bool = false) throws -> URLRequest {
         guard !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw EudesError.noModel }
         var request = try Self.request(profile: profile, key: key, route: profile.protocolKind.route)
         request.httpMethod = "POST"
@@ -352,7 +360,13 @@ struct LocalAPIClient: EudesAPIClient {
             guard documents.isEmpty || message.role == .user else { throw DocumentAttachmentError.invalid }
             let text = message.modelText
             if attachments.isEmpty {
-                wireMessages.append(["role": message.role.rawValue, "content": text])
+                var wireMessage: [String: Any] = ["role": message.role.rawValue, "content": text]
+                if replayReasoningContent, profile.protocolKind == .chatCompletions, message.role == .assistant {
+                    // Older turns may predate reasoning persistence; DeepSeek still
+                    // expects the field on every replayed assistant message.
+                    wireMessage["reasoning_content"] = message.reasoning ?? ""
+                }
+                wireMessages.append(wireMessage)
             } else {
                 guard message.role == .user else { throw ImageAttachmentError.invalid }
                 var content: [[String: Any]] = []
