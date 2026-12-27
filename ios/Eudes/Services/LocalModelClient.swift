@@ -111,7 +111,10 @@ enum LocalModelOutput {
                 cursor = snapshot.endIndex
             }
         }
-        return (text, reasoning)
+        // Un bloc de raisonnement vide ou blanc (pré-fermé par le gabarit Qwen3.5)
+        // n'a rien à afficher ni à conserver. Autour d'un raisonnement réel, seuls
+        // les blancs de bord sont retirés ; le contenu reste intact.
+        return (text, reasoning.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     /// Repère un début de balise ouvrante coupée en fin de flux, pour ne pas
