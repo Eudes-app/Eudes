@@ -921,6 +921,7 @@ private struct DiagnosticsSettingsView: View {
 
 private struct PrivacySettingsView: View {
     @EnvironmentObject private var store: AppStore
+    @State private var showMemoryTokenAlert = false
 
     var body: some View {
         SettingsForm {
@@ -936,6 +937,42 @@ private struct PrivacySettingsView: View {
             } header: { Text("Verrouillage") }
             footer: {
                 Text("Face ID ou Touch ID au lancement de l'app. Désactivé par défaut ; le code de l'iPhone reste le repli. Sans authentification réussie, aucun contenu de conversation n'est visible.")
+            }
+            .listRowBackground(Palette.surface)
+            .listRowSeparatorTint(Palette.border)
+            Section {
+                Toggle("Mémoire long terme", isOn: Binding(
+                    get: { store.memoryEnabled },
+                    set: { newValue in
+                        store.setMemoryEnabled(newValue)
+                        if newValue && !store.hasSeenMemoryTokenWarning {
+                            showMemoryTokenAlert = true
+                        }
+                    }
+                ))
+                .accessibilityIdentifier("privacy.memoryLongTerm")
+                .memoryTokenWarning(showAlert: $showMemoryTokenAlert)
+
+                if store.memoryEnabled {
+                    HStack(spacing: 11) {
+                        Image(systemName: "brain")
+                            .font(.title3)
+                            .frame(width: 22)
+                            .foregroundStyle(Palette.accent)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Conso de tokens")
+                                .font(.body)
+                            Text("+~80–150 tokens par conversation selon le nombre de faits mémorisés (\(store.memoryFactCount) fait\(store.memoryFactCount > 1 ? "s" : "") actuellement). Sur un serveur distant payant, cela représente un coût légèrement supérieur.")
+                                .font(.caption)
+                                .foregroundStyle(Palette.muted)
+                        }
+                    }
+                    .accessibilityIdentifier("privacy.memoryTokenWarning")
+                }
+            } header: { Text("Mémoire long terme") }
+            footer: {
+                Text("Les faits mémorisés sont extraits localement à la fin de chaque conversation et injectés dans les nouvelles. Stockage 100 % local dans EudesPrivate/memory.json, exclu des sauvegardes. OFF = aucune extraction, aucune injection, icône masquée partout. Mode éphémère : aucune extraction ni injection.")
             }
             .listRowBackground(Palette.surface)
             .listRowSeparatorTint(Palette.border)
