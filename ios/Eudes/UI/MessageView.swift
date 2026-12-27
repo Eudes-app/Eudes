@@ -50,7 +50,8 @@ struct MessageView: View {
                         .foregroundStyle(Palette.muted).accessibilityLabel(copied ? "Copié" : "Copier la réponse")
                     }
                 }.foregroundStyle(Palette.muted)
-                if showsReasoning, let reasoning = message.reasoning, !reasoning.isEmpty {
+                if showsReasoning, let reasoning = message.reasoning,
+                   ReasoningPresentation.isVisible(reasoning) {
                     ReasoningPanel(
                         reasoning: reasoning,
                         isStreaming: message.state == .streaming
@@ -598,6 +599,15 @@ private struct AbandonPendingResponseButton: View {
             } message: {
                 Text("Le serveur pourrait continuer la génération et la facturer. Eudes ne pourra plus la récupérer.")
             }
+    }
+}
+
+/// Décide si le panneau de raisonnement doit apparaître : un texte absent,
+/// vide ou composé uniquement de blancs ne mérite pas de panneau vide.
+enum ReasoningPresentation {
+    static func isVisible(_ reasoning: String?) -> Bool {
+        guard let reasoning else { return false }
+        return !reasoning.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 }
 
