@@ -87,7 +87,7 @@ final class ConversationBranchTests: XCTestCase {
 
     func testCodableBackwardCompatibility() throws {
         let json = """
-        {"id": "D9E8B79C-8DF2-4AF5-93B0-83552D804D16", "title": "Test", "serverID": "857A8B34-CDB7-4DA8-9CF7-67700E3E9501", "model": "m", "updatedAt": 1234567890}
+        {"id": "D9E8B79C-8DF2-4AF5-93B0-83552D804D16", "title": "Test", "serverID": "857A8B34-CDB7-4DA8-9CF7-67700E3E9501", "model": "m", "messages": [], "updatedAt": 1234567890}
         """.data(using: .utf8)!
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .secondsSince1970
