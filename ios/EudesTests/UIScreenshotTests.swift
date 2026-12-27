@@ -19,6 +19,7 @@ final class UIScreenshotTests: XCTestCase {
         let server: ServerProfile
         let store: AppStore
         let emptyStore: AppStore
+        let ephemeralStore: AppStore
         let coordinator: AutoSortCoordinator
 
         func cleanUp() {
@@ -79,6 +80,13 @@ final class UIScreenshotTests: XCTestCase {
             ("10-conversation-export-ephemeral", AnyView(
                 ConversationExportView(conversation: conversation, isEphemeral: true)
             )),
+            ("11-chat-ephemeral-empty", AnyView(
+                ZStack {
+                    ThemeBackground()
+                    ChatView(showAddServer: .constant(false), showConnection: .constant(false), covered: true)
+                }
+                .environmentObject(fixture.ephemeralStore)
+            )),
         ]
 
         var writtenFiles: [URL] = []
@@ -102,6 +110,18 @@ final class UIScreenshotTests: XCTestCase {
         }
 
         XCTAssertEqual(writtenFiles.count, screens.count * 2)
+    }
+
+    @MainActor
+    func testEphemeralFactRowWrapsFullSavingHintInsideCardWidth() {
+        let row = EphemeralFactRow(symbol: "tray.and.arrow.down",
+                                   text: EphemeralFactRow.savingHint)
+            .frame(width: 300)
+        let controller = UIHostingController(rootView: row)
+        let size = controller.sizeThatFits(in: CGSize(width: 300, height: CGFloat.greatestFiniteMagnitude))
+        XCTAssertEqual(EphemeralFactRow.savingHint, "Enregistrable à tout moment via le menu « … »")
+        XCTAssertGreaterThan(size.height, 42, "La phrase complète doit se replier sur plusieurs lignes")
+        XCTAssertLessThanOrEqual(size.width, 301)
     }
 
     private func screenshotOutputDirectory() throws -> URL {
@@ -230,6 +250,9 @@ final class UIScreenshotTests: XCTestCase {
         emptyData.selectedServerID = serverID
         emptyData.selectedConversationID = nil
         try PrivateStorage(directory: emptyDir).save(emptyData)
+        let ephemeralDir = baseDir.appendingPathComponent("ephemeral", isDirectory: true)
+        try FileManager.default.createDirectory(at: ephemeralDir, withIntermediateDirectories: true)
+        try PrivateStorage(directory: ephemeralDir).save(emptyData)
 
         let library = try DocumentLibraryStore(directory: populatedDir)
         let libraryText = "# Notes fictives\n- À réutiliser"
@@ -243,6 +266,8 @@ final class UIScreenshotTests: XCTestCase {
 
         let store = makeStore(directory: populatedDir, defaults: defaults)
         let emptyStore = makeStore(directory: emptyDir, defaults: defaults)
+        let ephemeralStore = makeStore(directory: ephemeralDir, defaults: defaults)
+        ephemeralStore.startEphemeralConversation()
 
         let coordinator = AutoSortCoordinator(store: store, makeClassifier: { nil }, defaults: defaults)
         coordinator.plan = AutoSortPlan(
@@ -263,6 +288,7 @@ final class UIScreenshotTests: XCTestCase {
             server: server,
             store: store,
             emptyStore: emptyStore,
+            ephemeralStore: ephemeralStore,
             coordinator: coordinator
         )
     }
