@@ -1767,6 +1767,51 @@ final class PersonaTests: XCTestCase {
         mutate(&workspace)
         try JSONSerialization.data(withJSONObject: workspace, options: [.sortedKeys]).write(to: url, options: .atomic)
     }
+
+    // MARK: - Auto-exécution des personas (issue #189)
+
+    func testPersonaAutoExecuteFieldsDefaultToInactive() throws {
+        // Rétrocompatibilité : un persona sans les champs auto vaut false/nil.
+        let legacyJSON = """
+        {
+          "id": "11111111-1111-1111-1111-111111111111",
+          "name": "Test",
+          "subtitle": "Sous-titre",
+          "avatar": {"shape": "round", "expression": "happy", "accessory": "none", "tint": "monochrome"},
+          "systemInstruction": "Instruction",
+          "creativity": 0.7,
+          "modelTarget": {"_0": {"_0": "conversation"}},
+          "isBuiltIn": false
+        }
+        """.data(using: .utf8)!
+        let persona = try JSONDecoder().decode(Persona.self, from: legacyJSON)
+        XCTAssertFalse(persona.autoExecuteOnly)
+        XCTAssertNil(persona.autoTriggerPrompt)
+        XCTAssertFalse(persona.autoTriggerWebSearch)
+    }
+
+    func testPersonaAutoExecuteFieldsRoundTrip() throws {
+        var persona = PersonaDefaults.quotidien
+        persona.autoExecuteOnly = true
+        persona.autoTriggerPrompt = "Lance la routine du matin"
+        persona.autoTriggerWebSearch = true
+        let data = try JSONEncoder().encode(persona)
+        let decoded = try JSONDecoder().decode(Persona.self, from: data)
+        XCTAssertTrue(decoded.autoExecuteOnly)
+        XCTAssertEqual(decoded.autoTriggerPrompt, "Lance la routine du matin")
+        XCTAssertTrue(decoded.autoTriggerWebSearch)
+    }
+
+    func testPersonaDuplicatedCopiesAutoExecuteFields() {
+        var persona = PersonaDefaults.quotidien
+        persona.autoExecuteOnly = true
+        persona.autoTriggerPrompt = "Prompt auto"
+        persona.autoTriggerWebSearch = true
+        let copy = persona.duplicated()
+        XCTAssertTrue(copy.autoExecuteOnly)
+        XCTAssertEqual(copy.autoTriggerPrompt, "Prompt auto")
+        XCTAssertTrue(copy.autoTriggerWebSearch)
+    }
 }
 
 private struct PersonaRecoverableClient: RecoverableResponseClient {

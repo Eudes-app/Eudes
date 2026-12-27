@@ -276,6 +276,16 @@ enum QuickControlOpenOutcome: Equatable, Sendable {
     case personaNotApplied
 }
 
+/// État d’auto-exécution d’un persona (issue #189).
+enum PersonaAutoExecuteState: Equatable, Sendable {
+    /// Aucun persona auto-exécutable en cours.
+    case inactive
+    /// Le prompt de déclenchement va être envoyé automatiquement.
+    case pending
+    /// La réponse du persona auto-exécutable est en cours.
+    case running
+}
+
 @MainActor
 final class AppStore: ObservableObject {
     /// Tâche auxiliaire associée au moteur qui l'a lancée : seul un moteur GGUF
@@ -303,6 +313,10 @@ final class AppStore: ObservableObject {
     private var conversationDrafts: [UUID: String] = [:]
     private var blankConversationDraft = ""
     @Published var composerDraft = ""
+    /// État d’auto-exécution d’un persona (issue #189) : inactive par défaut,
+    /// `pending` quand le prompt de déclenchement va partir, `running` tant que
+    /// la réponse n’est pas terminée.
+    @Published private(set) var personaAutoExecuteState: PersonaAutoExecuteState = .inactive
     @Published private var ephemeralRoute = EphemeralRoute()
     private var ephemeralSavedConversationID: UUID?
     @Published private var ephemeralDraftImages: [ImageAttachment] = []
@@ -641,6 +655,36 @@ final class AppStore: ObservableObject {
         case .unchanged:
             break
         }
+        // Auto-exécution (issue #189) : si le persona choisi est auto-exécutable
+        // et que la conversation courante est vierge, le prompt de déclenchement
+        // part automatiquement.
+        triggerAutoExecutionIfNeeded(for: chosen)
+    }
+
+    /// Déclenche l’envoi automatique du prompt d’un persona auto-exécutable
+    /// quand la conversation courante est vierge (issue #189).
+    private func triggerAutoExecutionIfNeeded(for persona: Persona) {
+        guard persona.autoExecuteOnly,
+              let prompt = persona.autoTriggerPrompt?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !prompt.isEmpty,
+              let conversation = current,
+              conversation.messages.isEmpty,
+              !isGenerating, !isPreparingSend else { return }
+        personaAutoExecuteState = .pending
+        if persona.autoTriggerWebSearch { draftWebSearchEnabled = true }
+        Task { @MainActor in
+            let sent = await sendChecked(prompt)
+            if sent {
+                personaAutoExecuteState = .running
+            } else {
+                personaAutoExecuteState = .inactive
+            }
+        }
+    }
+
+    /// Réinitialise l’état d’auto-exécution (arrêt manuel ou changement de conversation).
+    func cancelAutoExecution() {
+        personaAutoExecuteState = .inactive
     }
 
     private func applyRoutedLocalModel(_ id: String) {
@@ -4410,6 +4454,7 @@ final class AppStore: ObservableObject {
         generation = nil
         isGenerating = false
         isSearchingWeb = false
+        if personaAutoExecuteState == .running { personaAutoExecuteState = .inactive }
         // Complete the system task only after the final result has been persisted.
         let saved = persistConversation(conversationID)
         responseContinuation.finish(token: token, success: state == .complete && saved)
@@ -4446,6 +4491,7 @@ final class AppStore: ObservableObject {
         generation = nil
         isGenerating = false
         isSearchingWeb = false
+        if personaAutoExecuteState == .running { personaAutoExecuteState = .inactive }
         var remoteToCancel: [UUID] = []
         var stoppedMessageIDs: Set<UUID> = []
         webResearchTrace?.cancelUnfinished()
