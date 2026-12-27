@@ -79,6 +79,7 @@ struct ConversationExportView: View {
                 }
             }
             .navigationTitle("Exporter la conversation")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Fermer") { dismiss() }
