@@ -39,6 +39,7 @@ struct SettingsView: View {
                         .disabled(store.isGenerating || store.isPreparingSend)
                         .navigationTitle(Text(destination.title))
                         .navigationBarTitleDisplayMode(.inline)
+                        .navigationBarAccessibilityName(String(localized: destination.title))
                         .toolbar {
                             ToolbarItem(placement: .confirmationAction) {
                                 Button("Terminé") { dismiss() }.fontWeight(.semibold)
@@ -147,16 +148,22 @@ private struct SettingsHomeView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Palette.background, for: .navigationBar)
         .accessibilityIdentifier("settings.home")
-        .background(
-            NavigationBarAccessibilityName(name: "Réglages")
+        .navigationBarAccessibilityName("Réglages")
+    }
+}
+
+extension View {
+    /// Nomme la barre de navigation SwiftUI : sans cela, son identifiant interne
+    /// (`_TtGC7SwiftUI32NavigationStackHosting`) est exposé dans l’arbre d’accessibilité.
+    func navigationBarAccessibilityName(_ name: String) -> some View {
+        background(
+            NavigationBarAccessibilityName(name: name)
                 .accessibilityHidden(true)
         )
     }
 }
 
-/// Nomme la barre de navigation SwiftUI : sans cela, son identifiant interne
-/// (`_TtGC7SwiftUI32NavigationStackHosting`) est exposé dans l’arbre d’accessibilité.
-private struct NavigationBarAccessibilityName: UIViewControllerRepresentable {
+struct NavigationBarAccessibilityName: UIViewControllerRepresentable {
     let name: String
 
     func makeUIViewController(context: Context) -> Controller {
@@ -210,8 +217,13 @@ private struct NavigationBarAccessibilityName: UIViewControllerRepresentable {
 
         private func restore() {
             guard let bar = configuredBar else { return }
-            bar.accessibilityIdentifier = previousIdentifier
-            bar.accessibilityLabel = previousLabel
+            // Ne pas écraser le nom posé entre-temps par l’écran qui remplace celui-ci.
+            if bar.accessibilityIdentifier == name {
+                bar.accessibilityIdentifier = previousIdentifier
+            }
+            if bar.accessibilityLabel == name {
+                bar.accessibilityLabel = previousLabel
+            }
             configuredBar = nil
         }
     }
