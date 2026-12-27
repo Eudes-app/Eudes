@@ -297,6 +297,151 @@ final class QuickControlIntentsTests: XCTestCase {
         XCTAssertEqual(store.composerDraft, "Brouillon éphémère")
     }
 
+    func testDraftsPersistPerConversationAndBlankAcrossReopen() throws {
+        let profile = ServerProfile(name: "Fixture", baseURL: "https://example.invalid/v1", model: "alpha")
+        let first = Conversation(title: "Fil A", serverID: profile.id, model: "alpha")
+        let second = Conversation(title: "Fil B", serverID: profile.id, model: "alpha")
+        var data = AppData()
+        data.servers = [profile]
+        data.selectedServerID = profile.id
+        data.conversations = [first, second]
+        data.selectedConversationID = first.id
+        let fixture = try makeStore(data: data)
+        defer { cleanUp(fixture) }
+        let store = fixture.store
+
+        store.composerDraft = "Brouillon de A"
+        store.selectConversation(second)
+        XCTAssertEqual(store.composerDraft, "")
+        XCTAssertTrue(store.hasDraft(for: first.id))
+        XCTAssertFalse(store.hasDraft(for: second.id))
+        store.composerDraft = "Brouillon de B"
+        store.selectConversation(first)
+        XCTAssertEqual(store.composerDraft, "Brouillon de A")
+
+        store.newConversation()
+        XCTAssertEqual(store.composerDraft, "")
+        store.composerDraft = "Brouillon du fil vierge"
+        store.saveNow()
+
+        let reopened = AppStore(storageDirectory: fixture.directory, defaults: fixture.defaults,
+                                client: QuickControlReplyFixture(), readKey: { _ in "" })
+        XCTAssertNil(reopened.data.selectedConversationID)
+        XCTAssertEqual(reopened.data.conversations.count, 2)
+        XCTAssertEqual(reopened.composerDraft, "Brouillon du fil vierge")
+        XCTAssertEqual(reopened.data.blankConversationDraft, "Brouillon du fil vierge")
+        XCTAssertTrue(reopened.hasDraft(for: first.id))
+        XCTAssertTrue(reopened.hasDraft(for: second.id))
+        XCTAssertFalse(reopened.hasDraft(for: UUID()))
+
+        reopened.selectConversation(first)
+        XCTAssertEqual(reopened.composerDraft, "Brouillon de A")
+        reopened.selectConversation(second)
+        XCTAssertEqual(reopened.composerDraft, "Brouillon de B")
+    }
+
+    func testLegacyWorkspaceWithoutDraftFieldsStillLoads() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("eudes.drafts.legacy.\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let suite = "eudes.drafts.legacy.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        let legacyJSON = """
+        {
+          "schemaVersion": 1,
+          "servers": [],
+          "conversations": [
+            {
+              "id": "11111111-1111-1111-1111-111111111111",
+              "title": "Ancien fil",
+              "serverID": "D9E8B79C-8DF2-4AF5-93B0-83552D804D16",
+              "model": "alpha",
+              "messages": [],
+              "updatedAt": 0
+            }
+          ],
+          "selectedConversationID": "11111111-1111-1111-1111-111111111111",
+          "systemPrompt": "",
+          "temperature": 0.7,
+          "maxTokens": 2048
+        }
+        """
+        try legacyJSON.write(to: directory.appendingPathComponent("workspace.json"),
+                             atomically: true, encoding: .utf8)
+
+        let store = AppStore(storageDirectory: directory, defaults: defaults,
+                             client: QuickControlReplyFixture(), readKey: { _ in "" })
+        XCTAssertNil(store.startupError)
+        XCTAssertEqual(store.data.conversations.count, 1)
+        XCTAssertEqual(store.current?.title, "Ancien fil")
+        XCTAssertEqual(store.composerDraft, "")
+        XCTAssertNil(store.data.conversationDrafts)
+        XCTAssertNil(store.data.blankConversationDraft)
+        store.saveNow()
+        XCTAssertNil(store.startupError)
+        XCTAssertEqual(try PrivateStorage(directory: directory).load().conversations.count, 1)
+    }
+
+    func testSendingAndErasingHistoryClearPersistedDrafts() async throws {
+        let profile = ServerProfile(name: "Fixture", baseURL: "https://example.invalid/v1", model: "alpha")
+        let conversation = Conversation(title: "Fil A", serverID: profile.id, model: "alpha")
+        var data = AppData()
+        data.servers = [profile]
+        data.selectedServerID = profile.id
+        data.conversations = [conversation]
+        data.selectedConversationID = conversation.id
+        let fixture = try makeStore(data: data)
+        defer { cleanUp(fixture) }
+        let store = fixture.store
+
+        store.composerDraft = "Brouillon de A"
+        let sent = await store.sendChecked("Brouillon de A")
+        XCTAssertTrue(sent)
+        for _ in 0..<1000 where store.isGenerating { await Task.yield() }
+        XCTAssertEqual(store.composerDraft, "")
+        XCTAssertFalse(store.hasDraft(for: conversation.id))
+
+        let reopened = AppStore(storageDirectory: fixture.directory, defaults: fixture.defaults,
+                                client: QuickControlReplyFixture(), readKey: { _ in "" })
+        XCTAssertEqual(reopened.composerDraft, "")
+        XCTAssertFalse(reopened.hasDraft(for: conversation.id))
+
+        reopened.newConversation()
+        reopened.composerDraft = "Brouillon du fil vierge"
+        let sentBlank = await reopened.sendChecked("Brouillon du fil vierge")
+        XCTAssertTrue(sentBlank)
+        for _ in 0..<1000 where reopened.isGenerating { await Task.yield() }
+        XCTAssertEqual(reopened.composerDraft, "")
+        XCTAssertNil(reopened.data.blankConversationDraft)
+
+        reopened.composerDraft = "Brouillon à effacer"
+        reopened.newConversation()
+        reopened.composerDraft = "Vierge à effacer"
+        reopened.saveNow()
+        reopened.eraseHistory()
+        XCTAssertTrue(reopened.data.conversations.isEmpty)
+        XCTAssertEqual(reopened.composerDraft, "")
+        XCTAssertNil(reopened.data.conversationDrafts)
+        XCTAssertNil(reopened.data.blankConversationDraft)
+
+        let erased = AppStore(storageDirectory: fixture.directory, defaults: fixture.defaults,
+                              client: QuickControlReplyFixture(), readKey: { _ in "" })
+        XCTAssertTrue(erased.data.conversations.isEmpty)
+        XCTAssertEqual(erased.composerDraft, "")
+        XCTAssertFalse(erased.restoreBlankConversationDraft())
+    }
+
+    func testDraftBadgeOnlyAppearsInRecentsOutsideSearch() {
+        XCTAssertTrue(HistoryMenuSnapshot.showsDraftBadge(inFolder: false, searching: false, hasDraft: true))
+        XCTAssertFalse(HistoryMenuSnapshot.showsDraftBadge(inFolder: true, searching: false, hasDraft: true))
+        XCTAssertFalse(HistoryMenuSnapshot.showsDraftBadge(inFolder: false, searching: true, hasDraft: true))
+        XCTAssertFalse(HistoryMenuSnapshot.showsDraftBadge(inFolder: false, searching: false, hasDraft: false))
+    }
+
     func testOpenNewConversationIntentReportsAwaitingEphemeralDecision() async throws {
         let profile = ServerProfile(name: "Fixture", baseURL: "https://example.invalid/v1", model: "alpha")
         var data = AppData()

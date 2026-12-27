@@ -596,6 +596,10 @@ struct AppData: Codable {
     var draftModels: [String: String]?
     var imageDraft: [ImageAttachment]?
     var documentDraft: [DocumentAttachment]?
+    // Optional for backward-compatible decoding of workspaces saved before drafts existed.
+    // Keys are conversation UUID strings; only non-empty drafts are kept.
+    var conversationDrafts: [String: String]? = nil
+    var blankConversationDraft: String? = nil
     var systemPrompt = ""
     var temperature = 0.7
     // Retained for backwards-compatible decoding; never treated as detected capacity.
