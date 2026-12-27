@@ -1,0 +1,778 @@
+<!doctype html>
+<html lang="fr" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Eudes — Maquette Brouillons persistants (issue #230)</title>
+<style>
+  /* ===== Tokens DesignSystem.swift (thème de l'app dans le téléphone) ===== */
+  .phone[data-eudes-theme="light"] {
+    --e-accent: #171717;
+    --e-on-accent: #FFFFFF;
+    --e-bg: #FFFFFF;
+    --e-bg-top: #FFFFFF;
+    --e-bg-mid: #FFFFFF;
+    --e-surface: #F7F7F7;
+    --e-history-bg: #FFFFFF;
+    --e-user-bubble: #F0F0F0;
+    --e-assistant-bubble: #FAFAFA;
+    --e-ink: #171717;
+    --e-muted: #777777;
+    --e-border: #E8E8E8;
+    --e-dash: #A3A3A3;
+    --e-warning: #B42318;
+    --e-menu-bg: rgba(250, 250, 250, 0.96);
+    --e-scrim: rgba(0, 0, 0, 0.28);
+    --e-pill-bg: #F3F3F3;
+  }
+  .phone[data-eudes-theme="dark"] {
+    --e-accent: #FFFFFF;
+    --e-on-accent: #000000;
+    --e-bg: #171717;
+    --e-bg-top: #303030;
+    --e-bg-mid: #242424;
+    --e-surface: #242424;
+    --e-history-bg: #171717;
+    --e-user-bubble: #343434;
+    --e-assistant-bubble: #252525;
+    --e-ink: #FFFFFF;
+    --e-muted: #A3A3A3;
+    --e-border: #383838;
+    --e-dash: #6E6E6E;
+    --e-warning: #FF6961;
+    --e-menu-bg: rgba(38, 38, 38, 0.96);
+    --e-scrim: rgba(0, 0, 0, 0.50);
+    --e-pill-bg: #2B2B2B;
+  }
+
+  /* ===== Tokens de la page de maquette ===== */
+  html[data-theme="light"] {
+    --page: #ECECEE;
+    --page-ink: #171717;
+    --page-muted: #6B6B6B;
+    --card: #FFFFFF;
+    --card-border: #DFDFDF;
+    --secondary: #F4F4F5;
+    --field: #FFFFFF;
+    --primary: #171717;
+    --primary-fg: #FFFFFF;
+  }
+  html[data-theme="dark"] {
+    --page: #0D0D0D;
+    --page-ink: #F2F2F2;
+    --page-muted: #9A9A9A;
+    --card: #1D1D1D;
+    --card-border: #2E2E2E;
+    --secondary: #222222;
+    --field: #171717;
+    --primary: #F2F2F2;
+    --primary-fg: #111111;
+  }
+  * { box-sizing: border-box; -webkit-font-smoothing: antialiased; }
+  html, body { margin: 0; padding: 0; }
+  code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .92em; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+    background: var(--page);
+    color: var(--page-ink);
+    transition: background .2s, color .2s;
+  }
+  .wrap { max-width: 1000px; margin: 0 auto; padding: 26px 24px 48px; }
+
+  h1 { font-size: 25px; line-height: 1.2; letter-spacing: -.02em; margin: 0 0 6px; }
+  .eyebrow {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 11px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: .06em; color: var(--page-muted); margin-bottom: 7px;
+  }
+  .lede { margin: 0 0 18px; max-width: 820px; font-size: 14px; line-height: 1.5; color: var(--page-muted); }
+
+  /* ===== Barre d'outils ===== */
+  .toolbar {
+    display: flex; flex-wrap: wrap; align-items: center;
+    justify-content: space-between; gap: 10px 14px; margin-bottom: 22px;
+  }
+  .toolbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .seg {
+    display: inline-flex; gap: 2px; padding: 3px;
+    background: var(--card); border: 1px solid var(--card-border); border-radius: 11px;
+  }
+  .seg button {
+    font: inherit; font-size: 12.5px; font-weight: 600; border: 0;
+    background: transparent; color: var(--page-muted);
+    padding: 7px 11px; border-radius: 8px; cursor: pointer; white-space: nowrap;
+  }
+  .seg button.on { background: var(--primary); color: var(--primary-fg); }
+  .seg button:focus-visible, .toggle input:focus-visible + .track { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+  .toggle {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 12.5px; font-weight: 600; color: var(--page-ink);
+    background: var(--card); border: 1px solid var(--card-border);
+    border-radius: 11px; padding: 6px 11px; cursor: pointer; user-select: none;
+  }
+  .toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .toggle .track {
+    width: 30px; height: 18px; border-radius: 999px;
+    background: var(--secondary); border: 1px solid var(--card-border);
+    position: relative; transition: background .15s;
+  }
+  .toggle .track::after {
+    content: ""; position: absolute; top: 1px; left: 1px;
+    width: 14px; height: 14px; border-radius: 50%;
+    background: var(--page-muted); transition: transform .15s, background .15s;
+  }
+  .toggle input:checked + .track { background: var(--primary); border-color: var(--primary); }
+  .toggle input:checked + .track::after { transform: translateX(12px); background: var(--primary-fg); }
+  .toggle .hint { font-weight: 400; color: var(--page-muted); }
+
+  /* ===== Scène : deux téléphones côte à côte ===== */
+  .stage {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 28px; align-items: start; justify-items: center;
+  }
+  @media (max-width: 760px) { .stage { grid-template-columns: 1fr; } }
+
+  figure.fig { margin: 0; width: 100%; max-width: 350px; }
+  figcaption { margin-bottom: 11px; text-align: center; }
+  figcaption .fig-title { display: block; font-size: 14px; font-weight: 700; letter-spacing: -.01em; }
+  figcaption .fig-sub { display: block; margin-top: 3px; font-size: 11.5px; line-height: 1.4; color: var(--page-muted); }
+
+  .phone {
+    width: 330px; max-width: 100%; margin: 0 auto;
+    background: #0B0B0C; border-radius: 52px; padding: 10px;
+    box-shadow: 0 20px 44px -14px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(128, 128, 128, 0.2);
+  }
+  .screen {
+    background: linear-gradient(180deg, var(--e-bg-top) 0%, var(--e-bg-mid) 55%, var(--e-bg) 100%);
+    border-radius: 43px; overflow: hidden; position: relative;
+    height: 678px; display: flex; flex-direction: column;
+    color: var(--e-ink);
+  }
+  .island {
+    position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+    width: 104px; height: 29px; background: #000; border-radius: 18px;
+    z-index: 20; pointer-events: none;
+  }
+  .status-bar {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 13px 22px 5px; flex: none; z-index: 5;
+  }
+  .status-bar .time { font-size: 13.5px; font-weight: 600; }
+  .status-bar .right { display: flex; gap: 5px; align-items: center; font-size: 11px; font-weight: 600; opacity: .9; }
+  .home-indicator {
+    width: 110px; height: 4px; border-radius: 999px;
+    background: var(--e-ink); opacity: 0.22; margin: 5px auto 7px; flex: none;
+  }
+
+  /* ===== Icônes ===== */
+  svg {
+    width: 1em; height: 1em; stroke: currentColor; fill: none;
+    stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none;
+  }
+
+  /* ===== En-tête chat ===== */
+  .chat-head {
+    display: flex; align-items: center; gap: 8px;
+    padding: 3px 14px 6px; flex: none; position: relative; z-index: 6;
+  }
+  .round-btn {
+    width: 36px; height: 36px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--e-surface); border: 0.5px solid var(--e-border);
+    color: var(--e-ink); cursor: pointer; flex: none; padding: 0;
+    transition: transform .1s, background .15s;
+  }
+  .round-btn:active { transform: scale(0.95); }
+  .round-btn svg { font-size: 15px; }
+  .model-capsule {
+    flex: 1; min-width: 0; height: 36px;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 0 11px; border-radius: 999px;
+    background: var(--e-surface); border: 0.5px solid var(--e-border);
+    color: var(--e-ink); font: inherit; font-size: 12.5px; font-weight: 500;
+  }
+  .model-capsule span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .model-capsule svg { font-size: 10px; opacity: .7; }
+
+  /* ===== Corps de la conversation ===== */
+  .chat-body {
+    flex: 1; min-height: 0; position: relative;
+    display: flex; flex-direction: column; overflow: hidden;
+    padding: 8px 16px 10px;
+  }
+  .messages { display: flex; flex-direction: column; gap: 16px; padding: 2px 0 10px; overflow-y: auto; }
+  .messages::-webkit-scrollbar { width: 0; }
+  .msg-user {
+    align-self: flex-end; max-width: 84%;
+    background: var(--e-user-bubble); color: var(--e-ink);
+    padding: 9px 12px; border-radius: 16px; border-bottom-right-radius: 5px;
+    font-size: 12.5px; line-height: 1.45;
+  }
+  .msg-assistant {
+    align-self: flex-start; max-width: 95%;
+    color: var(--e-ink); font-size: 12.5px; line-height: 1.5; padding: 1px 1px;
+  }
+  .msg-assistant p { margin: 0 0 7px; }
+  .msg-assistant p:last-child { margin-bottom: 0; }
+  .msg-meta {
+    display: flex; align-items: center; gap: 10px;
+    margin-top: 5px; font-size: 10.5px; color: var(--e-muted);
+  }
+  .msg-meta span { display: inline-flex; align-items: center; gap: 4px; }
+  .msg-meta svg { font-size: 11px; }
+  .footer-actions {
+    display: flex; align-items: center; gap: 12px;
+    margin-top: 4px; font-size: 10.5px; color: var(--e-muted);
+  }
+  .footer-actions span { display: inline-flex; align-items: center; gap: 4px; }
+  .footer-actions svg { font-size: 11px; }
+  .fab-new {
+    position: absolute; right: 14px; bottom: 4px;
+    width: 36px; height: 36px; border-radius: 50%;
+    background: var(--e-surface); border: 0.5px solid var(--e-border);
+    color: var(--e-ink); display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.10); cursor: default; padding: 0;
+  }
+  .fab-new svg { font-size: 15px; }
+
+  /* État vide */
+  .empty-state {
+    flex: 1; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    text-align: center; padding: 8px 12px 26px; gap: 16px;
+  }
+  .brand-mark {
+    width: 96px; height: 96px; border-radius: 24px;
+    background: var(--e-accent); color: var(--e-on-accent);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 42px; font-weight: 700; letter-spacing: -0.04em;
+    font-family: Georgia, "New York", serif;
+    box-shadow: 0 2px 0 rgba(0, 0, 0, 0.04);
+  }
+  .eph-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 9px 14px; border-radius: 999px;
+    background: var(--e-surface); color: var(--e-ink);
+    border: 1px dashed var(--e-dash);
+    font-size: 12px; font-weight: 500;
+  }
+  .eph-pill svg { font-size: 13px; }
+
+  /* ===== Composeur ===== */
+  .composer-wrap {
+    flex: none; padding: 8px 14px 0; background: var(--e-bg);
+  }
+  .composer {
+    padding: 8px 8px 6px; border-radius: 22px;
+    background: var(--e-surface);
+    border: 0.5px solid var(--e-border);
+  }
+  .composer .draft-text {
+    font-size: 13px; line-height: 1.42; color: var(--e-ink);
+    padding: 3px 8px 10px; min-height: 30px; white-space: normal;
+  }
+  .composer .draft-text.placeholder { color: var(--e-muted); }
+  .composer .tools { display: flex; align-items: center; gap: 3px; }
+  .composer .tools .spacer { flex: 1; }
+  .composer .tool {
+    width: 32px; height: 32px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: transparent; border: 0; color: var(--e-ink); cursor: pointer; padding: 0;
+  }
+  .composer .tool.subtle {
+    background: var(--e-ink); background: color-mix(in srgb, var(--e-ink) 4%, transparent);
+    border: 0.5px solid var(--e-border);
+  }
+  .composer .tool.subtle.disabled { color: var(--e-muted); }
+  .composer .tool.send {
+    background: color-mix(in srgb, var(--e-accent) 62%, transparent);
+    color: var(--e-on-accent);
+  }
+  .composer .tool.send.disabled {
+    background: color-mix(in srgb, var(--e-ink) 10%, transparent);
+    color: var(--e-muted);
+  }
+  .composer .tool svg { font-size: 15px; }
+  .composer .tool.send svg { font-size: 17px; stroke-width: 2; }
+
+  /* ===== Écran Historique ===== */
+  .hist-head {
+    padding: 5px 16px 10px; flex: none;
+  }
+  .hist-top {
+    display: flex; align-items: center; gap: 7px; margin-bottom: 5px;
+  }
+  .hist-brand { font-size: 17px; font-weight: 500; }
+  .hist-top .spacer { flex: 1; }
+  .hist-top .round-btn { width: 32px; height: 32px; }
+  .hist-top .round-btn svg { font-size: 13.5px; }
+  .hist-title { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -.015em; }
+
+  .hist-scroll {
+    flex: 1; min-height: 0; overflow: hidden;
+    padding: 4px 14px 6px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .section-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 4px 6px;
+  }
+  .section-head .label {
+    font-size: 10.5px; font-weight: 600; letter-spacing: .04em;
+    color: var(--e-muted); text-transform: uppercase;
+  }
+  .section-head .folder-add { display: inline-flex; color: var(--e-ink); }
+  .section-head .folder-add svg { font-size: 17px; }
+  .recents-head { display: flex; align-items: center; gap: 10px; padding: 0 4px 6px; }
+  .recents-head .name { font-size: 13px; font-weight: 600; }
+  .recents-head .count { font-size: 13px; color: var(--e-muted); font-variant-numeric: tabular-nums; }
+  .recents-head .chev { margin-left: auto; color: var(--e-muted); }
+  .recents-head .chev svg { font-size: 11px; }
+
+  .group {
+    background: var(--e-surface); border-radius: 12px; overflow: hidden;
+    border: 0.5px solid var(--e-border);
+  }
+  .folder-row {
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 12px; min-height: 48px;
+  }
+  .folder-icon {
+    width: 30px; height: 30px; border-radius: 10px;
+    background: var(--e-user-bubble); color: var(--e-ink);
+    display: flex; align-items: center; justify-content: center; flex: none;
+  }
+  .folder-icon svg { font-size: 15px; }
+  .folder-row .name { font-size: 13px; flex: 1; }
+  .folder-row .count { font-size: 13px; color: var(--e-muted); }
+  .folder-row .chev { color: var(--e-muted); }
+  .folder-row .chev svg { font-size: 11px; }
+
+  .conv-row {
+    display: flex; align-items: center; gap: 7px;
+    min-height: 46px; padding: 8px 11px;
+    background: var(--e-surface);
+    border-top: 0.5px solid var(--e-border);
+  }
+  .conv-row.selected { background: var(--e-user-bubble); }
+  .conv-row .conv-title {
+    font-size: 12.5px; color: var(--e-ink); flex: 1; min-width: 0;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .draft-tag {
+    display: inline-flex; align-items: center; gap: 3px; flex: none;
+    padding: 3px 6px 3px 5px; border-radius: 999px;
+    background: var(--e-surface); border: 0.5px solid var(--e-border);
+    color: var(--e-muted); font-size: 9.5px; font-weight: 600; line-height: 1;
+    letter-spacing: .005em;
+  }
+  .draft-tag svg { font-size: 9px; stroke-width: 2; }
+
+  .hist-search-wrap {
+    flex: none; padding: 7px 14px 0; background: var(--e-history-bg);
+  }
+  .hist-search {
+    display: flex; align-items: center; gap: 7px;
+    min-height: 40px; padding: 0 11px; border-radius: 18px;
+    background: var(--e-surface); color: var(--e-muted); font-size: 13px;
+  }
+  .hist-search svg { font-size: 14px; }
+
+  /* ===== Encart sous les téléphones ===== */
+  .notes {
+    margin-top: 30px;
+    background: var(--card); border: 1px solid var(--card-border);
+    border-radius: 16px; padding: 18px 20px 16px;
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px 28px;
+  }
+  @media (max-width: 760px) { .notes { grid-template-columns: 1fr; } }
+  .notes h2 {
+    margin: 0 0 8px; font-size: 12px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: .05em; color: var(--page-muted);
+  }
+  .notes ul { margin: 0; padding-left: 17px; font-size: 12.5px; line-height: 1.48; color: var(--page-ink); }
+  .notes li { margin-bottom: 6px; }
+  .notes li:last-child { margin-bottom: 0; }
+  .notes b { font-weight: 600; }
+  .notes code {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11px;
+    background: var(--secondary); border-radius: 5px; padding: 1px 5px;
+  }
+  .page-foot {
+    margin-top: 14px; font-size: 11.5px; line-height: 1.45; color: var(--page-muted); text-align: center;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Issue #230 · Maquette visuelle · données fictives</div>
+    <h1>Brouillons conservés après fermeture d’Eudes</h1>
+    <p class="lede">Le texte du composeur, les brouillons par conversation et le brouillon de la conversation vierge sont enregistrés localement avec l’application. En rouvrant Eudes, chaque fil retrouve son brouillon — sans envoi réseau. Les écrans ci-dessous reproduisent les teintes et les libellés de <code>DesignSystem.swift</code>.</p>
+  </header>
+
+  <div class="toolbar">
+    <div class="toolbar-group">
+      <div class="seg" role="tablist" aria-label="Scénario affiché">
+        <button type="button" class="on" data-scenario="fil" role="tab" aria-selected="true">Fil avec brouillon</button>
+        <button type="button" data-scenario="vierge" role="tab" aria-selected="false">Conversation vierge</button>
+        <button type="button" data-scenario="apres" role="tab" aria-selected="false">Après envoi</button>
+      </div>
+    </div>
+    <div class="toolbar-group">
+      <label class="toggle" title="Afficher ou masquer le repère discret dans l’historique">
+        <input type="checkbox" id="markerToggle" checked>
+        <span class="track" aria-hidden="true"></span>
+        <span>Repère « Brouillon » <span class="hint">dans l’historique</span></span>
+      </label>
+      <div class="seg" role="group" aria-label="Apparence de la maquette">
+        <button type="button" class="on" data-theme="light">Clair</button>
+        <button type="button" data-theme="dark">Sombre</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="stage">
+    <figure class="fig">
+      <figcaption>
+        <span class="fig-title" id="chatCaptionTitle">Conversation — brouillon restauré</span>
+        <span class="fig-sub" id="chatCaptionSub">Le texte est conservé dans le fil « Randonnée dans les Vosges » et réapparaît à la réouverture de l’app.</span>
+      </figcaption>
+      <div class="phone" id="chatPhone" data-eudes-theme="light">
+        <div class="screen" id="chatScreen"></div>
+      </div>
+    </figure>
+
+    <figure class="fig">
+      <figcaption>
+        <span class="fig-title">Historique — repère discret</span>
+        <span class="fig-sub" id="historyCaptionSub">Un repère « Brouillon » peut signaler le fil sans ajouter de conversation ni de compteur.</span>
+      </figcaption>
+      <div class="phone" id="historyPhone" data-eudes-theme="light">
+        <div class="screen" id="historyScreen"></div>
+      </div>
+    </figure>
+  </div>
+
+  <section class="notes" aria-label="Explications et points à valider">
+    <div>
+      <h2>Ce que conserve le brouillon</h2>
+      <ul>
+        <li><b>Par conversation</b> : quitter le fil « Randonnée dans les Vosges » puis rouvrir Eudes restaure son texte dans le composeur.</li>
+        <li><b>Conversation vierge</b> : le brouillon de la nouvelle conversation est restauré sur l’accueil vide ; il n’apparaît pas dans l’historique.</li>
+        <li><b>Vidé après envoi</b> : le texte disparaît du composeur et le repère de l’historique s’efface. L’effacement de l’historique vide aussi les brouillons correspondants.</li>
+        <li><b>Compatibilité</b> : un ancien espace de travail sans champ brouillon se charge tel quel, sans nouvel écran ni migration visible.</li>
+        <li><b>Local uniquement</b> : les brouillons vivent dans le stockage local de l’app, comme le reste de l’historique.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Points à valider</h2>
+      <ul>
+        <li><b>Avec ou sans repère « Brouillon »</b> dans la liste des conversations ? Le commutateur ci-dessus permet de comparer.</li>
+        <li><b>Forme du repère</b> : pastille discrète texte + crayon en bout de ligne, comme proposé ici, ou simple mention texte sans contour ?</li>
+        <li><b>Portée du repère</b> : uniquement dans « Récentes » ou aussi dans les dossiers et les résultats de recherche ?</li>
+        <li><b>Brouillon vierge</b> : conserver son texte hors historique et ne l’afficher que sur l’accueil vide — à confirmer.</li>
+      </ul>
+    </div>
+  </section>
+  <p class="page-foot">Maquette de discussion avant implémentation — aucune donnée réelle, aucune capture de conversation réelle. Issue #230.</p>
+</div>
+
+<script>
+const ICONS = {
+  menu: '<svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
+  chevDown: '<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>',
+  chevRight: '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>',
+  ellipsis: '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg>',
+  eyeSlash: '<svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.58 10.58a2 2 0 0 0 2.83 2.83"/><path d="M9.88 5.09A9.77 9.77 0 0 1 12 4.85c5 0 8.5 4.15 9.5 7.15a13.4 13.4 0 0 1-3.17 4.49"/><path d="M6.61 6.61A13.5 13.5 0 0 0 2.5 12c1 3 4.5 7.15 9.5 7.15 1.72 0 3.31-.48 4.68-1.28"/></svg>',
+  compose: '<svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+  pencil: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="M13.5 5.5l5 5"/></svg>',
+  sparkles: '<svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.8L18.5 9.5l-4.7 1.7L12 16l-1.8-4.8L5.5 9.5l4.7-1.7Z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9Z"/></svg>',
+  plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  globe: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 0 0 18M12 3a14 14 0 0 1 0 18"/></svg>',
+  arrowUp: '<svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
+  xmark: '<svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>',
+  folder: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>',
+  folderPlus: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M12 10v5M9.5 12.5h5"/></svg>',
+  search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>',
+  copy: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+  refresh: '<svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>',
+  info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.6" r="0.7" fill="currentColor" stroke="none"/></svg>'
+};
+
+const state = {
+  scenario: 'fil',
+  theme: 'light',
+  marker: true,
+  sentFrom: 'fil'
+};
+
+const DRAFT_A = 'Peux-tu me proposer une boucle plus courte, environ 2 h, avec un départ accessible en train ?';
+const DRAFT_EMPTY = 'Préparer une liste de courses pour la semaine, avec des idées de repas simples.';
+
+const CAPTIONS = {
+  fil: {
+    title: 'Conversation — brouillon restauré',
+    sub: 'Le texte est conservé dans le fil « Randonnée dans les Vosges » et réapparaît à la réouverture de l’app.'
+  },
+  vierge: {
+    title: 'Conversation vierge — brouillon conservé',
+    sub: 'Le brouillon de la nouvelle conversation est restauré sur l’accueil vide, sans créer de fil dans l’historique.'
+  },
+  apres: {
+    title: 'Après envoi — brouillon vidé',
+    sub: 'Une fois le message parti, le composeur est vide et le repère « Brouillon » a disparu de l’historique.'
+  }
+};
+
+function statusBar() {
+  return `<div class="island"></div>
+    <div class="status-bar">
+      <span class="time">9:41</span>
+      <span class="right"><span>5G</span><span>100 %</span></span>
+    </div>`;
+}
+
+function chatHeader() {
+  return `<div class="chat-head">
+    <button class="round-btn" type="button" aria-label="Ouvrir les conversations">${ICONS.menu}</button>
+    <div class="model-capsule"><span>Apple Intelligence</span>${ICONS.chevDown}</div>
+    <button class="round-btn" type="button" aria-label="Actions">${ICONS.ellipsis}</button>
+  </div>`;
+}
+
+function assistantMessage(paragraphs) {
+  return `<div class="msg-assistant">
+    ${paragraphs.map(p => `<p>${p}</p>`).join('')}
+  </div>`;
+}
+
+function footerActions() {
+  return `<div class="footer-actions">
+    <span>${ICONS.info}Contexte</span>
+    <span>${ICONS.refresh}Régénérer la réponse</span>
+  </div>`;
+}
+
+function floatingNewButton() {
+  return `<button class="fab-new" type="button" aria-label="Nouvelle conversation">${ICONS.compose}</button>`;
+}
+
+function composer(draft, canClickSend) {
+  const isEmpty = !draft;
+  return `<div class="composer-wrap">
+    <div class="composer">
+      <div class="draft-text ${isEmpty ? 'placeholder' : ''}">${isEmpty ? 'Écris ton message…' : draft}</div>
+      <div class="tools">
+        <button class="tool" type="button" aria-label="Ajouter une photo, une image ou un fichier">${ICONS.plus}</button>
+        <button class="tool subtle" type="button" aria-label="Recherche Web">${ICONS.globe}</button>
+        <div class="spacer"></div>
+        <button class="tool subtle ${isEmpty ? 'disabled' : ''}" type="button" aria-label="Améliorer le message">${ICONS.sparkles}</button>
+        <button class="tool send ${isEmpty ? 'disabled' : ''}" type="button" data-act="${canClickSend && !isEmpty ? 'send-demo' : 'noop'}" aria-label="Envoyer">${ICONS.arrowUp}</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderChat() {
+  let body = '';
+  let draft = DRAFT_A;
+
+  if (state.scenario === 'vierge') {
+    draft = DRAFT_EMPTY;
+    body = `<div class="chat-body">
+      <div class="empty-state">
+        <div class="brand-mark">E</div>
+        <div class="eph-pill">${ICONS.eyeSlash}<span>Conversation éphémère</span></div>
+      </div>
+      ${floatingNewButton()}
+    </div>`;
+  } else if (state.scenario === 'apres') {
+    draft = '';
+    if (state.sentFrom === 'vierge') {
+      body = `<div class="chat-body">
+        <div class="messages">
+          <div class="msg-user">${DRAFT_EMPTY}</div>
+          ${assistantMessage([
+            'Voici une trame simple pour la semaine :',
+            '<b>Lundi</b> soupe de légumes et tartines · <b>Mardi</b> riz aux épinards · <b>Mercredi</b> pâtes à la tomate · <b>Jeudi</b> galettes de pois chiches · <b>Vendredi</b> poisson et légumes rôtis.',
+            'La liste de courses correspondante tient sur une dizaine de lignes.'
+          ])}
+        </div>
+        ${floatingNewButton()}
+      </div>`;
+    } else {
+      body = `<div class="chat-body">
+        <div class="messages">
+          <div class="msg-user">Je cherche une randonnée facile pour samedi dans les Vosges.</div>
+          ${assistantMessage([
+            'Voici deux idées de balade : le tour du lac Blanc, environ 2 h 30 avec un dénivelé modéré, ou le sentier des crêtes, plus court et ombragé.',
+            'Tu préfères quel rythme ?'
+          ])}
+          <div class="msg-user">${DRAFT_A}</div>
+          ${assistantMessage([
+            'Bien sûr : la boucle de la Schlucht fait environ 2 h pour 250 m de dénivelé. On y accède en navette depuis la gare de Colmar le samedi matin.',
+            'Je peux te détailler le tracé et les horaires de retour.'
+          ])}
+          ${footerActions()}
+        </div>
+        ${floatingNewButton()}
+      </div>`;
+    }
+  } else {
+    draft = DRAFT_A;
+    body = `<div class="chat-body">
+      <div class="messages">
+        <div class="msg-user">Je cherche une randonnée facile pour samedi dans les Vosges.</div>
+        ${assistantMessage([
+          'Voici deux idées de balade : le tour du lac Blanc, environ 2 h 30 avec un dénivelé modéré, ou le sentier des crêtes, plus court et ombragé.',
+          'Tu préfères quel rythme ?'
+        ])}
+        ${footerActions()}
+      </div>
+      ${floatingNewButton()}
+    </div>`;
+  }
+
+  return statusBar() + chatHeader() + body +
+    composer(draft, state.scenario !== 'apres') +
+    `<div class="home-indicator"></div>`;
+}
+
+function renderHistory() {
+  const fromVierge = state.scenario === 'apres' && state.sentFrom === 'vierge';
+  const draftVisibleInA = state.marker && !(state.scenario === 'apres' && state.sentFrom === 'fil');
+  const rows = [];
+
+  if (fromVierge) {
+    rows.push({ title: 'Liste de courses de la semaine', selected: true, draft: false });
+  }
+  rows.push({
+    title: 'Randonnée dans les Vosges',
+    selected: !fromVierge,
+    draft: draftVisibleInA
+  });
+  rows.push({ title: 'Recette de pâtes sans lait', selected: false, draft: false });
+  rows.push({ title: 'Idées de lecture d’été', selected: false, draft: false });
+  rows.push({ title: 'Résumé du rapport annuel', selected: false, draft: false });
+
+  const rowsHTML = rows.map(row => `<div class="conv-row ${row.selected ? 'selected' : ''}">
+    <span class="conv-title">${row.title}</span>
+    ${row.draft ? `<span class="draft-tag">${ICONS.pencil}Brouillon</span>` : ''}
+  </div>`).join('');
+
+  return statusBar() + `
+    <div class="hist-head">
+      <div class="hist-top">
+        <span class="hist-brand">Eudes</span>
+        <span class="spacer"></span>
+        <button class="round-btn" type="button" aria-label="Rangement automatique">${ICONS.sparkles}</button>
+        <button class="round-btn" type="button" aria-label="Conversation éphémère">${ICONS.eyeSlash}</button>
+        <button class="round-btn" type="button" aria-label="Nouvelle conversation">${ICONS.compose}</button>
+        <button class="round-btn" type="button" aria-label="Fermer les conversations">${ICONS.xmark}</button>
+      </div>
+      <h2 class="hist-title">Conversations</h2>
+    </div>
+    <div class="hist-scroll">
+      <div>
+        <div class="section-head">
+          <span class="label">Dossiers</span>
+          <span class="folder-add" aria-label="Créer un dossier">${ICONS.folderPlus}</span>
+        </div>
+        <div class="group">
+          <div class="folder-row">
+            <span class="folder-icon">${ICONS.folder}</span>
+            <span class="name">Voyages</span>
+            <span class="count">1</span>
+            <span class="chev">${ICONS.chevRight}</span>
+          </div>
+        </div>
+      </div>
+      <div>
+        <div class="recents-head">
+          <span class="name">Récentes</span>
+          <span class="count">${rows.length}</span>
+          <span class="chev">${ICONS.chevDown}</span>
+        </div>
+        <div class="group">${rowsHTML}</div>
+      </div>
+    </div>
+    <div class="hist-search-wrap">
+      <div class="hist-search">${ICONS.search}<span>Rechercher</span></div>
+    </div>
+    <div class="home-indicator"></div>`;
+}
+
+function render() {
+  document.documentElement.setAttribute('data-theme', state.theme);
+  document.getElementById('chatPhone').setAttribute('data-eudes-theme', state.theme);
+  document.getElementById('historyPhone').setAttribute('data-eudes-theme', state.theme);
+
+  document.getElementById('chatScreen').innerHTML = renderChat();
+  document.getElementById('historyScreen').innerHTML = renderHistory();
+
+  const caps = CAPTIONS[state.scenario];
+  document.getElementById('chatCaptionTitle').textContent =
+    state.scenario === 'apres' && state.sentFrom === 'vierge'
+      ? 'Conversation vierge — après envoi'
+      : caps.title;
+  document.getElementById('chatCaptionSub').textContent =
+    state.scenario === 'apres' && state.sentFrom === 'vierge'
+      ? 'Le brouillon vierge est vidé après l’envoi et la nouvelle conversation rejoint l’historique, sans repère.'
+      : caps.sub;
+  document.getElementById('historyCaptionSub').textContent = state.marker
+    ? 'Un repère « Brouillon » signale le fil sans ajouter de conversation ni de compteur.'
+    : 'Sans repère : la liste reste strictement identique à aujourd’hui, le brouillon se retrouve seulement dans le fil.';
+
+  document.querySelectorAll('[data-scenario]').forEach(btn => {
+    const on = btn.dataset.scenario === state.scenario;
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  document.querySelectorAll('[data-theme]').forEach(btn => {
+    btn.classList.toggle('on', btn.dataset.theme === state.theme);
+  });
+  document.getElementById('markerToggle').checked = state.marker;
+}
+
+document.querySelectorAll('[data-scenario]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    state.scenario = btn.dataset.scenario;
+    if (state.scenario === 'apres') state.sentFrom = 'fil';
+    render();
+  });
+});
+document.querySelectorAll('[data-theme]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    state.theme = btn.dataset.theme;
+    render();
+  });
+});
+document.getElementById('markerToggle').addEventListener('change', (event) => {
+  state.marker = event.target.checked;
+  render();
+});
+document.getElementById('chatScreen').addEventListener('click', (event) => {
+  const el = event.target.closest('[data-act="send-demo"]');
+  if (!el) return;
+  state.sentFrom = state.scenario === 'vierge' ? 'vierge' : 'fil';
+  state.scenario = 'apres';
+  render();
+});
+
+// Paramètres pour les captures PNG : ?theme=dark&scenario=fil&marker=0&capture=1
+const params = new URLSearchParams(location.search);
+if (params.get('theme') === 'dark' || params.get('theme') === 'light') state.theme = params.get('theme');
+if (['fil', 'vierge', 'apres'].includes(params.get('scenario'))) state.scenario = params.get('scenario');
+if (params.get('marker') === '0') state.marker = false;
+
+render();
+// Hauteur réelle de la page, utile pour recadrer la capture headless.
+document.body.setAttribute('data-page-height', String(Math.ceil(document.documentElement.scrollHeight)));
+window.addEventListener('load', () => {
+  document.body.setAttribute('data-page-height', String(Math.ceil(document.documentElement.scrollHeight)));
+});
+</script>
+</body>
+</html>
