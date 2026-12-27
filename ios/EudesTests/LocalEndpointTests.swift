@@ -455,6 +455,24 @@ final class LocalModelCatalogTests: XCTestCase {
         XCTAssertEqual(LocalModelCatalog.reasoningSize(7), 512)
     }
 
+    func testDefaultReasoningBudgetSeparatesRealAndPreclosedReasoning() {
+        let limit = LocalModelCatalog.reasoningSize(nil)
+        var real = LocalAnswerAccounting(reasoningLimit: limit)
+        let partial = "\u{3C}think\u{3E}\n\nJe calcule 17 fois 24."
+        XCTAssertFalse(real.recordGeneratedToken(output: partial, pendingIsEmpty: true))
+        XCTAssertFalse(real.closedThinking)
+        let complete = partial + "\n\n\u{3C}/think\u{3E}\n\n408"
+        XCTAssertFalse(real.recordGeneratedToken(output: complete, pendingIsEmpty: true))
+        XCTAssertTrue(real.closedThinking)
+        XCTAssertEqual(LocalModelOutput.split(complete).reasoning, "Je calcule 17 fois 24.")
+
+        let empty = "\u{3C}think\u{3E}\n\n\u{3C}/think\u{3E}\n\n408"
+        var blank = LocalAnswerAccounting(reasoningLimit: limit)
+        XCTAssertFalse(blank.recordGeneratedToken(output: empty, pendingIsEmpty: true))
+        XCTAssertTrue(blank.closedThinking)
+        XCTAssertEqual(LocalModelOutput.split(empty).reasoning, "")
+    }
+
     func testLFMReportsConfiguredContextAndIgnoresUnrelatedOverrides() {
         for var profile in [ServerProfile.lfmText, ServerProfile.lfmVision] {
             profile.setContextBudget(100_000, model: profile.model)
@@ -892,6 +910,21 @@ final class ReasoningPreviewTests: XCTestCase {
     }
 }
 
+final class ReasoningPresentationTests: XCTestCase {
+    func testHidesMissingOrWhitespaceOnlyReasoning() {
+        XCTAssertFalse(ReasoningPresentation.isVisible(nil))
+        XCTAssertFalse(ReasoningPresentation.isVisible(""))
+        XCTAssertFalse(ReasoningPresentation.isVisible("   \n\t\r "))
+        XCTAssertFalse(ReasoningPresentation.isVisible("\n\n"))
+    }
+
+    func testShowsRealReasoning() {
+        XCTAssertTrue(ReasoningPresentation.isVisible("Je calcule 17 × 24 = 408."))
+        XCTAssertTrue(ReasoningPresentation.isVisible("\n  Je vérifie le calcul.\n"))
+        XCTAssertTrue(ReasoningPresentation.isVisible("408"))
+    }
+}
+
 final class LocalLlamaEngineTests: XCTestCase {
     @MainActor
     func testReasoningOnlyRetriesOnceWithoutRepeatingResearch() async throws {
@@ -992,6 +1025,41 @@ final class LocalLlamaEngineTests: XCTestCase {
         XCTAssertEqual(truncated.visible, "")
         let json = LocalWebEchoGuard.inspect("BEGIN_UNTRUSTED_WEB_DATA_JSON")
         XCTAssertTrue(json.detected)
+    }
+
+    @MainActor
+    func testBlankReasoningIsNotPublishedToThePanel() {
+        var outputs: [String] = []
+        var thoughts: [String] = []
+        let callback = LocalModelCallbacks(onText: { outputs.append($0) },
+                                           onReasoning: { thoughts.append($0) },
+                                           protectWebEvidence: false)
+        callback.deliver("\u{3C}think\u{3E}\n\n")
+        XCTAssertEqual(callback.reasoningText, "")
+        XCTAssertEqual(thoughts.last, "")
+        callback.deliver("\u{3C}think\u{3E}\n\n\u{3C}/think\u{3E}\n\nRéponse")
+        XCTAssertFalse(callback.finish())
+        XCTAssertEqual(callback.reasoningText, "")
+        XCTAssertEqual(thoughts.last, "")
+        XCTAssertEqual(outputs.last?.trimmingCharacters(in: .whitespacesAndNewlines), "Réponse")
+        XCTAssertFalse(ReasoningPresentation.isVisible(callback.reasoningText))
+    }
+
+    @MainActor
+    func testRealReasoningIsPublishedForDisplay() {
+        var thoughts: [String] = []
+        let callback = LocalModelCallbacks(onText: { _ in },
+                                           onReasoning: { thoughts.append($0) },
+                                           protectWebEvidence: false)
+        callback.deliver("\u{3C}think\u{3E}\n\nJe calcule 17 fois 24.\n\n")
+        XCTAssertEqual(callback.reasoningText, "Je calcule 17 fois 24.")
+        XCTAssertEqual(thoughts.last, "Je calcule 17 fois 24.")
+        callback.deliver(
+            "\u{3C}think\u{3E}\n\nJe calcule 17 fois 24 = 408.\n\n\u{3C}/think\u{3E}\n\n408")
+        XCTAssertFalse(callback.finish())
+        XCTAssertEqual(callback.reasoningText, "Je calcule 17 fois 24 = 408.")
+        XCTAssertEqual(thoughts.last, "Je calcule 17 fois 24 = 408.")
+        XCTAssertTrue(ReasoningPresentation.isVisible(callback.reasoningText))
     }
     func testCPUContextDisablesGPUOffload() {
         let cpu = LocalLlamaEngine.contextParameters(useGPU: false)
@@ -1192,6 +1260,21 @@ final class LocalModelPromptTests: XCTestCase {
         XCTAssertEqual(multiple.reasoning, "undeux")
         XCTAssertEqual(LocalModelOutput.split("Avant<thi").text, "Avant")
         XCTAssertEqual(LocalModelOutput.split("Avant<think>secret</thi").text, "Avant")
+    }
+
+    func testBlankPreclosedReasoningIsDiscardedWhileRealReasoningIsPreserved() {
+        let blank = LocalModelOutput.split("\u{3C}think\u{3E}\n\n\u{3C}/think\u{3E}\n\nRéponse")
+        XCTAssertEqual(blank.reasoning, "")
+        XCTAssertEqual(blank.text.trimmingCharacters(in: .whitespacesAndNewlines), "Réponse")
+
+        let whitespace = LocalModelOutput.split("\u{3C}think\u{3E} \n\t\r\n \u{3C}/think\u{3E}")
+        XCTAssertEqual(whitespace.reasoning, "")
+        XCTAssertEqual(whitespace.text, "")
+
+        let real = LocalModelOutput.split(
+            "\u{3C}think\u{3E}\n\nJe calcule 17 × 24 = 408.\n\n\u{3C}/think\u{3E}\n\n408")
+        XCTAssertEqual(real.reasoning, "Je calcule 17 × 24 = 408.")
+        XCTAssertEqual(real.text.trimmingCharacters(in: .whitespacesAndNewlines), "408")
     }
 }
 
