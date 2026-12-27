@@ -8,6 +8,7 @@ struct MessageView: View {
     var onRetryPendingResponse: (() -> Void)? = nil
     var onCancelPendingResponse: (() -> Void)? = nil
     var onAbandonPendingResponse: (() -> Void)? = nil
+    var onBranchFromMessage: (() -> Void)? = nil
     @State private var copied = false
     @State private var showFailureDetail = false
     @State private var previewDocument: DocumentAttachment?
@@ -30,6 +31,13 @@ struct MessageView: View {
                 }
                     .padding(.horizontal, 18).padding(.vertical, 14)
                     .background(Palette.userBubble, in: RoundedRectangle(cornerRadius: Palette.cornerRadius))
+            }
+            .contextMenu {
+                if let onBranchFromMessage, message.state != .streaming {
+                    Button("Repartir de ce message…", systemImage: "square.and.pencil") {
+                        onBranchFromMessage()
+                    }
+                }
             }
             .sheet(item: $previewDocument) { document in
                 DocumentTextSheet(document: document)
@@ -160,6 +168,13 @@ struct MessageView: View {
             .padding(14)
             .background(Palette.assistantBubble, in: RoundedRectangle(cornerRadius: Palette.cornerRadius))
             .overlay(RoundedRectangle(cornerRadius: Palette.cornerRadius).stroke(Palette.border, lineWidth: Palette.separatorWidth))
+            .contextMenu {
+                if let onBranchFromMessage, message.state != .streaming {
+                    Button("Repartir de ce message…", systemImage: "square.and.pencil") {
+                        onBranchFromMessage()
+                    }
+                }
+            }
         }
     }
 }

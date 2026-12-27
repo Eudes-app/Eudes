@@ -1,0 +1,894 @@
+<!doctype html>
+<html lang="fr" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Eudes — Changer de serveur dans une conversation (maquette, issue #231)</title>
+<style>
+  /* ===== Palette Eudes — tokens de ios/Eudes/UI/DesignSystem.swift ===== */
+  html[data-theme="light"]{
+    --accent:#171717; --background:#FFFFFF; --background-top:#FFFFFF; --background-middle:#FFFFFF;
+    --surface:#F7F7F7; --history-background:#FFFFFF; --user-bubble:#F0F0F0; --assistant-bubble:#FAFAFA;
+    --ink:#171717; --muted:#777777; --border:#E8E8E8; --warning:#B42318;
+    --on-accent:#FFFFFF; --scrim:rgba(0,0,0,.25); --page:#ECECEE; --page-ink:#171717; --page-muted:#6B6B6B;
+    --card:#FFFFFF; --card-border:#DFDFDF; --menu-bg:rgba(250,250,250,.96); --alert-bg:#FAFAFA;
+  }
+  html[data-theme="dark"]{
+    --accent:#FFFFFF; --background:#171717; --background-top:#303030; --background-middle:#242424;
+    --surface:#242424; --history-background:#171717; --user-bubble:#343434; --assistant-bubble:#252525;
+    --ink:#FFFFFF; --muted:#A3A3A3; --border:#383838; --warning:#FF6961;
+    --on-accent:#000000; --scrim:rgba(0,0,0,.45); --page:#0D0D0D; --page-ink:#F2F2F2; --page-muted:#9A9A9A;
+    --card:#1D1D1D; --card-border:#2E2E2E; --menu-bg:rgba(38,38,38,.96); --alert-bg:#262626;
+  }
+  /* Cinq paliers de poids, identiques à ModelWeightLevel.segmentColor. */
+  :root{ --c1:#22C55E; --c2:#84CC16; --c3:#EAB308; --c4:#F97316; --c5:#EF4444; }
+  *{box-sizing:border-box; -webkit-font-smoothing:antialiased;}
+  body{
+    margin:0; font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;
+    background:var(--page); color:var(--page-ink);
+  }
+  svg{width:1em; height:1em; stroke:currentColor; fill:none; stroke-width:1.8;
+      stroke-linecap:round; stroke-linejoin:round; flex:none;}
+
+  .wrap{max-width:1140px; margin:0 auto; padding:28px 20px 70px;}
+  h1{font-size:26px; margin:0 0 6px; letter-spacing:-.02em;}
+  .page-sub{color:var(--page-muted); font-size:14.5px; line-height:1.55; margin:0 0 20px; max-width:860px;}
+  .toolbar{display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-bottom:10px;}
+  .seg{display:inline-flex; background:var(--card); border:1px solid var(--card-border); border-radius:12px; padding:3px;}
+  .seg button{
+    font:inherit; font-size:13.5px; font-weight:600; border:0; background:transparent; color:var(--page-muted);
+    padding:7px 16px; border-radius:9px; cursor:pointer;
+  }
+  .seg button.on{background:var(--accent); color:var(--on-accent);}
+  .scenarios{display:flex; flex-wrap:wrap; gap:8px;}
+  .chip{
+    font:inherit; font-size:13px; font-weight:600; cursor:pointer; color:var(--page-ink);
+    background:var(--card); border:1px solid var(--card-border); border-radius:999px; padding:7px 13px;
+  }
+  .chip.on{background:var(--accent); color:var(--on-accent); border-color:var(--accent);}
+  .hint{font-size:12.5px; color:var(--page-muted); margin:0 0 26px; min-height:18px;}
+  .stage{display:flex; justify-content:center;}
+
+  /* ===== Téléphone ===== */
+  .phone{
+    width:340px; max-width:100%; margin:0 auto; background:#0B0B0C; border-radius:56px; padding:11px;
+    box-shadow:0 24px 50px -12px rgba(0,0,0,.45), 0 0 0 1px rgba(128,128,128,.18);
+  }
+  .screen{
+    background:linear-gradient(180deg,var(--background-top) 0%,var(--background-middle) 55%,var(--background) 100%);
+    border-radius:46px; overflow:hidden; position:relative; height:716px; display:flex; flex-direction:column;
+    color:var(--ink);
+  }
+  .island{position:absolute; top:11px; left:50%; transform:translateX(-50%); width:112px; height:32px;
+          background:#000; border-radius:20px; z-index:30; pointer-events:none;}
+  .sb{display:flex; justify-content:space-between; align-items:center; padding:14px 24px 4px; flex:none;}
+  .sb .time{font-size:15px; font-weight:600;}
+  .sb .right{display:flex; gap:5px; align-items:center; font-size:11px; font-weight:600; opacity:.9;}
+
+  /* ===== En-tête de la conversation (RootView.header) ===== */
+  .chat-head{display:flex; align-items:center; gap:8px; padding:4px 12px 8px; flex:none; position:relative; z-index:12;}
+  .round-btn{
+    width:38px; height:38px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+    background:var(--surface); border:1px solid var(--border); color:var(--ink); cursor:pointer; flex:none;
+    padding:0;
+  }
+  .round-btn svg{font-size:17px;}
+  .model-capsule{
+    flex:1; display:flex; align-items:center; justify-content:center; gap:6px; min-height:38px;
+    padding:0 12px; border-radius:999px; border:1px solid var(--border); background:var(--surface);
+    color:var(--ink); font:inherit; font-size:13px; font-weight:600; cursor:pointer; min-width:0;
+  }
+  .model-capsule span{overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .model-capsule svg{font-size:11px; opacity:.7;}
+
+  /* ===== Bandeau d'information (proposition, style du bandeau éphémère) ===== */
+  .notice-banner{
+    margin:0 12px 6px; padding:8px 11px; border-radius:12px; background:var(--surface);
+    border:1px solid var(--border); display:flex; gap:8px; align-items:flex-start; flex:none;
+    font-size:10.8px; line-height:1.4; color:var(--ink);
+  }
+  .notice-banner svg{font-size:14px; margin-top:1px; color:var(--muted);}
+  .notice-banner b{font-weight:600;}
+
+  /* ===== Corps de la conversation ===== */
+  .chat-body{flex:1; position:relative; min-height:0; display:flex; flex-direction:column;}
+  .transcript{
+    flex:1; overflow:hidden; padding:6px 14px 8px; display:flex; flex-direction:column; gap:12px;
+  }
+  .msg-user{display:flex; justify-content:flex-end;}
+  .msg-user .bubble{
+    max-width:82%; background:var(--user-bubble); border-radius:14px; padding:9px 12px;
+    font-size:12.5px; line-height:1.42; color:var(--ink);
+  }
+  .msg-assistant{display:flex; flex-direction:column; gap:6px;}
+  .msg-assistant .ahead{display:flex; align-items:center; gap:6px; color:var(--muted);}
+  .brand-sm{width:22px; height:22px; border-radius:6px; background:var(--ink); color:var(--background);
+            display:flex; align-items:center; justify-content:center; flex:none;}
+  .brand-sm svg{width:12px; height:12px; stroke-width:1.6;}
+  .msg-assistant .ahead span{font-size:9px; font-weight:700; letter-spacing:.14em;}
+  .msg-assistant .atext{font-size:12.5px; line-height:1.48; color:var(--ink); padding-right:4px;}
+
+  /* ===== État vide (ChatView.EmptyConversationView) ===== */
+  .empty-state{
+    flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px;
+    padding:10px 24px 26px; text-align:center;
+  }
+  .brand-lg{width:88px; height:88px; border-radius:24px; background:var(--ink); color:var(--background);
+            display:flex; align-items:center; justify-content:center;}
+  .brand-lg svg{width:46px; height:46px; stroke-width:1.4;}
+  .empty-pill{
+    display:inline-flex; align-items:center; gap:6px; font-size:11.5px; font-weight:600; color:var(--ink);
+    padding:8px 14px; border-radius:999px; background:var(--surface);
+    border:1px dashed color-mix(in srgb, var(--muted) 65%, transparent);
+  }
+  .empty-pill svg{font-size:13px;}
+  .empty-caption{font-size:10.5px; color:var(--muted); line-height:1.45; max-width:220px;}
+
+  /* ===== Composeur ===== */
+  .composer{flex:none; margin:8px 12px 14px; padding:8px; border-radius:22px;
+            background:var(--surface); border:1px solid var(--border);}
+  .composer .field{font-size:13px; color:var(--muted); padding:5px 8px 12px;}
+  .composer .tools{display:flex; align-items:center; gap:6px;}
+  .composer .tools .spacer{flex:1;}
+  .composer .tool{
+    width:31px; height:31px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+    background:none; border:0; color:var(--ink); cursor:default;
+  }
+  .composer .tool svg{font-size:17px;}
+  .composer .tool.send{background:var(--accent); color:var(--on-accent);}
+  .composer .tool.send svg{font-size:15px;}
+
+  /* ===== Menu du modèle (RootView.ConversationModelMenu) ===== */
+  .menu-scrim{position:absolute; inset:0; z-index:14; display:none;}
+  .menu-scrim.show{display:block;}
+  .model-menu{
+    position:absolute; z-index:15; top:2px; left:50%; transform:translateX(-50%); width:268px;
+    max-height:452px; overflow-y:auto; background:var(--menu-bg); border:1px solid var(--border);
+    border-radius:16px; padding:6px; box-shadow:0 18px 44px rgba(0,0,0,.30);
+    backdrop-filter:blur(18px); display:none;
+  }
+  .model-menu::-webkit-scrollbar{width:0;}
+  .model-menu.show{display:block; animation:menuIn .16s ease-out;}
+  @keyframes menuIn{
+    from{opacity:0; transform:translateX(-50%) scale(.97);}
+    to{opacity:1; transform:translateX(-50%) scale(1);}
+  }
+  .menu-item{
+    display:flex; align-items:center; gap:10px; width:100%; padding:6px 8px; min-height:46px; border:0;
+    border-radius:9px; background:none; color:var(--ink); font:inherit; font-size:13.5px; text-align:left;
+    cursor:pointer; line-height:1.25;
+  }
+  .menu-item:active{background:var(--user-bubble);}
+  .menu-item:hover{background:var(--user-bubble);}
+  .menu-item > svg{font-size:16px; width:22px; justify-content:center;}
+  .menu-item .grow{flex:1; min-width:0; display:flex; flex-direction:column; gap:3px;}
+  .menu-item .name{display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .menu-item .sub{display:flex; align-items:center; gap:5px; font-size:10.5px; color:var(--muted);
+                  line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .menu-item .sub.server-model{font-style:normal;}
+  .gauge{display:inline-flex; align-items:center; gap:2px; flex:none;}
+  .gauge i{display:block; width:5px; height:4px; border-radius:999px; background:var(--border);}
+  .gauge i.on:nth-child(1){background:var(--c1);} .gauge i.on:nth-child(2){background:var(--c2);}
+  .gauge i.on:nth-child(3){background:var(--c3);} .gauge i.on:nth-child(4){background:var(--c4);}
+  .gauge i.on:nth-child(5){background:var(--c5);}
+  .menu-sep{height:.5px; background:var(--border); margin:5px 8px;}
+  .menu-item .tag{
+    font-size:9px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--muted);
+    border:1px solid var(--border); border-radius:6px; padding:2px 5px; flex:none;
+  }
+
+  /* ===== Alerte de confirmation ===== */
+  .alert-scrim{position:absolute; inset:0; background:var(--scrim); z-index:25; display:none;
+               align-items:center; justify-content:center; padding:22px;}
+  .alert-scrim.show{display:flex; animation:fadeIn .15s ease-out;}
+  @keyframes fadeIn{from{opacity:0;} to{opacity:1;}}
+  .alert{
+    width:100%; background:var(--alert-bg); border:1px solid var(--border); border-radius:18px;
+    padding:15px 13px 10px; text-align:center; box-shadow:0 22px 50px rgba(0,0,0,.32);
+    backdrop-filter:blur(20px);
+  }
+  .alert h4{margin:0 0 6px; font-size:14.5px; letter-spacing:-.01em;}
+  .alert p{margin:0 0 12px; font-size:11px; color:var(--muted); line-height:1.45; text-align:center;}
+  .alert p b{color:var(--ink); font-weight:600;}
+  .alert .acts{display:flex; flex-direction:column; border-top:.5px solid var(--border);}
+  .alert .acts button{
+    font:inherit; font-size:12.5px; font-weight:500; border:0; background:none; color:var(--ink);
+    padding:11px 6px; cursor:pointer; border-bottom:.5px solid var(--border); line-height:1.25;
+  }
+  .alert .acts button:last-child{border-bottom:0;}
+  .alert .acts button.primary{background:var(--accent); color:var(--on-accent); font-weight:700;
+                              border-radius:10px; margin:9px 2px 7px; border-bottom:0;}
+  .alert .acts button.caution{color:var(--warning); font-weight:600;}
+  .alert .acts button.cancel{color:var(--muted); font-weight:500;}
+  .alert .acts .subline{display:block; font-size:9.5px; font-weight:400; color:var(--muted);
+                        margin-top:2px; line-height:1.3;}
+
+  /* ===== Panneau Historique (RootView + HistoryView) ===== */
+  .history-scrim{position:absolute; inset:36px 0 0 0; z-index:30; display:none; background:var(--scrim);}
+  .history-scrim.show{display:block;}
+  .history-panel{
+    position:absolute; top:36px; bottom:0; left:0; width:88%; z-index:31; background:var(--history-background);
+    border-radius:0 22px 22px 0; box-shadow:14px 0 34px rgba(0,0,0,.24); display:none;
+    flex-direction:column; overflow:hidden; color:var(--ink);
+  }
+  .history-panel.show{display:flex; animation:slideIn .18s ease-out;}
+  @keyframes slideIn{from{transform:translateX(-12px); opacity:.6;} to{transform:translateX(0); opacity:1;}}
+  .hist-head{padding:14px 16px 8px; display:flex; flex-direction:column; gap:4px;}
+  .hist-head .top{display:flex; align-items:center; justify-content:space-between;}
+  .hist-head .top .brand-name{font-size:16px; font-weight:500;}
+  .hist-head .round-btn{width:32px; height:32px; background:var(--surface);}
+  .hist-head .round-btn svg{font-size:14px;}
+  .hist-head h3{margin:0; font-size:20px; letter-spacing:-.01em;}
+  .hist-search{
+    margin:6px 14px 10px; padding:7px 10px; border-radius:10px; background:var(--surface);
+    border:1px solid var(--border); display:flex; align-items:center; gap:6px;
+    font-size:12px; color:var(--muted);
+  }
+  .hist-search svg{font-size:13px;}
+  .hist-list{flex:1; overflow:hidden; padding:0 10px 12px; display:flex; flex-direction:column; gap:2px;}
+  .hist-section-title{display:flex; justify-content:space-between; align-items:center;
+                      padding:8px 10px 6px; font-size:13px; font-weight:600; color:var(--ink);}
+  .hist-section-title .count{color:var(--muted); font-weight:400; font-size:12px; display:flex; gap:5px; align-items:center;}
+  .hist-row{
+    display:flex; align-items:center; gap:9px; padding:9px 10px; border-radius:10px; min-height:48px;
+    background:var(--surface);
+  }
+  .hist-row.selected{background:var(--user-bubble);}
+  .hist-row .ico{width:20px; display:flex; justify-content:center; color:var(--ink);}
+  .hist-row .ico svg{font-size:15px;}
+  .hist-row .grow{flex:1; min-width:0; display:flex; flex-direction:column; gap:2px;}
+  .hist-row .title{font-size:12.8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .hist-row .server{font-size:10px; color:var(--muted); overflow:hidden; text-overflow:ellipsis;
+                    white-space:nowrap; display:flex; align-items:center; gap:4px;}
+  .hist-row .server b{font-weight:600; color:var(--muted);}
+  .hist-row .dot{width:5px; height:5px; border-radius:50%; background:var(--muted); opacity:.55; flex:none;}
+
+  /* ===== Toast ===== */
+  .toast{
+    position:absolute; z-index:40; left:50%; bottom:96px; transform:translateX(-50%);
+    background:var(--user-bubble); color:var(--ink); border:1px solid var(--border); border-radius:12px;
+    padding:8px 11px; font-size:10.8px; line-height:1.4; width:78%; text-align:center; opacity:0;
+    transition:opacity .2s; pointer-events:none; box-shadow:0 8px 20px rgba(0,0,0,.16);
+  }
+  .toast.show{opacity:1;}
+
+  /* ===== Parcours statique ===== */
+  .recap{margin-top:48px;}
+  .recap h2{font-size:19px; margin:0 0 6px; letter-spacing:-.01em;}
+  .recap > p{color:var(--page-muted); font-size:14px; line-height:1.6; margin:0 0 24px; max-width:840px;}
+  .recap-grid{
+    display:grid; grid-template-columns:repeat(2, 340px); justify-content:center; gap:34px 40px;
+    align-items:start;
+  }
+  .recap figure{margin:0;}
+  .recap figcaption{font-size:13.5px; font-weight:700; margin:0 0 10px; letter-spacing:-.01em; line-height:1.35;}
+  .recap figcaption .num{display:inline-flex; width:20px; height:20px; border-radius:50%; background:var(--accent);
+                         color:var(--on-accent); font-size:11px; align-items:center; justify-content:center;
+                         margin-right:6px; vertical-align:1px;}
+  .recap figcaption small{display:block; font-weight:400; color:var(--page-muted); font-size:12px;
+                          line-height:1.45; margin-top:4px;}
+  @media (max-width:760px){ .recap-grid{grid-template-columns:1fr;} }
+
+  /* ===== Notes ===== */
+  .notes{margin-top:46px; max-width:840px;}
+  .notes h2{font-size:17px; margin:0 0 10px;}
+  .notes ul{margin:0 0 22px; padding-left:20px; color:var(--page-muted); font-size:14px; line-height:1.6;}
+  .notes li{margin-bottom:6px;}
+  .notes li b{color:var(--page-ink); font-weight:600;}
+  .notes h3{font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--page-muted); margin:0 0 8px;}
+  .notes code{font-size:12.5px; background:var(--card); border:1px solid var(--card-border);
+              border-radius:5px; padding:1px 4px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Changer de serveur dans une conversation — maquette</h1>
+    <p class="page-sub">
+      Dans une conversation qui contient déjà des messages, choisir un autre serveur dans le menu du modèle
+      ne s’applique plus silencieusement : une confirmation propose <b>« Nouvelle conversation »</b> (par défaut,
+      l’ancien fil reste lié à l’ancien serveur) ou <b>« Continuer dans ce fil »</b>, en annonçant clairement que
+      tout l’historique part vers le nouveau serveur. Sur une conversation vide, le changement reste immédiat.
+      Données entièrement fictives, aucune URL ni clé réelle.
+    </p>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Apparence">
+        <button data-act="theme" data-t="light" class="on">Clair</button>
+        <button data-act="theme" data-t="dark">Sombre</button>
+      </div>
+      <div class="scenarios" id="scenarios" role="group" aria-label="Scénario"></div>
+    </div>
+    <p class="hint" id="hint"></p>
+  </header>
+
+  <div class="stage">
+    <div class="phone">
+      <div class="screen" id="interactive"></div>
+    </div>
+  </div>
+
+  <section class="recap" aria-labelledby="recap-title">
+    <h2 id="recap-title">Le parcours en cinq écrans</h2>
+    <p>
+      De gauche à droite et de haut en bas : le menu ouvert sur une conversation déjà remplie, la confirmation,
+      le nouveau fil créé avec le serveur distant, l’historique qui montre l’ancien fil conservé avec son
+      modèle local, puis la même conversation poursuivie avec le nouveau serveur.
+    </p>
+    <div class="recap-grid" id="recap"></div>
+  </section>
+
+  <section class="notes">
+    <h2>Ce que couvre cette maquette</h2>
+    <ul>
+      <li><b>Le déclencheur.</b> Le menu du modèle reste celui de l’application : modèles installés sur
+        l’iPhone, puis serveurs du profil. Sur une conversation non vide, toucher « Serveur de l’atelier »
+        ouvre la confirmation au lieu de basculer.</li>
+      <li><b>La confirmation.</b> Le texte nomme le serveur cible et son modèle, rappelle le nombre de
+        messages et distingue les deux issues : « Nouvelle conversation » garde l’ancien fil avec
+        Qwen3.5 4B et ouvre un fil vierge ; « Continuer dans ce fil » envoie l’historique au nouveau serveur.</li>
+      <li><b>Nouvelle conversation.</b> Le fil courant devient un fil vierge lié au « Serveur de l’atelier »
+        (<code>qwen3.5-27b</code>). L’ancien fil « Recette de tarte aux pommes » reste dans l’historique,
+        rattaché à Qwen3.5 4B.</li>
+      <li><b>Continuer dans ce fil.</b> Les mêmes messages restent affichés ; l’en-tête passe au modèle du
+        nouveau serveur et un bandeau rappelle que l’historique sera envoyé avec le prochain message.</li>
+      <li><b>Conversation vide.</b> Choisir le serveur distant depuis le menu s’applique tout de suite,
+        sans alerte. L’onglet « Conversation vide » permet de rejouer ce cas.</li>
+    </ul>
+
+    <h3>Points à valider par Adrienncl</h3>
+    <ul>
+      <li><b>Libellé et ordre des choix.</b> « Nouvelle conversation » en bouton principal par défaut,
+        « Continuer dans ce fil » en retrait avec la couleur d’avertissement, « Annuler » conservé : ça te convient ?</li>
+      <li><b>Texte de l’alerte.</b> Assez explicite sur l’envoi de l’historique, ou faut-il aussi rappeler
+        que l’ancien fil reste lisible dans l’historique ?</li>
+      <li><b>Nom du serveur ou du modèle dans l’en-tête.</b> La capsule affiche le modèle du serveur
+        (<code>qwen3.5-27b</code>) comme aujourd’hui ; faut-il y ajouter le nom du serveur ?</li>
+      <li><b>Historique.</b> Cette maquette propose une seconde ligne discrète sous chaque conversation
+        (« Qwen3.5 4B · sur l’iPhone », « Serveur de l’atelier · qwen3.5-27b ») pour rendre le lien ancien
+        fil / ancien serveur visible. À garder ou à laisser hors périmètre ?</li>
+      <li><b>Bandeau après confirmation.</b> Un bandeau persistant sous l’en-tête après « Continuer dans ce fil »
+        et après « Nouvelle conversation » : à garder, ou préférer un simple message transitoire ?</li>
+      <li><b>Modèle d’un autre serveur.</b> Le même dialogue doit-il s’ouvrir depuis les contrôles
+        Serveur / Modèle hors du menu du chat (Réglages, contrôle rapide) ?</li>
+    </ul>
+
+    <h3>Hors périmètre</h3>
+    <ul>
+      <li>Aucune implémentation : pas de code Swift, pas de test modifié, aucun workflow touché.</li>
+      <li>Les libellés des moteurs et du menu viennent de <code>RootView.swift</code> et
+        <code>AppStore.swift</code> ; la palette vient de <code>DesignSystem.swift</code>.</li>
+    </ul>
+  </section>
+</div>
+
+<script>
+/* ====================== Icônes ====================== */
+const ICONS = {
+  history:'<svg viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h10"/></svg>',
+  ellipsis:'<svg viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg>',
+  chevronDown:'<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>',
+  apple:'<svg viewBox="0 0 24 24"><path d="M15.6 8.4c-1.3 0-2.3.8-3 .8-.7 0-1.6-.8-2.8-.8-1.4 0-2.9.9-3.7 2.2-1.6 2.8-.4 6.9 1.1 9.2.8 1.1 1.7 2.2 2.9 2.2 1.1 0 1.6-.7 3-.7s1.8.7 3 .7c1.3 0 2.1-1.1 2.9-2.2.4-.6.7-1.3.9-1.9-2.3-.9-2.7-3.9-.4-5.2-.6-1.5-2.1-2.4-3.4-2.4z"/><path d="M14 8.1c.6-.8 1-1.9.9-3-.9.1-2 .6-2.7 1.4-.6.7-1.1 1.8-.9 2.8 1 .1 2-.4 2.7-1.2z"/></svg>',
+  iphone:'<svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.6"/><path d="M10.5 18.5h3"/></svg>',
+  server:'<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="6" rx="1.6"/><rect x="3" y="14" width="18" height="6" rx="1.6"/><path d="M7 7h.01"/><path d="M7 17h.01"/></svg>',
+  check:'<svg viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg>',
+  grid:'<svg viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.4"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.4"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.4"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.4"/></svg>',
+  plus:'<svg viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg>',
+  globe:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.5 4 5.6 4 9s-1.4 6.5-4 9c-2.6-2.5-4-5.6-4-9s1.4-6.5 4-9z"/></svg>',
+  sparkles:'<svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9l-4.7 1.8L12 15.5l-1.8-4.7L5.5 9l4.7-1.3z"/><path d="M18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9z"/></svg>',
+  arrowUp:'<svg viewBox="0 0 24 24"><path d="M12 19V5"/><path d="M6 11l6-6 6 6"/></svg>',
+  eyeSlash:'<svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 002.8 2.8"/><path d="M9.5 5.5A9.8 9.8 0 0112 5c5 0 8.5 4.5 9.5 7a12 12 0 01-2.3 3.4"/><path d="M6.1 6.6A11.5 11.5 0 002.5 12c1 2.5 4.5 7 9.5 7a9.7 9.7 0 004.2-.9"/></svg>',
+  search:'<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21"/></svg>',
+  xmark:'<svg viewBox="0 0 24 24"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg>',
+  ribbon:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 4h10v16l-5-3.6L7 20z"/></svg>',
+  face:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 10h.01"/><path d="M15 10h.01"/><path d="M8.5 14.5c1 1.4 2.2 2 3.5 2s2.5-.6 3.5-2"/></svg>'
+};
+
+/* ====================== Données fictives ====================== */
+const MODELS = [
+  {id:'lfm3-text', name:'LFM3 1.7B', level:1, levelLabel:'Très léger', size:'1,1 Go'},
+  {id:'qwen35_4b', name:'Qwen3.5 4B', level:3, levelLabel:'Moyen', size:'2,7 Go'},
+  {id:'bonsai_2b', name:'Bonsai 2B', level:1, levelLabel:'Très léger', size:'911 Mo'}
+];
+
+const SERVERS = {
+  local: {id:'local', kind:'local', name:'sur l’iPhone', modelId:'qwen35_4b', model:'qwen3.5-4b'},
+  atelier: {id:'atelier', kind:'remote', name:'Serveur de l’atelier', model:'qwen3.5-27b'},
+  bureau: {id:'bureau', kind:'remote', name:'Serveur du bureau', model:'llama-3.3-70b'}
+};
+
+const MESSAGES = [
+  {role:'user', text:'Tu as une idée de tarte aux pommes simple ?'},
+  {role:'assistant', text:'Oui : une tarte fine avec quatre pommes et une pâte feuilletée, prête en trente minutes.'},
+  {role:'user', text:'Je peux la préparer la veille ?'},
+  {role:'assistant', text:'Oui, garde-la au frais couverte et réchauffe-la dix minutes à 160 °C.'}
+];
+
+const OLD_TITLE = 'Recette de tarte aux pommes';
+
+function model(id){ return MODELS.find(m => m.id === id); }
+function activeModelOf(serverId){ return serverId === 'local' ? model('qwen35_4b') : null; }
+function capsuleName(serverId){
+  if (serverId === 'local') return model('qwen35_4b').name;
+  return SERVERS[serverId].model;
+}
+function serverDescription(serverId){
+  if (serverId === 'local') return 'Qwen3.5 4B · sur l’iPhone';
+  const s = SERVERS[serverId];
+  return `${s.name} · ${s.model}`;
+}
+function gauge(level){
+  return `<span class="gauge" aria-hidden="true">${[1,2,3,4,5]
+    .map(i => `<i class="${i <= level ? 'on' : ''}"></i>`).join('')}</span>`;
+}
+
+/* ====================== Rendu d'un écran ====================== */
+function renderModelMenu(state){
+  const localModels = MODELS.map(m => {
+    const selected = state.server === 'local' && m.id === state.activeLocalModel;
+    return `
+      <button class="menu-item" data-act="pick-local" data-id="${m.id}"
+              aria-label="${m.name}, ${m.levelLabel}, ${m.size}${selected ? ', sélectionné' : ''}">
+        ${selected ? ICONS.check : ICONS.iphone}
+        <span class="grow">
+          <span class="name">${m.name}</span>
+          <span class="sub">${gauge(m.level)}<span>${m.levelLabel} · ${m.size}</span></span>
+        </span>
+      </button>`;
+  }).join('');
+
+  const remoteServers = ['atelier','bureau'].map(id => {
+    const s = SERVERS[id];
+    const selected = state.server === id;
+    return `
+      <button class="menu-item" data-act="pick-server" data-id="${id}"
+              aria-label="${s.name}, ${s.model}${selected ? ', sélectionné' : ''}">
+        ${selected ? ICONS.check : ICONS.server}
+        <span class="grow">
+          <span class="name">${s.name}</span>
+          <span class="sub server-model"><span>${s.model}</span></span>
+        </span>
+      </button>`;
+  }).join('');
+
+  return `
+    <div class="menu-scrim ${state.menuOpen ? 'show' : ''}" data-act="close-menu"></div>
+    <div class="model-menu ${state.menuOpen ? 'show' : ''}" role="menu" aria-label="Choisir un modèle">
+      <button class="menu-item" data-act="pick-apple" aria-label="Apple Intelligence">
+        ${ICONS.apple}
+        <span class="grow"><span class="name">Apple Intelligence</span></span>
+      </button>
+      ${localModels}
+      <div class="menu-sep"></div>
+      ${remoteServers}
+      <div class="menu-sep"></div>
+      <button class="menu-item" data-act="all-models">
+        ${ICONS.grid}
+        <span class="grow"><span class="name">Tous les modèles</span></span>
+      </button>
+      <button class="menu-item" data-act="personas">
+        ${ICONS.face}
+        <span class="grow"><span class="name">Gérer les personas</span></span>
+      </button>
+    </div>`;
+}
+
+function renderChatBody(state){
+  const hasMessages = state.messages && state.messages.length > 0;
+  let inner = '';
+  if (hasMessages){
+    inner = `<div class="transcript">${state.messages.map(m => {
+      if (m.role === 'user') return `<div class="msg-user"><div class="bubble">${m.text}</div></div>`;
+      return `
+        <div class="msg-assistant">
+          <div class="ahead"><span class="brand-sm">${ICONS.ribbon}</span><span>EUDES</span></div>
+          <div class="atext">${m.text}</div>
+        </div>`;
+    }).join('')}</div>`;
+  } else {
+    inner = `
+      <div class="empty-state">
+        <div class="brand-lg">${ICONS.ribbon}</div>
+        <button class="empty-pill" data-act="noop">${ICONS.eyeSlash} Conversation éphémère</button>
+        <div class="empty-caption">Écris ton premier message. La capsule du haut indique le modèle actif.</div>
+      </div>`;
+  }
+  return inner;
+}
+
+function renderHistoryPanel(state){
+  const items = [];
+  if (state.step === 'new' || state.step === 'new-history'){
+    items.push({
+      title:'Nouvelle conversation', selected:true, icon:ICONS.server,
+      server: serverDescription('atelier')
+    });
+    items.push({
+      title:OLD_TITLE, selected:false, icon:ICONS.iphone,
+      server: serverDescription('local')
+    });
+  } else if (state.server === 'local'){
+    items.push({
+      title:OLD_TITLE, selected:true, icon:ICONS.iphone,
+      server: serverDescription('local')
+    });
+  } else {
+    items.push({
+      title:OLD_TITLE, selected:true, icon:ICONS.server,
+      server: serverDescription(state.server)
+    });
+  }
+  return `
+    <div class="history-scrim ${state.historyOpen ? 'show' : ''}" data-act="close-history"></div>
+    <aside class="history-panel ${state.historyOpen ? 'show' : ''}" aria-label="Historique des conversations">
+      <div class="hist-head">
+        <div class="top">
+          <span class="brand-name">Eudes</span>
+          <button class="round-btn" data-act="close-history" aria-label="Fermer les conversations">${ICONS.xmark}</button>
+        </div>
+        <h3>Conversations</h3>
+      </div>
+      <div class="hist-search">${ICONS.search}<span>Rechercher</span></div>
+      <div class="hist-list">
+        <div class="hist-section-title"><span>Récentes</span>
+          <span class="count">${items.length} ${ICONS.chevronDown}</span></div>
+        ${items.map((it, i) => `
+          <div class="hist-row ${it.selected ? 'selected' : ''}">
+            <span class="ico">${it.icon}</span>
+            <span class="grow">
+              <span class="title">${it.title}</span>
+              <span class="server"><b>${it.server}</b></span>
+            </span>
+          </div>`).join('')}
+      </div>
+    </aside>`;
+}
+
+function renderAlert(state){
+  if (state.step !== 'confirm' || !state.pending) return '';
+  const target = SERVERS[state.pending];
+  const current = SERVERS[state.server];
+  const currentLabel = state.server === 'local'
+    ? 'Qwen3.5 4B (sur l’iPhone)'
+    : `${current.name} (${current.model})`;
+  return `
+    <div class="alert-scrim show" role="presentation">
+      <div class="alert" role="alertdialog" aria-modal="true" aria-labelledby="alert-title" aria-describedby="alert-desc">
+        <h4 id="alert-title">Changer de serveur ?</h4>
+        <p id="alert-desc">
+          Cette conversation contient ${state.messages.length} messages.
+          « Continuer dans ce fil » enverra <b>tout son historique</b> à
+          « ${target.name} » (${target.model}).
+          « Nouvelle conversation » garde ce fil avec <b>${currentLabel}</b>
+          et en ouvre un nouveau avec le nouveau serveur.
+        </p>
+        <div class="acts">
+          <button class="primary" data-act="choose-new">Nouvelle conversation</button>
+          <button class="caution" data-act="choose-continue">Continuer dans ce fil</button>
+          <button class="cancel" data-act="cancel-alert">Annuler</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderScreen(state, opts){
+  const showMenu = state.menuOpen && state.step !== 'confirm';
+  const bannerHtml = state.banner ? `
+    <div class="notice-banner" role="status">
+      ${state.bannerIcon === 'server' ? ICONS.server : ICONS.iphone}
+      <span>${state.banner}</span>
+    </div>` : '';
+  const toastId = opts && opts.interactive ? ' id="toast"' : '';
+
+  return `
+    <div class="island"></div>
+    <div class="sb"><span class="time">9:41</span>
+      <span class="right"><span>5G</span><span>100 %</span></span></div>
+    <div class="chat-head">
+      <button class="round-btn" data-act="open-history" aria-label="Ouvrir les conversations">${ICONS.history}</button>
+      <button class="model-capsule" data-act="toggle-menu" aria-expanded="${showMenu}"
+              aria-label="Choisir le modèle, ${capsuleName(state.server)}">
+        <span>${capsuleName(state.server)}</span>${ICONS.chevronDown}
+      </button>
+      <button class="round-btn" data-act="noop" aria-label="Actions de la conversation">${ICONS.ellipsis}</button>
+    </div>
+    ${bannerHtml}
+    <div class="chat-body">
+      ${renderChatBody(state)}
+      ${showMenu ? renderModelMenu(state) : ''}
+      <div class="toast ${state.toast ? 'show' : ''}"${toastId}>${state.toast || ''}</div>
+    </div>
+    <div class="composer">
+      <div class="field">Écris ton message…</div>
+      <div class="tools">
+        <span class="tool">${ICONS.plus}</span>
+        <span class="tool">${ICONS.globe}</span>
+        <span class="spacer"></span>
+        <span class="tool">${ICONS.sparkles}</span>
+        <span class="tool send">${ICONS.arrowUp}</span>
+      </div>
+    </div>
+    ${renderAlert(state)}
+    ${renderHistoryPanel(state)}`;
+}
+
+/* ====================== Scénarios interactifs ====================== */
+const SCENARIOS = [
+  {id:'menu', label:'Menu du modèle', hint:'Conversation non vide, Qwen3.5 4B sur l’iPhone. Ouvre la capsule pour revoir le menu, ou touche « Serveur de l’atelier » pour déclencher la confirmation.'},
+  {id:'confirm', label:'Confirmation', hint:'« Nouvelle conversation » est le choix par défaut ; « Continuer dans ce fil » annonce clairement l’envoi de l’historique au serveur distant.'},
+  {id:'new', label:'Nouvelle conversation', hint:'Après « Nouvelle conversation » : fil vierge avec Serveur de l’atelier ; ouvre l’historique pour retrouver l’ancien fil lié à Qwen3.5 4B.'},
+  {id:'continue', label:'Continuer dans ce fil', hint:'Après « Continuer dans ce fil » : mêmes messages, en-tête passé à qwen3.5-27b, bandeau de rappel de l’envoi de l’historique.'},
+  {id:'empty', label:'Conversation vide', hint:'Sur une conversation vide, choisir « Serveur de l’atelier » s’applique immédiatement, sans confirmation.'}
+];
+
+const state = {
+  theme:'light',
+  scenario:'menu',
+  step:'menu',
+  server:'local',
+  activeLocalModel:'qwen35_4b',
+  messages: MESSAGES,
+  pending:null,
+  menuOpen:true,
+  historyOpen:false,
+  banner:'',
+  bannerIcon:'iphone',
+  toast:'',
+  hint:''
+};
+
+let toastTimer = null;
+
+function applyScenario(id){
+  const sc = SCENARIOS.find(s => s.id === id) || SCENARIOS[0];
+  state.scenario = sc.id;
+  state.pending = null;
+  state.historyOpen = false;
+  state.toast = '';
+  state.banner = '';
+  state.activeLocalModel = 'qwen35_4b';
+  state.server = 'local';
+  state.messages = MESSAGES;
+  switch (id){
+    case 'menu':
+      state.step = 'menu'; state.menuOpen = true; state.bannerIcon = 'iphone';
+      break;
+    case 'confirm':
+      state.step = 'confirm'; state.menuOpen = false; state.pending = 'atelier';
+      break;
+    case 'new':
+      state.step = 'new'; state.menuOpen = false; state.server = 'atelier'; state.messages = [];
+      state.bannerIcon = 'server';
+      state.banner = '<b>Nouveau fil</b> · Serveur de l’atelier (qwen3.5-27b). L’ancien fil reste dans l’historique avec Qwen3.5 4B.';
+      break;
+    case 'continue':
+      state.step = 'continue'; state.menuOpen = false; state.server = 'atelier';
+      state.bannerIcon = 'server';
+      state.banner = 'L’historique de cette conversation sera envoyé à <b>Serveur de l’atelier</b> (qwen3.5-27b) avec le prochain message.';
+      break;
+    case 'empty':
+      state.step = 'empty'; state.menuOpen = true; state.messages = []; state.bannerIcon = 'iphone';
+      break;
+  }
+  state.hint = sc.hint;
+  renderInteractive();
+  renderScenarios();
+}
+
+function applyTargetServer(targetId){
+  const target = SERVERS[targetId];
+  const hasMessages = state.messages.length > 0;
+  if (hasMessages && targetId !== state.server){
+    state.pending = targetId;
+    state.step = 'confirm';
+    state.menuOpen = false;
+    state.hint = `Choisir « ${target.name} » dans une conversation non vide ouvre la confirmation : aucun changement n’est appliqué avant.`;
+    renderInteractive();
+    renderScenarios();
+    return;
+  }
+  // Conversation vide (ou même serveur) : changement immédiat.
+  const wasEmpty = !hasMessages;
+  state.server = targetId;
+  state.menuOpen = false;
+  state.pending = null;
+  state.banner = '';
+  state.toast = wasEmpty ? `Changement immédiat · ${target.name} (${target.model})` : '';
+  state.hint = 'Conversation vide : le changement de serveur s’applique immédiatement, sans alerte.';
+  renderInteractive();
+  renderScenarios();
+  showToast();
+}
+
+function renderInteractive(){
+  document.getElementById('interactive').innerHTML = renderScreen(state, {interactive:true});
+}
+
+function renderScenarios(){
+  document.getElementById('scenarios').innerHTML = SCENARIOS.map(s =>
+    `<button class="chip ${state.scenario === s.id ? 'on' : ''}" data-act="scenario" data-s="${s.id}">${s.label}</button>`
+  ).join('');
+  document.getElementById('hint').textContent = state.hint;
+}
+
+function showToast(){
+  const el = document.getElementById('toast');
+  if (!el) return;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    state.toast = '';
+    const t = document.getElementById('toast');
+    if (t) t.classList.remove('show');
+  }, 2400);
+}
+
+/* ====================== Rendu statique du parcours ====================== */
+function snapshot(overrides){
+  return Object.assign({
+    theme:document.documentElement.dataset.theme,
+    step:'menu', server:'local', activeLocalModel:'qwen35_4b', messages:MESSAGES,
+    pending:null, menuOpen:false, historyOpen:false, banner:'', bannerIcon:'iphone', toast:''
+  }, overrides);
+}
+
+const RECAP = [
+  {
+    title:'1 · Menu du modèle',
+    desc:'Conversation non vide sur Qwen3.5 4B. Le menu liste les modèles de l’iPhone puis les serveurs ; toucher « Serveur de l’atelier » n’applique rien tout de suite.',
+    state:{step:'menu', menuOpen:true, server:'local', messages:MESSAGES}
+  },
+  {
+    title:'2 · Confirmation',
+    desc:'« Nouvelle conversation » est mis en avant par défaut. Le texte nomme le serveur cible et prévient que continuer envoie tout l’historique au nouveau serveur.',
+    state:{step:'confirm', menuOpen:false, server:'local', pending:'atelier', messages:MESSAGES}
+  },
+  {
+    title:'3 · Après « Nouvelle conversation »',
+    desc:'Le fil courant est vierge et lié au Serveur de l’atelier (qwen3.5-27b). L’ancien fil reste conservé dans l’historique avec Qwen3.5 4B.',
+    state:{step:'new', server:'atelier', messages:[], historyOpen:false,
+      bannerIcon:'server',
+      banner:'<b>Nouveau fil</b> · Serveur de l’atelier (qwen3.5-27b). L’ancien fil reste dans l’historique avec Qwen3.5 4B.'}
+  },
+  {
+    title:'4 · Historique : l’ancien fil est conservé',
+    desc:'Ouvert sur le nouveau fil : la ligne sélectionnée est liée au Serveur de l’atelier, et « Recette de tarte aux pommes » reste rattachée à Qwen3.5 4B sur l’iPhone.',
+    state:{step:'new-history', server:'atelier', messages:[], historyOpen:true,
+      bannerIcon:'server',
+      banner:'<b>Nouveau fil</b> · Serveur de l’atelier (qwen3.5-27b). L’ancien fil reste dans l’historique avec Qwen3.5 4B.'}
+  },
+  {
+    title:'5 · Après « Continuer dans ce fil »',
+    desc:'Même conversation et mêmes messages ; l’en-tête affiche le modèle du nouveau serveur et le bandeau rappelle que l’historique part avec le prochain message.',
+    state:{step:'continue', server:'atelier', messages:MESSAGES,
+      bannerIcon:'server',
+      banner:'L’historique de cette conversation sera envoyé à <b>Serveur de l’atelier</b> (qwen3.5-27b) avec le prochain message.'}
+  }
+];
+
+function renderRecap(){
+  const host = document.getElementById('recap');
+  host.innerHTML = RECAP.map(item => `
+    <figure>
+      <figcaption><span class="num">${item.title.split(' · ')[0]}</span>${item.title.split(' · ')[1]}
+        <small>${item.desc}</small>
+      </figcaption>
+      <div class="phone"><div class="screen">${renderScreen(snapshot(item.state), {interactive:false})}</div></div>
+    </figure>`).join('');
+}
+
+/* ====================== Événements ====================== */
+document.addEventListener('click', event => {
+  const target = event.target.closest('[data-act]');
+  if (!target) return;
+  switch (target.dataset.act){
+    case 'theme':
+      state.theme = target.dataset.t;
+      document.documentElement.dataset.theme = state.theme;
+      document.querySelectorAll('[data-act="theme"]').forEach(b =>
+        b.classList.toggle('on', b.dataset.t === state.theme));
+      renderRecap();
+      break;
+    case 'scenario':
+      applyScenario(target.dataset.s);
+      break;
+    case 'toggle-menu':
+      if (state.step === 'confirm') break;
+      state.menuOpen = !state.menuOpen;
+      renderInteractive();
+      break;
+    case 'close-menu':
+      state.menuOpen = false;
+      renderInteractive();
+      break;
+    case 'pick-server':
+      applyTargetServer(target.dataset.id);
+      break;
+    case 'pick-local': {
+      const id = target.dataset.id;
+      state.server = 'local';
+      state.activeLocalModel = id;
+      state.menuOpen = false;
+      state.pending = null;
+      state.banner = '';
+      state.hint = 'Changer de modèle sur le même appareil s’applique directement : l’historique ne change pas de serveur.';
+      renderInteractive();
+      renderScenarios();
+      break;
+    }
+    case 'pick-apple':
+      state.menuOpen = false;
+      state.toast = 'Maquette : sélection hors périmètre de l’issue #231';
+      renderInteractive();
+      showToast();
+      break;
+    case 'all-models':
+    case 'personas':
+      state.menuOpen = false;
+      state.toast = 'Maquette : ouvre l’écran existant, hors périmètre';
+      renderInteractive();
+      showToast();
+      break;
+    case 'choose-new':
+      state.server = state.pending;
+      state.pending = null;
+      state.step = 'new';
+      state.messages = [];
+      state.menuOpen = false;
+      state.historyOpen = false;
+      state.bannerIcon = 'server';
+      state.banner = '<b>Nouveau fil</b> · Serveur de l’atelier (qwen3.5-27b). L’ancien fil reste dans l’historique avec Qwen3.5 4B.';
+      state.scenario = 'new';
+      state.hint = 'Nouveau fil lié au Serveur de l’atelier ; l’ancien fil est conservé dans l’historique (bouton en haut à gauche).';
+      renderInteractive();
+      renderScenarios();
+      break;
+    case 'choose-continue':
+      state.server = state.pending;
+      state.pending = null;
+      state.step = 'continue';
+      state.menuOpen = false;
+      state.bannerIcon = 'server';
+      state.banner = 'L’historique de cette conversation sera envoyé à <b>Serveur de l’atelier</b> (qwen3.5-27b) avec le prochain message.';
+      state.scenario = 'continue';
+      state.hint = 'Le changement est appliqué : la conversation reste la même et l’historique partira vers le nouveau serveur.';
+      renderInteractive();
+      renderScenarios();
+      break;
+    case 'cancel-alert':
+      state.pending = null;
+      state.step = state.scenario === 'confirm' ? 'menu' : state.step;
+      state.menuOpen = false;
+      state.hint = 'Annulé : aucun changement de serveur n’est appliqué, la conversation reste sur Qwen3.5 4B.';
+      renderInteractive();
+      renderScenarios();
+      break;
+    case 'open-history':
+      state.historyOpen = true;
+      renderInteractive();
+      break;
+    case 'close-history':
+      state.historyOpen = false;
+      renderInteractive();
+      break;
+    default:
+      break;
+  }
+});
+
+/* Paramètres d’URL pour les captures : ?theme=dark&scenario=confirm */
+const params = new URLSearchParams(location.search);
+if (params.get('theme') === 'dark'){
+  state.theme = 'dark';
+  document.documentElement.dataset.theme = 'dark';
+  document.querySelectorAll('[data-act="theme"]').forEach(b =>
+    b.classList.toggle('on', b.dataset.t === 'dark'));
+}
+if (params.get('scenario')){
+  applyScenario(params.get('scenario'));
+} else {
+  applyScenario('menu');
+}
+renderRecap();
+</script>
+</body>
+</html>
