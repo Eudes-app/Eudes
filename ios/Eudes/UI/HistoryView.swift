@@ -2,6 +2,8 @@ import SwiftUI
 
 /// Prepared once per history/search/expansion change, never once per rendered row.
 struct HistoryMenuSnapshot {
+    static let emptyFolderMessage = "Aucune conversation dans ce dossier."
+
     static func folderAccessibilityLabel(name: String, count: Int) -> String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let lower = trimmed.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "fr_FR"))
@@ -18,13 +20,15 @@ struct HistoryMenuSnapshot {
     }
 
     enum Entry: Identifiable {
-        enum ID: Hashable { case folder(UUID), conversation(UUID) }
+        enum ID: Hashable { case folder(UUID), emptyFolder(UUID), conversation(UUID) }
         case folder(ConversationFolder, count: Int, expanded: Bool)
+        case emptyFolder(ConversationFolder)
         case conversation(Conversation)
 
         var id: ID {
             switch self {
             case .folder(let folder, _, _): .folder(folder.id)
+            case .emptyFolder(let folder): .emptyFolder(folder.id)
             case .conversation(let conversation): .conversation(conversation.id)
             }
         }
@@ -62,8 +66,12 @@ struct HistoryMenuSnapshot {
             let expanded = expandedFolderIDs.contains(folder.id) || isSearching
             folderEntries.append(.folder(folder, count: children.count, expanded: expanded))
             if expanded {
-                folderEntries.append(contentsOf: children.map(Entry.conversation))
-                visibleConversationIDs.formUnion(children.map(\.id))
+                if children.isEmpty {
+                    folderEntries.append(.emptyFolder(folder))
+                } else {
+                    folderEntries.append(contentsOf: children.map(Entry.conversation))
+                    visibleConversationIDs.formUnion(children.map(\.id))
+                }
             }
         }
         // Older histories may reference a deleted/missing folder. Keep those chats reachable.
@@ -498,11 +506,28 @@ private struct HistoryMenuEntryRow: View {
                                  toggle: { action(.toggleFolder(folder.id)) },
                                  rename: { action(.renameFolder(folder)) },
                                  delete: { action(.deleteFolder(folder)) })
+            case .emptyFolder(let folder):
+                HistoryEmptyFolderRow(folder: folder)
             case .conversation(let conversation):
                 HistoryConversationRow(conversation: conversation, inFolder: true, selecting: selecting,
                                        isSelected: selectedIDs.contains(conversation.id), action: action)
             }
         }
+    }
+}
+
+private struct HistoryEmptyFolderRow: View {
+    let folder: ConversationFolder
+
+    var body: some View {
+        Text(HistoryMenuSnapshot.emptyFolderMessage)
+            .font(.subheadline)
+            .foregroundStyle(Palette.muted)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.leading, 44)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .accessibilityIdentifier("history.folderEmpty.\(folder.id.uuidString)")
     }
 }
 
