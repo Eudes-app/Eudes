@@ -245,6 +245,13 @@ struct Persona: Identifiable, Codable, Equatable, Hashable, Sendable {
     var creativity: Double
     var modelTarget: PersonaModelTarget
     var isBuiltIn: Bool = false
+    /// Mode auto-exécutable (maquette PR #191 / issue #189) : au tap sur le persona
+    /// sur une conversation vierge, le prompt de déclenchement est envoyé automatiquement.
+    var autoExecuteOnly: Bool = false
+    /// Prompt envoyé automatiquement quand `autoExecuteOnly` est actif. Obligatoire dans ce mode.
+    var autoTriggerPrompt: String? = nil
+    /// Active la recherche Web sur le prompt de déclenchement automatique.
+    var autoTriggerWebSearch: Bool = false
 
     func duplicated() -> Persona {
         Persona(
@@ -255,7 +262,10 @@ struct Persona: Identifiable, Codable, Equatable, Hashable, Sendable {
             systemInstruction: systemInstruction,
             creativity: creativity,
             modelTarget: modelTarget,
-            isBuiltIn: false
+            isBuiltIn: false,
+            autoExecuteOnly: autoExecuteOnly,
+            autoTriggerPrompt: autoTriggerPrompt,
+            autoTriggerWebSearch: autoTriggerWebSearch
         )
     }
 }
