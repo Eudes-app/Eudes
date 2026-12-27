@@ -212,6 +212,58 @@ final class PrivateStorageTests: XCTestCase {
         XCTAssertTrue(cleared.visibleConversationIDs.isEmpty)
     }
 
+    func testHistorySearchFoldsDiacriticsAndCaseInTitles() {
+        let serverID = UUID()
+        let accented = Conversation(title: "Météo à Paris", serverID: serverID, model: "test")
+        let uppercase = Conversation(title: "MÉTÉO demain", serverID: serverID, model: "test")
+        let unaccented = Conversation(title: "meteo ce soir", serverID: serverID, model: "test")
+        let unrelated = Conversation(title: "Voyage", serverID: serverID, model: "test")
+        let conversations = [accented, uppercase, unaccented, unrelated]
+
+        for query in ["meteo", "météo", "Météo", "MÉTÉO"] {
+            let snapshot = HistoryMenuSnapshot(conversations: conversations, search: query)
+            XCTAssertEqual(snapshot.matchingCount, 3, "Requête : \(query)")
+            XCTAssertEqual(
+                Set(snapshot.recentConversations.map(\.id)),
+                Set([accented.id, uppercase.id, unaccented.id]),
+                "Requête : \(query)"
+            )
+        }
+    }
+
+    func testHistorySearchFoldsDiacriticsAndCaseInMessageContents() {
+        let serverID = UUID()
+        let accented = Conversation(
+            title: "Voyage",
+            serverID: serverID,
+            model: "test",
+            messages: [ChatMessage(role: .assistant, text: "Il fera très MÉTÉO demain")]
+        )
+        let unaccented = Conversation(
+            title: "Voyage",
+            serverID: serverID,
+            model: "test",
+            messages: [ChatMessage(role: .user, text: "Quel temps fait-il ? meteo")]
+        )
+        let unrelated = Conversation(
+            title: "Voyage",
+            serverID: serverID,
+            model: "test",
+            messages: [ChatMessage(role: .assistant, text: "Une réponse sans rapport")]
+        )
+        let conversations = [accented, unaccented, unrelated]
+
+        for query in ["meteo", "météo", "MÉTÉO"] {
+            let snapshot = HistoryMenuSnapshot(conversations: conversations, search: query)
+            XCTAssertEqual(snapshot.matchingCount, 2, "Requête : \(query)")
+            XCTAssertEqual(
+                Set(snapshot.recentConversations.map(\.id)),
+                Set([accented.id, unaccented.id]),
+                "Requête : \(query)"
+            )
+        }
+    }
+
     func testHistoryRecentsKeepOrphansAndOlderChatsWithoutDuplicatingFiledConversations() {
         let folder = ConversationFolder(name: "Travail")
         let serverID = UUID()
@@ -4288,6 +4340,71 @@ final class HistoryFolderAccessibilityLabelTests: XCTestCase {
             HistoryMenuSnapshot.folderAccessibilityLabel(name: "Dossiers", count: 1),
             "Dossier Dossiers, 1 conversation"
         )
+    }
+}
+
+@MainActor
+final class SettingsNavigationBarAccessibilityTests: XCTestCase {
+    func testSettingsNavigationBarUsesFrenchAccessibilityName() async throws {
+        let suite = "EudesSettingsNavigationBar." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let store = AppStore(
+            storageDirectory: directory,
+            defaults: defaults,
+            appleAvailability: { .available },
+            readKey: { _ in "" },
+            responseContinuation: NoResponseContinuation(),
+            applicationIsActive: { true },
+            protectedDataAvailable: { true }
+        )
+
+        let controller = UIHostingController(rootView: SettingsView().environmentObject(store))
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let windowScene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
+        let window: UIWindow
+        if let windowScene {
+            window = UIWindow(windowScene: windowScene)
+        } else {
+            window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        }
+        window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+        window.windowLevel = .alert + 1
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+
+        controller.view.frame = window.bounds
+        window.layoutIfNeeded()
+        // Laisse la NavigationStack créer sa barre et le cycle de vie s’exécuter.
+        var foundBar: UINavigationBar?
+        for _ in 0..<20 {
+            window.layoutIfNeeded()
+            foundBar = navigationBar(in: window)
+            if foundBar?.accessibilityIdentifier == "Réglages",
+               foundBar?.accessibilityLabel == "Réglages" {
+                break
+            }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        let bar = try XCTUnwrap(foundBar, "Barre de navigation des réglages introuvable")
+        XCTAssertEqual(bar.accessibilityIdentifier, "Réglages")
+        XCTAssertEqual(bar.accessibilityLabel, "Réglages")
+    }
+
+    private func navigationBar(in view: UIView) -> UINavigationBar? {
+        if let bar = view as? UINavigationBar { return bar }
+        for subview in view.subviews {
+            if let bar = navigationBar(in: subview) { return bar }
+        }
+        return nil
     }
 }
 

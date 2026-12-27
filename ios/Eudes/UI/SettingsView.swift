@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct SettingsView: View {
     @EnvironmentObject private var store: AppStore
@@ -146,6 +147,73 @@ private struct SettingsHomeView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Palette.background, for: .navigationBar)
         .accessibilityIdentifier("settings.home")
+        .background(
+            NavigationBarAccessibilityName(name: "Réglages")
+                .accessibilityHidden(true)
+        )
+    }
+}
+
+/// Nomme la barre de navigation SwiftUI : sans cela, son identifiant interne
+/// (`_TtGC7SwiftUI32NavigationStackHosting`) est exposé dans l’arbre d’accessibilité.
+private struct NavigationBarAccessibilityName: UIViewControllerRepresentable {
+    let name: String
+
+    func makeUIViewController(context: Context) -> Controller {
+        let controller = Controller()
+        controller.name = name
+        return controller
+    }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.name = name
+        controller.apply()
+    }
+
+    final class Controller: UIViewController {
+        var name = ""
+        private weak var configuredBar: UINavigationBar?
+        private var previousIdentifier: String?
+        private var previousLabel: String?
+
+        override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            apply()
+        }
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            apply()
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            apply()
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            restore()
+        }
+
+        func apply() {
+            guard let bar = navigationController?.navigationBar, !name.isEmpty else { return }
+            if configuredBar !== bar {
+                restore()
+                previousIdentifier = bar.accessibilityIdentifier
+                previousLabel = bar.accessibilityLabel
+                configuredBar = bar
+            }
+            bar.accessibilityIdentifier = name
+            bar.accessibilityLabel = name
+        }
+
+        private func restore() {
+            guard let bar = configuredBar else { return }
+            bar.accessibilityIdentifier = previousIdentifier
+            bar.accessibilityLabel = previousLabel
+            configuredBar = nil
+        }
     }
 }
 
