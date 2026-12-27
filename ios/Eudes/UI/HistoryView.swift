@@ -587,6 +587,7 @@ private struct HistoryFolderRow: View {
 
 private struct HistoryConversationRow: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @EnvironmentObject private var store: AppStore
     let conversation: Conversation
     let inFolder: Bool
     let selecting: Bool
@@ -600,9 +601,18 @@ private struct HistoryConversationRow: View {
                     Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                         .foregroundStyle(Palette.accent)
                 }
-                Text(conversation.title).font(.body).foregroundStyle(Palette.ink)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(conversation.title).font(.body).foregroundStyle(Palette.ink)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    if let parentID = conversation.parentConversationID,
+                       let parent = store.data.conversations.first(where: { $0.id == parentID }) {
+                        Label("À partir de « \(parent.title) »", systemImage: "link")
+                            .font(.caption2)
+                            .foregroundStyle(Palette.muted)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.leading, inFolder ? 12 : 0)
             .padding(.vertical, 6)
