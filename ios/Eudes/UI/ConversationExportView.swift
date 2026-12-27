@@ -6,6 +6,8 @@ private struct PreparedConversationExport: Equatable {
 }
 
 struct ConversationExportView: View {
+    static let title = "Exporter la conversation"
+
     let conversation: Conversation
     let isEphemeral: Bool
 
@@ -78,7 +80,7 @@ struct ConversationExportView: View {
                     }
                 }
             }
-            .navigationTitle("Exporter la conversation")
+            .navigationTitle(Self.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

@@ -5,6 +5,10 @@ final class ConversationExportTests: XCTestCase {
     private let exportedAt = Date(timeIntervalSince1970: 1_700_000_000)
     private let serverID = UUID(uuidString: "00000000-0000-4000-8000-000000000165")!
 
+    func testExportViewKeepsFullTitle() {
+        XCTAssertEqual(ConversationExportView.title, "Exporter la conversation")
+    }
+
     private var allOptions: ConversationExportOptions {
         var options = ConversationExportOptions()
         options.includeReasoning = true
