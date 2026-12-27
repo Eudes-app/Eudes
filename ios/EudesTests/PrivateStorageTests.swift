@@ -4346,6 +4346,23 @@ final class HistoryFolderAccessibilityLabelTests: XCTestCase {
 @MainActor
 final class SettingsNavigationBarAccessibilityTests: XCTestCase {
     func testSettingsNavigationBarUsesFrenchAccessibilityName() async throws {
+        try await assertNavigationBarName("Réglages", in: SettingsView())
+    }
+
+    func testConnectionSettingsNavigationBarUsesVisibleTitle() async throws {
+        try await assertNavigationBarName("Modèles et serveurs", in: SettingsView(openServerConfiguration: true))
+    }
+
+    func testPersonasSettingsNavigationBarUsesVisibleTitle() async throws {
+        try await assertNavigationBarName("Personas", in: SettingsView(openPersonas: true))
+    }
+
+    private func assertNavigationBarName<Content: View>(
+        _ expected: String,
+        in rootView: Content,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async throws {
         let suite = "EudesSettingsNavigationBar." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
@@ -4363,7 +4380,7 @@ final class SettingsNavigationBarAccessibilityTests: XCTestCase {
             protectedDataAvailable: { true }
         )
 
-        let controller = UIHostingController(rootView: SettingsView().environmentObject(store))
+        let controller = UIHostingController(rootView: rootView.environmentObject(store))
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let windowScene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
         let window: UIWindow
@@ -4385,18 +4402,18 @@ final class SettingsNavigationBarAccessibilityTests: XCTestCase {
         window.layoutIfNeeded()
         // Laisse la NavigationStack créer sa barre et le cycle de vie s’exécuter.
         var foundBar: UINavigationBar?
-        for _ in 0..<20 {
+        for _ in 0..<40 {
             window.layoutIfNeeded()
             foundBar = navigationBar(in: window)
-            if foundBar?.accessibilityIdentifier == "Réglages",
-               foundBar?.accessibilityLabel == "Réglages" {
+            if foundBar?.accessibilityIdentifier == expected,
+               foundBar?.accessibilityLabel == expected {
                 break
             }
             try await Task.sleep(nanoseconds: 50_000_000)
         }
-        let bar = try XCTUnwrap(foundBar, "Barre de navigation des réglages introuvable")
-        XCTAssertEqual(bar.accessibilityIdentifier, "Réglages")
-        XCTAssertEqual(bar.accessibilityLabel, "Réglages")
+        let bar = try XCTUnwrap(foundBar, "Barre de navigation introuvable pour « \(expected) »", file: file, line: line)
+        XCTAssertEqual(bar.accessibilityIdentifier, expected, file: file, line: line)
+        XCTAssertEqual(bar.accessibilityLabel, expected, file: file, line: line)
     }
 
     private func navigationBar(in view: UIView) -> UINavigationBar? {
