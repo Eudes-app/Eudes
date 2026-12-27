@@ -38,6 +38,11 @@ struct ChatView: View {
     @State private var contextWarningDismissed = false
     @State private var showAutoCompactOffer = false
 
+    @State private var branchSheetMessageID: UUID?
+    @State private var branchTitle = "Nouvelle conversation"
+    @State private var branchLastMessage = ""
+    @State private var showBranchSheet = false
+
     @State private var showPasteHelp = false
     @State private var importingImages = false
     @StateObject private var clipboardPreview = ClipboardImagePreview()
@@ -113,6 +118,24 @@ struct ChatView: View {
                         }.disabled(editingSummary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
                     }
             }
+        }
+        .sheet(isPresented: $showBranchSheet) {
+            BranchConversationSheet(
+                title: $branchTitle,
+                lastMessage: $branchLastMessage,
+                messageCount: branchSheetMessageID.flatMap { id in
+                    store.current?.messages.firstIndex(where: { $0.id == id }).map { $0 + 1 }
+                } ?? 0,
+                sourceTitle: store.current?.title ?? "",
+                onCreate: { regenerate in
+                    guard let messageID = branchSheetMessageID else { return }
+                    _ = store.branchConversation(atMessage: messageID, title: branchTitle)
+                    showBranchSheet = false
+                    // "Créer et régénérer" : la branche est sélectionnée, il suffit de relancer.
+                    if regenerate { Task { await store.retryChecked() } }
+                },
+                onCancel: { showBranchSheet = false }
+            )
         }
         .sheet(isPresented: $showTransparency) {
             NavigationStack {
@@ -465,6 +488,12 @@ struct ChatView: View {
                                         },
                                         onAbandonPendingResponse: {
                                             store.abandonPendingResponse(messageID: message.id)
+                                        },
+                                        onBranchFromMessage: message.state == .streaming ? nil : {
+                                            branchSheetMessageID = message.id
+                                            branchTitle = "Nouvelle conversation"
+                                            branchLastMessage = message.text
+                                            showBranchSheet = true
                                         })
                         }
                     }
@@ -2168,5 +2197,57 @@ private struct ConversationTransparencyView: View {
             ToolbarItem(placement: .confirmationAction) { Button("Fermer") { dismiss() } }
         }
         .foregroundStyle(Palette.ink)
+    }
+}
+
+// MARK: - Branche légère — feuille « Nouvelle conversation » (issue #208)
+
+private struct BranchConversationSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Binding var title: String
+    @Binding var lastMessage: String
+    let messageCount: Int
+    let sourceTitle: String
+    let onCreate: (_ regenerate: Bool) -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text("\(messageCount) message\(messageCount > 1 ? "s" : "") copié\(messageCount > 1 ? "s" : "") depuis « \(sourceTitle) ». La conversation originale ne sera pas modifiée.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                Section("Titre") {
+                    TextField("Titre de la nouvelle conversation", text: $title)
+                        .accessibilityIdentifier("branch.title")
+                }
+                Section("Dernier message (modifiable)") {
+                    TextEditor(text: $lastMessage)
+                        .frame(minHeight: 80)
+                        .accessibilityIdentifier("branch.lastMessage")
+                }
+                Section {
+                    Label("100 % local : aucun envoi réseau à la création.", systemImage: "lock.shield")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("Nouvelle conversation")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Annuler") { onCancel(); dismiss() }
+                }
+                ToolbarItemGroup(placement: .confirmationAction) {
+                    Button("Créer et régénérer") { onCreate(true); dismiss() }
+                        .accessibilityIdentifier("branch.createAndRegenerate")
+                    Button("Créer") { onCreate(false); dismiss() }
+                        .fontWeight(.semibold)
+                        .accessibilityIdentifier("branch.create")
+                }
+            }
+        }
     }
 }
