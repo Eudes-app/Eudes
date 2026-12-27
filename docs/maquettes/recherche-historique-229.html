@@ -1,0 +1,868 @@
+<!doctype html>
+<html lang="fr" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Eudes — Recherche d’historique : extrait, saut au message et documents joints (maquette #229)</title>
+<style>
+  /* ===== Palette Eudes — tokens de ios/Eudes/UI/DesignSystem.swift ===== */
+  html[data-theme="light"]{
+    --accent:#171717; --on-accent:#FFFFFF; --background:#FFFFFF;
+    --background-top:#FFFFFF; --background-middle:#FFFFFF;
+    --surface:#F7F7F7; --history-bg:#FFFFFF;
+    --user-bubble:#F0F0F0; --assistant-bubble:#FAFAFA;
+    --ink:#171717; --warning:#B42318; --muted:#777777; --border:#E8E8E8;
+    --chip-bg:#FFFFFF; --mark-bg:rgba(23,23,23,.16);
+    --found-bg:#ECECEC; --found-halo:rgba(23,23,23,.16);
+    --page:#ECECEE; --page-ink:#171717; --page-muted:#6B6B6B;
+    --card:#FFFFFF; --card-border:#DFDFDF; --scrim:rgba(0,0,0,.06);
+  }
+  html[data-theme="dark"]{
+    --accent:#FFFFFF; --on-accent:#000000; --background:#171717;
+    --background-top:#303030; --background-middle:#242424;
+    --surface:#242424; --history-bg:#171717;
+    --user-bubble:#343434; --assistant-bubble:#252525;
+    --ink:#FFFFFF; --warning:#FF6961; --muted:#A3A3A3; --border:#383838;
+    --chip-bg:#171717; --mark-bg:rgba(255,255,255,.26);
+    --found-bg:#3B3B3B; --found-halo:rgba(255,255,255,.18);
+    --page:#0D0D0D; --page-ink:#F2F2F2; --page-muted:#9A9A9A;
+    --card:#1D1D1D; --card-border:#2E2E2E; --scrim:rgba(255,255,255,.08);
+  }
+
+  *{box-sizing:border-box; -webkit-font-smoothing:antialiased;}
+  html,body{margin:0; padding:0;}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;
+    background:var(--page); color:var(--page-ink); transition:background .2s, color .2s;
+  }
+  .wrap{max-width:860px; margin:0 auto; padding:28px 20px 72px;}
+  h1{font-size:26px; margin:0 0 6px; letter-spacing:-.02em;}
+  .page-sub{color:var(--page-muted); font-size:14.5px; line-height:1.55; margin:0 0 16px; max-width:820px;}
+  .page-sub code{background:var(--scrim); border-radius:5px; padding:1px 5px; font-size:12.5px;}
+  .controls{display:flex; align-items:center; gap:12px; margin-bottom:26px; flex-wrap:wrap;}
+  .seg{display:inline-flex; background:var(--card); border:1px solid var(--card-border); border-radius:12px; padding:3px;}
+  .seg button{
+    font:inherit; font-size:13.5px; font-weight:600; border:0; background:transparent;
+    color:var(--page-muted); padding:8px 18px; border-radius:9px; cursor:pointer;
+  }
+  .seg button.on{background:var(--accent); color:var(--on-accent);}
+  .hint{font-size:12.5px; color:var(--page-muted);}
+
+  svg.ico{width:1em; height:1em; stroke:currentColor; fill:none; stroke-width:1.8;
+          stroke-linecap:round; stroke-linejoin:round; flex:none; display:block;}
+  .ico-11{font-size:11px;} .ico-12{font-size:12px;} .ico-13{font-size:13px;}
+  .ico-14{font-size:14px;} .ico-16{font-size:16px;} .ico-18{font-size:18px;}
+  .ico-19{font-size:19px;} .ico-20{font-size:20px;} .ico-22{font-size:22px;}
+
+  /* ===== Figures ===== */
+  .figs{display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:42px 26px;}
+  @media (max-width:720px){ .figs{grid-template-columns:1fr;} }
+  figure.fig{margin:0;}
+  figcaption.fig-title{font-size:15px; font-weight:700; margin-bottom:12px; letter-spacing:-.01em; line-height:1.3; min-height:120px;}
+  @media (max-width:720px){ figcaption.fig-title{min-height:0;} }
+  figcaption.fig-title small{display:block; font-weight:400; color:var(--page-muted); margin-top:4px; font-size:12.5px; line-height:1.5;}
+  .replay{
+    font:inherit; font-size:11.5px; font-weight:600; color:var(--page-ink); background:var(--card);
+    border:1px solid var(--card-border); border-radius:999px; padding:3px 9px; cursor:pointer;
+    margin-left:4px; white-space:nowrap; vertical-align:1px;
+  }
+  .replay:hover{border-color:var(--accent);}
+  .phone{
+    width:340px; max-width:100%; margin:0 auto; background:#0B0B0C; border-radius:56px; padding:11px;
+    box-shadow:0 24px 50px -12px rgba(0,0,0,.45), 0 0 0 1px rgba(128,128,128,.18);
+  }
+  .screen{
+    border-radius:46px; overflow:hidden; position:relative; height:716px;
+    display:flex; flex-direction:column; color:var(--ink); background:var(--history-bg);
+  }
+  .screen.chat{
+    background:linear-gradient(180deg,var(--background-top) 0%,var(--background-middle) 55%,var(--background) 100%);
+  }
+  .island{position:absolute; top:11px; left:50%; transform:translateX(-50%); width:118px; height:34px;
+          background:#000; border-radius:20px; z-index:8; pointer-events:none;}
+  .sb{display:flex; justify-content:space-between; align-items:center; padding:14px 26px 4px; flex:none; position:relative; z-index:5;}
+  .sb .time{font-size:15px; font-weight:600;}
+  .sb .icons{display:flex; gap:6px; align-items:center;}
+  .scroll{flex:1; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:none;}
+  .scroll::-webkit-scrollbar{width:0;}
+  em{font-style:normal;}
+
+  /* ===== En-tête historique ===== */
+  .hist-head{padding:8px 20px 12px; background:var(--history-bg); flex:none;}
+  .hist-top{display:flex; align-items:center; gap:8px;}
+  .hist-top .brandname{font-size:20px; font-weight:500; letter-spacing:-.01em; margin-right:auto;}
+  .round-btn{
+    width:42px; height:42px; border-radius:50%; flex:none; display:flex; align-items:center; justify-content:center;
+    background:var(--surface); border:.5px solid color-mix(in srgb, var(--border) 65%, transparent);
+    color:var(--ink); cursor:pointer; padding:0;
+  }
+  .hist-head h2{font-size:22px; font-weight:700; margin:8px 0 0; letter-spacing:-.01em;}
+
+  /* ===== Sections et lignes d’historique ===== */
+  .hist-body{flex:1; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:none; padding:0 16px 6px;}
+  .hist-body::-webkit-scrollbar{width:0;}
+  .sec-head{
+    display:flex; align-items:center; gap:8px; padding:8px 2px 2px; min-height:30px;
+    font-size:12px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--muted);
+  }
+  .sec-head .grow{flex:1; min-width:0;}
+  .sec-head .add-folder{
+    border:0; background:none; color:var(--ink); padding:0; width:28px; height:28px;
+    display:flex; align-items:center; justify-content:center; cursor:pointer;
+  }
+  .list-card{background:var(--surface); border-radius:14px; overflow:hidden;}
+  .sec-gap{height:18px;}
+  .folder-row{
+    display:flex; align-items:center; gap:11px; min-height:48px; padding:8px 14px;
+    color:var(--ink); font-size:15.5px;
+  }
+  .folder-icon{
+    width:32px; height:32px; border-radius:10px; background:var(--user-bubble);
+    display:flex; align-items:center; justify-content:center; flex:none;
+  }
+  .folder-row .fname{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .folder-row .count{font-size:14px; color:var(--muted); font-variant-numeric:tabular-nums;}
+  .folder-row .chev{color:var(--muted);}
+  .recents-head{
+    display:flex; align-items:center; gap:12px; width:100%; min-height:48px; padding:0 2px;
+    border:0; background:none; font:inherit; color:var(--ink); cursor:default;
+  }
+  .recents-head .rlabel{font-size:15.5px; font-weight:600; flex:1; text-align:left;}
+  .recents-head .rcount{font-size:14.5px; color:var(--muted); font-variant-numeric:tabular-nums;}
+  .recents-head .chev{color:var(--muted);}
+
+  .result-row{
+    display:block; width:100%; text-align:left; border:0; border-top:.5px solid var(--border);
+    background:var(--surface); color:var(--ink); font:inherit; padding:10px 14px 11px; cursor:pointer;
+  }
+  .result-row:hover{background:color-mix(in srgb, var(--surface) 90%, var(--accent) 4%);}
+  .result-row:focus-visible{outline:2px solid var(--accent); outline-offset:-2px;}
+  .result-row.nested{padding-left:26px;}
+  .folder-row + .result-row{border-top:.5px solid var(--border);}
+  .list-card > .result-row:first-child{border-top:0;}
+  .result-title{font-size:15.5px; line-height:1.3; font-weight:400; letter-spacing:-.005em; overflow-wrap:anywhere;}
+  .result-doc{
+    display:inline-flex; align-items:center; gap:7px; margin-top:6px; max-width:100%;
+    padding:4px 8px 4px 4px; border-radius:8px; background:var(--chip-bg);
+    border:.5px solid var(--border); font-size:11.5px; font-weight:600; line-height:1.2;
+  }
+  .doc-badge{
+    flex:none; background:var(--ink); color:var(--background); border-radius:5px;
+    font-size:8.5px; font-weight:800; letter-spacing:.02em; padding:4px 5px; line-height:1;
+  }
+  .result-doc .doc-name{overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .result-excerpt{
+    margin-top:4px; font-size:13px; line-height:1.45;
+    color:color-mix(in srgb, var(--ink) 80%, var(--surface));
+    display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+  }
+  .result-meta{margin-top:4px; font-size:11px; color:var(--muted); line-height:1.3;}
+  mark{
+    background:var(--mark-bg); color:inherit; font-weight:700; border-radius:3px;
+    padding:0 1px; box-decoration-break:clone; -webkit-box-decoration-break:clone;
+  }
+  .plain-row{
+    display:flex; align-items:center; min-height:44px; padding:8px 14px; border-top:.5px solid var(--border);
+    font-size:15.5px; color:var(--ink);
+  }
+  .plain-row:first-child{border-top:0;}
+  .plain-note{font-size:13px; color:var(--muted); padding:12px 14px;}
+
+  /* ===== État sans résultat ===== */
+  .empty-search{
+    display:flex; flex-direction:column; align-items:center; text-align:center;
+    padding:112px 24px 24px; gap:9px;
+  }
+  .empty-search .ico-wrap{
+    width:48px; height:48px; border-radius:50%; background:var(--surface);
+    display:flex; align-items:center; justify-content:center; color:var(--muted); margin-bottom:3px;
+  }
+  .empty-search .etitle{font-size:15.5px; font-weight:600; color:var(--ink);}
+  .empty-search .esub{font-size:13px; line-height:1.45; color:var(--muted); max-width:236px;}
+
+  /* ===== Barre de recherche en bas ===== */
+  .search-wrap{flex:none; padding:8px 16px 10px; background:var(--history-bg);}
+  .searchbar{
+    display:flex; align-items:center; gap:8px; padding:0 12px; min-height:44px;
+    background:var(--surface); border-radius:18px; color:var(--muted);
+  }
+  .searchbar input{
+    flex:1; min-width:0; border:0; background:transparent; outline:none;
+    font:inherit; font-size:15px; color:var(--ink); padding:10px 0;
+  }
+  .searchbar input::placeholder{color:var(--muted); opacity:1;}
+  .searchbar .clear{
+    border:0; background:none; color:var(--muted); padding:0; width:44px; height:44px;
+    margin-right:-12px; display:flex; align-items:center; justify-content:center; cursor:pointer;
+  }
+  .searchbar .clear[hidden]{display:none;}
+
+  /* ===== Conversation ===== */
+  .chat-head{display:flex; align-items:center; gap:8px; padding:4px 18px 6px; flex:none; position:relative; z-index:4;}
+  .chat-head .round-btn{width:38px; height:38px;}
+  .model-capsule{
+    flex:1; min-width:0; height:38px; border-radius:999px; background:var(--surface);
+    border:.5px solid color-mix(in srgb, var(--border) 75%, transparent);
+    display:flex; align-items:center; justify-content:center; gap:6px;
+    color:var(--ink); font-size:13.5px; font-weight:600; padding:0 12px;
+  }
+  .model-capsule .mname{overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .model-capsule .chev{color:var(--muted);}
+
+  .transcript{
+    flex:1; overflow:hidden; padding:6px 18px 0; position:relative; min-height:0;
+  }
+  .transcript-inner{margin-top:-82px;}
+  .msg{margin:0 0 24px;}
+  .msg.user{display:flex; flex-direction:column; align-items:flex-end;}
+  .msg.user .bubble{
+    max-width:94%; background:var(--user-bubble); border-radius:14px; padding:12px 13px;
+    display:flex; flex-direction:column; gap:8px;
+  }
+  .utext{font-size:14.5px; line-height:1.45; white-space:pre-wrap; word-break:break-word;}
+  .msg.assistant .bubble{
+    background:var(--assistant-bubble); border:.5px solid var(--border); border-radius:14px;
+    padding:14px;
+  }
+  .ahead{
+    display:flex; align-items:center; gap:8px; color:var(--muted); margin-bottom:11px;
+    font-size:10px; font-weight:700; letter-spacing:1.5px;
+  }
+  .brand-sm{
+    width:25px; height:25px; border-radius:7px; background:var(--ink); color:var(--background);
+    display:flex; align-items:center; justify-content:center; flex:none;
+  }
+  .brand-sm svg{width:14px; height:14px;}
+  .ahead .copy{margin-left:auto; color:var(--muted);}
+  .atext{font-size:14.5px; line-height:1.55; white-space:pre-wrap; word-break:break-word;}
+
+  /* Pièce jointe dans un message */
+  .doc-sent{
+    display:flex; align-items:center; gap:7px; width:100%; background:var(--chip-bg);
+    border:.5px solid var(--border); border-radius:10px; padding:7px 8px; text-align:left;
+  }
+  .doc-sent .tile{
+    width:30px; height:30px; border-radius:8px; flex:none; background:var(--ink); color:var(--background);
+    display:flex; align-items:center; justify-content:center; font-size:8px; font-weight:800;
+  }
+  .doc-sent .grow{min-width:0; flex:1;}
+  .doc-sent .name{display:block; font-size:11.5px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .doc-sent .meta{display:block; font-size:10.5px; color:var(--muted); margin-top:2px;}
+  .doc-sent .chev{color:var(--muted);}
+
+  /* Mise en évidence temporaire du message trouvé */
+  .found-label{
+    display:inline-flex; align-items:center; gap:5px; margin:0 2px 5px 0;
+    font-size:11px; font-weight:700; letter-spacing:.01em; color:var(--accent);
+    opacity:0; transform:translateY(2px); transition:opacity .25s, transform .25s;
+  }
+  .target-msg.highlighting .found-label{opacity:1; transform:none;}
+  .target-msg .bubble{position:relative; transition:box-shadow .35s ease, background .35s ease, outline-color .35s ease;}
+  .target-msg.highlighting .bubble{
+    background:var(--found-bg);
+    outline:2px solid var(--accent); outline-offset:2px;
+    box-shadow:0 0 0 6px var(--found-halo);
+    animation:foundPulse 1.1s ease-out;
+  }
+  @keyframes foundPulse{
+    0%{box-shadow:0 0 0 0 var(--found-halo);}
+    55%{box-shadow:0 0 0 9px var(--found-halo);}
+    100%{box-shadow:0 0 0 6px var(--found-halo);}
+  }
+  .target-msg .found-extra{
+    margin-top:7px; padding:8px 10px; max-width:90%; border-radius:10px;
+    background:var(--surface); border:.5px solid var(--border);
+    border-left:2px solid var(--accent); font-size:12px; line-height:1.45;
+    color:color-mix(in srgb, var(--ink) 82%, var(--surface));
+    opacity:0; transform:translateY(-3px); transition:opacity .3s;
+  }
+  .target-msg.highlighting .found-extra{opacity:1;}
+  .found-extra .quote-mark{font-weight:700; color:var(--muted); margin-right:3px;}
+
+  /* Composeur */
+  .composer-area{flex:none; padding:8px 18px 12px; background:var(--background);}
+  .composer{
+    background:var(--surface); border:.5px solid color-mix(in srgb, var(--border) 75%, transparent);
+    border-radius:22px; padding:2px 6px 6px;
+  }
+  .draft{padding:11px 8px 4px; font-size:15px; color:var(--muted); min-height:42px;}
+  .composer-actions{display:flex; align-items:center; gap:2px;}
+  .icon-btn{
+    width:44px; height:44px; border:0; border-radius:50%; background:none; color:var(--ink);
+    display:flex; align-items:center; justify-content:center; padding:0; flex:none;
+  }
+  .icon-btn.muted{color:var(--muted);}
+  .composer-actions .spacer{flex:1;}
+  .mini-action{
+    width:40px; height:40px; border-radius:50%; background:color-mix(in srgb, var(--ink) 4%, transparent);
+    border:.5px solid color-mix(in srgb, var(--border) 65%, transparent); color:var(--muted);
+    display:flex; align-items:center; justify-content:center; flex:none; margin-right:4px;
+  }
+  .send{
+    width:40px; height:40px; border-radius:50%; background:color-mix(in srgb, var(--ink) 6%, transparent);
+    border:.5px solid color-mix(in srgb, var(--border) 65%, transparent); color:var(--muted);
+    display:flex; align-items:center; justify-content:center; flex:none;
+  }
+
+  /* ===== Notes sous la maquette ===== */
+  .notes{
+    display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:14px; margin-top:40px;
+  }
+  @media (max-width:720px){ .notes{grid-template-columns:1fr;} }
+  .note{
+    background:var(--card); border:1px solid var(--card-border); border-radius:16px;
+    padding:16px 18px; font-size:13.5px; line-height:1.55; color:var(--page-ink);
+  }
+  .note h2{font-size:14.5px; margin:0 0 9px; letter-spacing:-.01em;}
+  .note ul{margin:0; padding-left:18px;}
+  .note li{margin-bottom:8px;}
+  .note li:last-child{margin-bottom:0;}
+  .note b{font-weight:650;}
+  .note code{background:var(--scrim); border-radius:5px; padding:1px 5px; font-size:12px;}
+  .foot{margin-top:30px; font-size:12.5px; color:var(--page-muted); line-height:1.6; border-top:1px solid var(--card-border); padding-top:16px;}
+
+  @media (prefers-reduced-motion:reduce){
+    *{animation-duration:.001ms !important; transition-duration:.001ms !important;}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="page">
+  <h1>Recherche d’historique : extrait, saut au message et documents joints</h1>
+  <p class="page-sub">Maquette pour l’issue #229, fidèle aux teintes de <code>DesignSystem.swift</code> et aux libellés de l’app. Données fictives uniquement. Tape dans la barre de recherche pour filtrer, touche un résultat pour rejouer l’ouverture sur le message trouvé, et bascule entre clair et sombre.</p>
+  <div class="controls">
+    <div class="seg" role="tablist" aria-label="Thème">
+      <button id="btn-light" class="on" type="button" aria-pressed="true">Clair</button>
+      <button id="btn-dark" type="button" aria-pressed="false">Sombre</button>
+    </div>
+    <span class="hint" id="hint">Recherche sans accents ni majuscules · la mise en évidence dure quelques secondes.</span>
+  </div>
+</header>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.4"/><path d="M15.5 15.5l5 5"/></symbol>
+    <symbol id="i-xmark" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-xcircle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6" fill="currentColor" stroke="none"/><path d="M9.2 9.2l5.6 5.6M14.8 9.2l-5.6 5.6" stroke="var(--surface)" stroke-width="2"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-eyeoff" viewBox="0 0 24 24"><path d="M4 4l16 16"/><path d="M9.8 5.3A10.4 10.4 0 0112 5c5 0 8.5 4.5 9.4 7a12.8 12.8 0 01-3.1 4.2M6.4 6.7A12.5 12.5 0 002.6 12c.9 2.5 4.4 7 9.4 7 1.6 0 3.1-.4 4.4-1.1"/><circle cx="12" cy="12" r="3.1"/></symbol>
+    <symbol id="i-compose" viewBox="0 0 24 24"><path d="M12.5 5H5.5A1.5 1.5 0 004 6.5v12A1.5 1.5 0 005.5 20h12a1.5 1.5 0 001.5-1.5v-7"/><path d="M17.8 3.6a1.9 1.9 0 012.6 2.6L12 14.6l-3.5.9.9-3.5 8.4-8.4z"/></symbol>
+    <symbol id="i-wand" viewBox="0 0 24 24"><path d="M4.5 19.5L15 9"/><path d="M14.5 4.2l1.2 3.1 3.1 1.2-3.1 1.2-1.2 3.1-1.2-3.1-3.1-1.2 3.1-1.2 1.2-3.1z"/><path d="M18.8 15.7l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6.6-1.6z"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7.5c0-1 .8-1.8 1.8-1.8h3.4c.5 0 .9.2 1.2.5l1.1 1.1c.3.3.7.5 1.1.5h8.6c1 0 1.8.8 1.8 1.8v7.9c0 1-.8 1.8-1.8 1.8H4.8c-1 0-1.8-.8-1.8-1.8V7.5z"/></symbol>
+    <symbol id="i-folderplus" viewBox="0 0 24 24"><path d="M3 6.8c0-.9.7-1.6 1.6-1.6h3.5c.5 0 .9.2 1.2.5l1 1c.3.3.7.5 1.1.5h7.4c.9 0 1.6.7 1.6 1.6v3.4"/><path d="M3 7.6v10c0 .9.7 1.6 1.6 1.6h9.4"/><path d="M18 14.5v6M15 17.5h6"/></symbol>
+    <symbol id="i-chevd" viewBox="0 0 24 24"><path d="M5.5 9l6.5 6.5L18.5 9"/></symbol>
+    <symbol id="i-chevr" viewBox="0 0 24 24"><path d="M9 5.5l6.5 6.5L9 18.5"/></symbol>
+    <symbol id="i-doc" viewBox="0 0 24 24"><path d="M7 3.5h7l4 4V20.5H7z"/><path d="M14 3.5v4h4M10 12h5M10 15.5h5"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.6" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-lines" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+    <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3.5l1.6 4.4 4.4 1.6-4.4 1.6L12 15.5l-1.6-4.4L6 9.5l4.4-1.6z"/><path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></symbol>
+    <symbol id="i-ribbon" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-3.6L7 20z" fill="currentColor" stroke="none"/></symbol>
+  </defs>
+</svg>
+
+<div class="figs">
+
+  <!-- ============ FIG 1 : Résultats de recherche ============ -->
+  <figure class="fig" id="fig-results">
+    <figcaption class="fig-title">Fig. 1 · Recherche « facture » — extraits contextualisés
+      <small>Titre de la conversation, extrait du message trouvé avec le mot surligné, position du message. Le résultat rangé dans « Maison » vient du texte extrait d’un document joint : son nom est visible.</small>
+    </figcaption>
+    <div class="phone">
+      <div class="screen">
+        <div class="island"></div>
+        <div class="sb">
+          <span class="time">9:41</span>
+          <span class="icons">
+            <svg width="18" height="12" viewBox="0 0 18 12"><rect x="0" y="7" width="3" height="5" rx="1" fill="currentColor"/><rect x="5" y="5" width="3" height="7" rx="1" fill="currentColor"/><rect x="10" y="2.5" width="3" height="9.5" rx="1" fill="currentColor"/><rect x="15" y="0" width="3" height="12" rx="1" fill="currentColor"/></svg>
+            <svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 11.5L.6 3.6a10.6 10.6 0 0114.8 0L8 11.5z" fill="currentColor"/></svg>
+            <svg width="26" height="12" viewBox="0 0 26 12"><rect x=".5" y=".5" width="21" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".38"/><rect x="2" y="2" width="15" height="8" rx="1.8" fill="currentColor"/><path d="M23 4v4a2.4 2.4 0 000-4z" fill="currentColor" opacity=".38"/></svg>
+          </span>
+        </div>
+        <div class="hist-head">
+          <div class="hist-top">
+            <span class="brandname">Eudes</span>
+            <button class="round-btn" type="button" aria-label="Rangement automatique"><svg class="ico ico-19"><use href="#i-wand"/></svg></button>
+            <button class="round-btn" type="button" aria-label="Conversation éphémère"><svg class="ico ico-19"><use href="#i-eyeoff"/></svg></button>
+            <button class="round-btn" type="button" aria-label="Nouvelle conversation"><svg class="ico ico-19"><use href="#i-compose"/></svg></button>
+            <button class="round-btn" type="button" aria-label="Fermer les conversations"><svg class="ico ico-19"><use href="#i-xmark"/></svg></button>
+          </div>
+          <h2>Conversations</h2>
+        </div>
+        <div class="hist-body" data-results="facture"></div>
+        <div class="search-wrap">
+          <label class="searchbar">
+            <svg class="ico ico-18" aria-hidden="true"><use href="#i-search"/></svg>
+            <input type="text" value="facture" data-search placeholder="Rechercher" aria-label="Rechercher dans les conversations et documents joints" autocomplete="off" spellcheck="false">
+            <button class="clear" type="button" data-clear aria-label="Effacer la recherche"><svg class="ico ico-17" style="width:17px;height:17px"><use href="#i-xcircle"/></svg></button>
+          </label>
+        </div>
+      </div>
+    </div>
+  </figure>
+
+  <!-- ============ FIG 2 : Message trouvé (texte) ============ -->
+  <figure class="fig" id="fig-message">
+    <figcaption class="fig-title">Fig. 2 · Ouverture sur le message trouvé (texte)
+      <small>La conversation s’ouvre directement sur le message n° 3 sur 40, encadré quelques secondes. Le mot recherché reste surligné dans le texte. <button class="replay" type="button" data-replay="fig-message">Rejouer la mise en évidence</button></small>
+    </figcaption>
+    <div class="phone">
+      <div class="screen chat">
+        <div class="island"></div>
+        <div class="sb">
+          <span class="time">9:41</span>
+          <span class="icons">
+            <svg width="18" height="12" viewBox="0 0 18 12"><rect x="0" y="7" width="3" height="5" rx="1" fill="currentColor"/><rect x="5" y="5" width="3" height="7" rx="1" fill="currentColor"/><rect x="10" y="2.5" width="3" height="9.5" rx="1" fill="currentColor"/><rect x="15" y="0" width="3" height="12" rx="1" fill="currentColor"/></svg>
+            <svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 11.5L.6 3.6a10.6 10.6 0 0114.8 0L8 11.5z" fill="currentColor"/></svg>
+            <svg width="26" height="12" viewBox="0 0 26 12"><rect x=".5" y=".5" width="21" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".38"/><rect x="2" y="2" width="15" height="8" rx="1.8" fill="currentColor"/><path d="M23 4v4a2.4 2.4 0 000-4z" fill="currentColor" opacity=".38"/></svg>
+          </span>
+        </div>
+        <div class="chat-head">
+          <button class="round-btn" type="button" aria-label="Ouvrir les conversations"><svg class="ico ico-18"><use href="#i-lines"/></svg></button>
+          <div class="model-capsule"><span class="mname">Qwen3.5 2B</span><svg class="ico ico-11 chev"><use href="#i-chevd"/></svg></div>
+          <button class="round-btn" type="button" aria-label="Actions de la conversation"><svg class="ico ico-18"><use href="#i-more"/></svg></button>
+        </div>
+        <div class="transcript">
+          <div class="transcript-inner">
+            <div class="msg user">
+              <div class="bubble"><div class="utext">Peux-tu m’aider à organiser mon budget pour le mois ?</div></div>
+            </div>
+            <div class="msg assistant">
+              <div class="bubble">
+                <div class="ahead"><span class="brand-sm"><svg><use href="#i-ribbon"/></svg></span> EUDES</div>
+                <div class="atext">Bien sûr. Commence par lister les dépenses fixes : loyer, énergie, abonnements, puis les dépenses variables.</div>
+              </div>
+            </div>
+            <div class="msg user">
+              <div class="target-msg highlighting" data-target>
+                <div class="found-label"><svg class="ico ico-12"><use href="#i-search"/></svg>Message trouvé · 3 sur 40</div>
+                <div class="bubble"><div class="utext">J’ai retrouvé la <mark>facture</mark> d’électricité de janvier : 86,40 €. Elle a augmenté de 12 € par rapport à l’an dernier.</div></div>
+              </div>
+            </div>
+            <div class="msg assistant">
+              <div class="bubble">
+                <div class="ahead"><span class="brand-sm"><svg><use href="#i-ribbon"/></svg></span> EUDES</div>
+                <div class="atext">Tu peux comparer avec les mois précédents dans l’historique du fournisseur. Vérifie aussi si le tarif a changé en janvier.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="composer-area">
+          <div class="composer">
+            <div class="draft">Écris ton message…</div>
+            <div class="composer-actions">
+              <span class="icon-btn"><svg class="ico ico-22"><use href="#i-plus"/></svg></span>
+              <span class="spacer"></span>
+              <span class="mini-action"><svg class="ico ico-18"><use href="#i-sparkles"/></svg></span>
+              <span class="send"><svg class="ico ico-20"><use href="#i-send"/></svg></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </figure>
+
+  <!-- ============ FIG 3 : Message trouvé (document joint) ============ -->
+  <figure class="fig" id="fig-document">
+    <figcaption class="fig-title">Fig. 3 · Ouverture sur le message trouvé (document joint)
+      <small>Quand la correspondance vient du texte extrait d’une pièce jointe, le message qui porte le document est visé. L’extrait trouvé dans le document est rappelé sous le message. <button class="replay" type="button" data-replay="fig-document">Rejouer</button></small>
+    </figcaption>
+    <div class="phone">
+      <div class="screen chat">
+        <div class="island"></div>
+        <div class="sb">
+          <span class="time">9:41</span>
+          <span class="icons">
+            <svg width="18" height="12" viewBox="0 0 18 12"><rect x="0" y="7" width="3" height="5" rx="1" fill="currentColor"/><rect x="5" y="5" width="3" height="7" rx="1" fill="currentColor"/><rect x="10" y="2.5" width="3" height="9.5" rx="1" fill="currentColor"/><rect x="15" y="0" width="3" height="12" rx="1" fill="currentColor"/></svg>
+            <svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 11.5L.6 3.6a10.6 10.6 0 0114.8 0L8 11.5z" fill="currentColor"/></svg>
+            <svg width="26" height="12" viewBox="0 0 26 12"><rect x=".5" y=".5" width="21" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".38"/><rect x="2" y="2" width="15" height="8" rx="1.8" fill="currentColor"/><path d="M23 4v4a2.4 2.4 0 000-4z" fill="currentColor" opacity=".38"/></svg>
+          </span>
+        </div>
+        <div class="chat-head">
+          <button class="round-btn" type="button" aria-label="Ouvrir les conversations"><svg class="ico ico-18"><use href="#i-lines"/></svg></button>
+          <div class="model-capsule"><span class="mname">Qwen3.5 2B</span><svg class="ico ico-11 chev"><use href="#i-chevd"/></svg></div>
+          <button class="round-btn" type="button" aria-label="Actions de la conversation"><svg class="ico ico-18"><use href="#i-more"/></svg></button>
+        </div>
+        <div class="transcript">
+          <div class="transcript-inner" style="margin-top:-8px">
+            <div class="msg assistant">
+              <div class="bubble">
+                <div class="ahead"><span class="brand-sm"><svg><use href="#i-ribbon"/></svg></span> EUDES</div>
+                <div class="atext">Joignez votre dernier relevé d’eau : je comparerai les index.</div>
+              </div>
+            </div>
+            <div class="msg user">
+              <div class="target-msg highlighting" data-target>
+                <div class="found-label"><svg class="ico ico-12"><use href="#i-search"/></svg>Message trouvé · 8 sur 22</div>
+                <div class="bubble">
+                  <div class="doc-sent">
+                    <span class="tile">PDF</span>
+                    <span class="grow"><span class="name">facture-eau-octobre.pdf</span><span class="meta">1 page · 612 octets extraits</span></span>
+                    <svg class="ico ico-11 chev"><use href="#i-chevr"/></svg>
+                  </div>
+                  <div class="utext">Peux-tu vérifier le montant de ce mois ?</div>
+                </div>
+                <div class="found-extra"><span class="quote-mark">«</span>… montant de la <mark>facture</mark> d’eau : 48,20 € pour la période du 1er au 31 octobre…<span class="quote-mark"> »</span></div>
+              </div>
+            </div>
+            <div class="msg assistant">
+              <div class="bubble">
+                <div class="ahead"><span class="brand-sm"><svg><use href="#i-ribbon"/></svg></span> EUDES</div>
+                <div class="atext">Le montant d’octobre est de 48,20 €, contre 44,10 € en septembre. La hausse vient de la consommation.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="composer-area">
+          <div class="composer">
+            <div class="draft">Écris ton message…</div>
+            <div class="composer-actions">
+              <span class="icon-btn"><svg class="ico ico-22"><use href="#i-plus"/></svg></span>
+              <span class="spacer"></span>
+              <span class="mini-action"><svg class="ico ico-18"><use href="#i-sparkles"/></svg></span>
+              <span class="send"><svg class="ico ico-20"><use href="#i-send"/></svg></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </figure>
+
+  <!-- ============ FIG 4 : Aucun résultat ============ -->
+  <figure class="fig" id="fig-empty">
+    <figcaption class="fig-title">Fig. 4 · Aucun résultat
+      <small>Quand aucun texte de conversation ni aucun document joint ne correspond, les sections Dossiers et Récentes laissent place à un état vide lisible, qui rappelle la recherche.</small>
+    </figcaption>
+    <div class="phone">
+      <div class="screen">
+        <div class="island"></div>
+        <div class="sb">
+          <span class="time">9:41</span>
+          <span class="icons">
+            <svg width="18" height="12" viewBox="0 0 18 12"><rect x="0" y="7" width="3" height="5" rx="1" fill="currentColor"/><rect x="5" y="5" width="3" height="7" rx="1" fill="currentColor"/><rect x="10" y="2.5" width="3" height="9.5" rx="1" fill="currentColor"/><rect x="15" y="0" width="3" height="12" rx="1" fill="currentColor"/></svg>
+            <svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 11.5L.6 3.6a10.6 10.6 0 0114.8 0L8 11.5z" fill="currentColor"/></svg>
+            <svg width="26" height="12" viewBox="0 0 26 12"><rect x=".5" y=".5" width="21" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".38"/><rect x="2" y="2" width="15" height="8" rx="1.8" fill="currentColor"/><path d="M23 4v4a2.4 2.4 0 000-4z" fill="currentColor" opacity=".38"/></svg>
+          </span>
+        </div>
+        <div class="hist-head">
+          <div class="hist-top">
+            <span class="brandname">Eudes</span>
+            <button class="round-btn" type="button" aria-label="Rangement automatique"><svg class="ico ico-19"><use href="#i-wand"/></svg></button>
+            <button class="round-btn" type="button" aria-label="Conversation éphémère"><svg class="ico ico-19"><use href="#i-eyeoff"/></svg></button>
+            <button class="round-btn" type="button" aria-label="Nouvelle conversation"><svg class="ico ico-19"><use href="#i-compose"/></svg></button>
+            <button class="round-btn" type="button" aria-label="Fermer les conversations"><svg class="ico ico-19"><use href="#i-xmark"/></svg></button>
+          </div>
+          <h2>Conversations</h2>
+        </div>
+        <div class="hist-body" data-results="refacturation"></div>
+        <div class="search-wrap">
+          <label class="searchbar">
+            <svg class="ico ico-18" aria-hidden="true"><use href="#i-search"/></svg>
+            <input type="text" value="refacturation" data-search placeholder="Rechercher" aria-label="Rechercher dans les conversations et documents joints" autocomplete="off" spellcheck="false">
+            <button class="clear" type="button" data-clear aria-label="Effacer la recherche"><svg class="ico ico-17" style="width:17px;height:17px"><use href="#i-xcircle"/></svg></button>
+          </label>
+        </div>
+      </div>
+    </div>
+  </figure>
+
+</div>
+
+<section class="notes">
+  <div class="note">
+    <h2>Ce que montre la maquette</h2>
+    <ul>
+      <li><b>Extrait contextualisé.</b> Sous chaque conversation trouvée, l’extrait du message correspondant est affiché avec le mot recherché surligné et la position du message (« 3 sur 40 »).</li>
+      <li><b>Documents joints.</b> Une correspondance dans le texte extrait d’un document remonte la conversation avec le nom du fichier (badge PDF) et l’extrait du document.</li>
+      <li><b>Saut direct.</b> Ouvrir un résultat affiche la conversation centrée sur le message trouvé, encadré et signalé quelques secondes ; le mot reste surligné.</li>
+      <li><b>État vide.</b> Sans correspondance, un état unique rappelle la recherche et le périmètre (conversations et documents joints).</li>
+      <li><b>Hors visuel.</b> Le cache de texte replié (sans accents) reste une optimisation interne : il ne change aucun écran.</li>
+    </ul>
+  </div>
+  <div class="note">
+    <h2>Points à valider</h2>
+    <ul>
+      <li><b>Un résultat par conversation</b> (comme aujourd’hui) avec l’extrait du premier message trouvé, ou un résultat par message trouvé ?</li>
+      <li><b>Position du message</b> affichée en clair (« Message 3 sur 40 ») ou seulement l’extrait surligné ?</li>
+      <li><b>Document joint :</b> rappeler l’extrait trouvé sous le message ciblé, ou seulement encadrer le message et son document ?</li>
+      <li><b>Retour aux résultats :</b> la recherche et la liste doivent-elles être conservées quand on revient à l’historique ?</li>
+      <li><b>Durée et style</b> de la mise en évidence (environ 3 secondes, fondu, sans animation si « Réduire les animations » est actif) ?</li>
+      <li><b>État vide :</b> message unique avec rappel de la recherche, ou simple ligne « Aucun résultat. » comme aujourd’hui ?</li>
+    </ul>
+  </div>
+</section>
+
+<p class="foot">Maquette statique et interactive, données fictives françaises, aucun code de production modifié. Thème clair et sombre basés sur les jetons de <em>ios/Eudes/UI/DesignSystem.swift</em> ; la mise en évidence utilise uniquement la couleur d’accent monochrome.</p>
+
+</div>
+
+<script>
+(() => {
+  const CONVERSATIONS = [
+    {
+      id: 'budget',
+      title: 'Suivi du budget mensuel',
+      folder: null,
+      kind: 'message',
+      date: '12 mars',
+      messageIndex: 3,
+      messageTotal: 40,
+      excerpt: 'J’ai retrouvé la facture d’électricité de janvier : 86,40 €. Elle a augmenté de 12 € par rapport à l’an dernier.',
+      searchText: 'Suivi du budget mensuel J’ai retrouvé la facture d’électricité de janvier : 86,40 €. Elle a augmenté de 12 € par rapport à l’an dernier.',
+      target: 'fig-message'
+    },
+    {
+      id: 'eau',
+      title: 'Consommation d’eau et d’électricité',
+      folder: 'Maison',
+      kind: 'document',
+      date: '8 mars',
+      messageIndex: 8,
+      messageTotal: 22,
+      docName: 'facture-eau-octobre.pdf',
+      docKind: 'PDF',
+      excerpt: '… montant de la facture d’eau : 48,20 € pour la période du 1er au 31 octobre. Index relevé : 312 m³.',
+      searchText: 'Consommation d’eau et d’électricité facture-eau-octobre.pdf … montant de la facture d’eau : 48,20 € pour la période du 1er au 31 octobre. Index relevé : 312 m³.',
+      target: 'fig-document'
+    },
+    {
+      id: 'fournisseur',
+      title: 'Changer de fournisseur d’électricité',
+      folder: null,
+      kind: 'message',
+      date: '4 mars',
+      messageIndex: 2,
+      messageTotal: 14,
+      excerpt: 'Avant de résilier, il faut comparer la facture annuelle et vérifier les frais de mise en service.',
+      searchText: 'Changer de fournisseur d’électricité Avant de résilier, il faut comparer la facture annuelle et vérifier les frais de mise en service.',
+      target: 'fig-message'
+    }
+  ];
+
+  const FOLDERS = ['Maison'];
+
+  const normalise = (value) => value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+  const foldWithMap = (value) => {
+    let folded = '';
+    const map = [];
+    for (let i = 0; i < value.length; i += 1) {
+      const base = value[i].normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      for (let j = 0; j < base.length; j += 1) {
+        folded += base[j];
+        map.push(i);
+      }
+    }
+    return { folded, map };
+  };
+
+  const escapeHtml = (value) => value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
+  const highlight = (text, query) => {
+    const trimmed = query.trim();
+    if (!trimmed) return escapeHtml(text);
+    const { folded, map } = foldWithMap(text);
+    const needle = normalise(trimmed);
+    if (!needle) return escapeHtml(text);
+    let result = '';
+    let cursor = 0;
+    let at = folded.indexOf(needle, 0);
+    while (at !== -1) {
+      const start = map[at];
+      const end = map[at + needle.length - 1] + 1;
+      if (start >= cursor) {
+        result += escapeHtml(text.slice(cursor, start));
+        result += `<mark>${escapeHtml(text.slice(start, end))}</mark>`;
+        cursor = end;
+      }
+      at = folded.indexOf(needle, at + needle.length);
+    }
+    result += escapeHtml(text.slice(cursor));
+    return result;
+  };
+
+  const matches = (item, query) => {
+    const needle = normalise(query.trim());
+    if (!needle) return false;
+    return normalise(item.searchText).includes(needle);
+  };
+
+  const resultRow = (item, query, nested) => {
+    const doc = item.kind === 'document'
+      ? `<span class="result-doc"><span class="doc-badge">${escapeHtml(item.docKind)}</span><span class="doc-name">${highlight(item.docName, query)}</span></span>`
+      : '';
+    const meta = `Message ${item.messageIndex} sur ${item.messageTotal} · ${item.date}`;
+    return `<button type="button" class="result-row${nested ? ' nested' : ''}" data-open-result="${escapeHtml(item.target)}" aria-label="Ouvrir ${escapeHtml(item.title)} sur le message trouvé">
+      <span class="result-title">${highlight(item.title, query)}</span>
+      ${doc}
+      <span class="result-excerpt">${highlight(item.excerpt, query)}</span>
+      <span class="result-meta">${escapeHtml(meta)}</span>
+    </button>`;
+  };
+
+  const unsearchedHtml = () => {
+    const folderItems = CONVERSATIONS.filter((item) => item.folder === 'Maison');
+    const recents = CONVERSATIONS.filter((item) => item.folder === null);
+    return `
+      <div class="sec-head"><span class="grow">DOSSIERS</span><span class="add-folder" aria-hidden="true"><svg class="ico ico-18"><use href="#i-folderplus"/></svg></span></div>
+      <div class="list-card">
+        <div class="folder-row">
+          <span class="folder-icon"><svg class="ico ico-16"><use href="#i-folder"/></svg></span>
+          <span class="fname">Maison</span>
+          <span class="count">${folderItems.length}</span>
+          <svg class="ico ico-12 chev"><use href="#i-chevr"/></svg>
+        </div>
+      </div>
+      <div class="sec-gap"></div>
+      <button class="recents-head" type="button" tabindex="-1" aria-label="Récentes, ${recents.length} conversations">
+        <span class="rlabel">Récentes</span>
+        <span class="rcount">${recents.length}</span>
+        <svg class="ico ico-12 chev"><use href="#i-chevd"/></svg>
+      </button>
+      <div class="list-card">
+        ${recents.map((item) => `<div class="plain-row">${escapeHtml(item.title)}</div>`).join('')}
+      </div>`;
+  };
+
+  const renderResults = (body, query) => {
+    if (!query.trim()) {
+      body.innerHTML = unsearchedHtml();
+      return;
+    }
+    const found = CONVERSATIONS.filter((item) => matches(item, query));
+    if (!found.length) {
+      body.innerHTML = `<div class="empty-search" role="status">
+        <span class="ico-wrap"><svg class="ico ico-20"><use href="#i-search"/></svg></span>
+        <span class="etitle">Aucun résultat.</span>
+        <span class="esub">Aucune conversation ni pièce jointe ne contient « ${escapeHtml(query.trim())} ».</span>
+      </div>`;
+      return;
+    }
+    const folderGroups = FOLDERS
+      .map((folder) => ({ folder, items: found.filter((item) => item.folder === folder) }))
+      .filter((group) => group.items.length > 0);
+    const recents = found.filter((item) => item.folder === null);
+    const foldersHtml = folderGroups.length
+      ? `<div class="sec-head"><span class="grow">DOSSIERS</span><span class="add-folder" aria-hidden="true"><svg class="ico ico-18"><use href="#i-folderplus"/></svg></span></div>
+          ${folderGroups.map((group) => `
+            <div class="list-card">
+              <div class="folder-row">
+                <span class="folder-icon"><svg class="ico ico-16"><use href="#i-folder"/></svg></span>
+                <span class="fname">${escapeHtml(group.folder)}</span>
+                <span class="count">${group.items.length}</span>
+                <svg class="ico ico-12 chev"><use href="#i-chevd"/></svg>
+              </div>
+              ${group.items.map((item) => resultRow(item, query, true)).join('')}
+            </div>
+          `).join('')}
+          <div class="sec-gap"></div>`
+      : '';
+    const recentsHtml = `
+      <button class="recents-head" type="button" tabindex="-1" disabled aria-label="Récentes, ${recents.length} conversations">
+        <span class="rlabel">Récentes</span>
+        <span class="rcount">${recents.length}</span>
+        <svg class="ico ico-12 chev"><use href="#i-chevd"/></svg>
+      </button>
+      ${recents.length ? `<div class="list-card">${recents.map((item) => resultRow(item, query, false)).join('')}</div>` : ''}`;
+    body.innerHTML = foldersHtml + recentsHtml;
+  };
+
+  /* ===== Mise en évidence temporaire du message trouvé ===== */
+  const params = new URLSearchParams(location.search);
+  const still = params.get('still') === '1';
+  const timers = new Map();
+
+  const stopHighlight = (figureId) => {
+    const figure = document.getElementById(figureId);
+    if (!figure) return;
+    const wrap = figure.querySelector('[data-target]');
+    if (wrap) wrap.classList.remove('highlighting');
+    if (timers.has(figureId)) {
+      clearTimeout(timers.get(figureId));
+      timers.delete(figureId);
+    }
+  };
+
+  const replayHighlight = (figureId, options = {}) => {
+    const figure = document.getElementById(figureId);
+    if (!figure) return;
+    const wrap = figure.querySelector('[data-target]');
+    if (!wrap) return;
+    if (timers.has(figureId)) clearTimeout(timers.get(figureId));
+    wrap.classList.remove('highlighting');
+    void wrap.offsetWidth;
+    wrap.classList.add('highlighting');
+    if (options.scroll !== false) {
+      figure.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    if (!still) {
+      timers.set(figureId, setTimeout(() => wrap.classList.remove('highlighting'), 4200));
+    }
+  };
+
+  document.querySelectorAll('[data-replay]').forEach((button) => {
+    button.addEventListener('click', () => replayHighlight(button.dataset.replay, { scroll: false }));
+  });
+
+  /* ===== Thème ===== */
+  const setTheme = (theme) => {
+    document.documentElement.dataset.theme = theme;
+    document.getElementById('btn-light').classList.toggle('on', theme === 'light');
+    document.getElementById('btn-dark').classList.toggle('on', theme === 'dark');
+    document.getElementById('btn-light').setAttribute('aria-pressed', String(theme === 'light'));
+    document.getElementById('btn-dark').setAttribute('aria-pressed', String(theme === 'dark'));
+  };
+  document.getElementById('btn-light').addEventListener('click', () => setTheme('light'));
+  document.getElementById('btn-dark').addEventListener('click', () => setTheme('dark'));
+  if (params.get('theme') === 'dark') setTheme('dark');
+
+  /* ===== Recherches interactives ===== */
+  document.querySelectorAll('.hist-body[data-results]').forEach((body) => {
+    const screen = body.closest('.screen');
+    const input = screen.querySelector('[data-search]');
+    const clear = screen.querySelector('[data-clear]');
+    const initial = body.dataset.results || input.value;
+    input.value = initial;
+
+    const update = () => {
+      renderResults(body, input.value);
+      clear.hidden = input.value.length === 0;
+      bindResultButtons(body);
+    };
+    const bindResultButtons = (scope) => {
+      scope.querySelectorAll('[data-open-result]').forEach((button) => {
+        button.addEventListener('click', () => replayHighlight(button.dataset.openResult));
+      });
+    };
+
+    input.addEventListener('input', update);
+    clear.addEventListener('click', () => {
+      input.value = '';
+      input.focus();
+      update();
+    });
+    update();
+  });
+
+  /* ===== Lecture initiale de la mise en évidence ===== */
+  ['fig-message', 'fig-document'].forEach((figureId) => {
+    if (still) {
+      const wrap = document.querySelector(`#${figureId} [data-target]`);
+      if (wrap) wrap.classList.add('highlighting');
+    } else {
+      replayHighlight(figureId, { scroll: false });
+    }
+  });
+})();
+</script>
+</body>
+</html>
