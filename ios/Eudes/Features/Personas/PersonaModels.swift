@@ -253,6 +253,28 @@ struct Persona: Identifiable, Codable, Equatable, Hashable, Sendable {
     /// Active la recherche Web sur le prompt de déclenchement automatique.
     var autoTriggerWebSearch: Bool = false
 
+    enum CodingKeys: String, CodingKey {
+        case id, name, subtitle, avatar, systemInstruction, creativity
+        case modelTarget, isBuiltIn
+        case autoExecuteOnly, autoTriggerPrompt, autoTriggerWebSearch
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        subtitle = try c.decode(String.self, forKey: .subtitle)
+        avatar = try c.decode(PersonaAvatar.self, forKey: .avatar)
+        systemInstruction = try c.decode(String.self, forKey: .systemInstruction)
+        creativity = try c.decode(Double.self, forKey: .creativity)
+        modelTarget = try c.decode(PersonaModelTarget.self, forKey: .modelTarget)
+        isBuiltIn = try c.decodeIfPresent(Bool.self, forKey: .isBuiltIn) ?? false
+        // Champs auto-execute : rétrocompatibles (absents = false/nil)
+        autoExecuteOnly = try c.decodeIfPresent(Bool.self, forKey: .autoExecuteOnly) ?? false
+        autoTriggerPrompt = try c.decodeIfPresent(String.self, forKey: .autoTriggerPrompt) ?? nil
+        autoTriggerWebSearch = try c.decodeIfPresent(Bool.self, forKey: .autoTriggerWebSearch) ?? false
+    }
+
     func duplicated() -> Persona {
         Persona(
             id: UUID(),
