@@ -125,6 +125,10 @@
 		E18800000003000000000000 /* Eudes/UI/SendReceiptView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E18800000004000000000000 /* Eudes/UI/SendReceiptView.swift */; };
 		E19400000001000000000000 /* Eudes/Core/SendReceipt.swift in Sources */ = {isa = PBXBuildFile; fileRef = E19400000002000000000000 /* Eudes/Core/SendReceipt.swift */; };
 		E19200000001000000000000 /* EudesTests/ShareStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E19200000002000000000000 /* EudesTests/ShareStoreTests.swift */; };
+		EADB2DBD7646494A52AEA1E4 /* Eudes/Features/Memory/MemoryModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAE9C85E36C5194D9A936F6C /* Eudes/Features/Memory/MemoryModels.swift */; };
+		EAD214B8E799444FAEA67BE5 /* Eudes/Features/Memory/MemoryStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA586A2BB760FD41B5ABDEEF /* Eudes/Features/Memory/MemoryStorage.swift */; };
+		EAD2AD13F1B2B34EDF8555BA /* Eudes/UI/MemoryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA8CEF1443052349CEB73ED3 /* Eudes/UI/MemoryViews.swift */; };
+		EA2F557E48C3DD45339940F0 /* EudesTests/MemoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA99CC2802825040BB8119EE /* EudesTests/MemoryTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -279,6 +283,10 @@
 		E18800000004000000000000 /* Eudes/UI/SendReceiptView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/UI/SendReceiptView.swift; sourceTree = SOURCE_ROOT; };
 		E19400000002000000000000 /* Eudes/Core/SendReceipt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Core/SendReceipt.swift; sourceTree = SOURCE_ROOT; };
 		E19200000002000000000000 /* EudesTests/ShareStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EudesTests/ShareStoreTests.swift; sourceTree = SOURCE_ROOT; };
+		EAE9C85E36C5194D9A936F6C /* Eudes/Features/Memory/MemoryModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Features/Memory/MemoryModels.swift; sourceTree = SOURCE_ROOT; };
+		EA586A2BB760FD41B5ABDEEF /* Eudes/Features/Memory/MemoryStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/Features/Memory/MemoryStorage.swift; sourceTree = SOURCE_ROOT; };
+		EA8CEF1443052349CEB73ED3 /* Eudes/UI/MemoryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eudes/UI/MemoryViews.swift; sourceTree = SOURCE_ROOT; };
+		EA99CC2802825040BB8119EE /* EudesTests/MemoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EudesTests/MemoryTests.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -429,6 +437,7 @@
 				EA9A00000000000000000013 /* Eudes/UI/PersonaAvatarView.swift */,
 				EA9A00000000000000000014 /* Eudes/UI/PersonaViews.swift */,
 				E0DE56B070E965E0B884070X /* Eudes/UI/BackupSettingsView.swift */,
+				EA8CEF1443052349CEB73ED3 /* Eudes/UI/MemoryViews.swift */,
 			);
 			name = UI;
 			sourceTree = "<group>";
@@ -491,6 +500,7 @@
 				E19000000004000000000000 /* EudesTests/ConversationBranchTests.swift */,
 				E18800000006000000000000 /* EudesTests/SendReceiptTests.swift */,
 				E19200000002000000000000 /* EudesTests/ShareStoreTests.swift */,
+				EA99CC2802825040BB8119EE /* EudesTests/MemoryTests.swift */,
 			);
 			name = EudesTests;
 			sourceTree = "<group>";
@@ -719,6 +729,9 @@
 				E18800000003000000000000 /* Eudes/UI/SendReceiptView.swift in Sources */,
 				E19000000001000000000000 /* Eudes/Core/ConversationBranch.swift in Sources */,
 				E19400000001000000000000 /* Eudes/Core/SendReceipt.swift in Sources */,
+				EADB2DBD7646494A52AEA1E4 /* Eudes/Features/Memory/MemoryModels.swift in Sources */,
+				EAD214B8E799444FAEA67BE5 /* Eudes/Features/Memory/MemoryStorage.swift in Sources */,
+				EAD2AD13F1B2B34EDF8555BA /* Eudes/UI/MemoryViews.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -770,6 +783,7 @@
 				E19000000003000000000000 /* EudesTests/ConversationBranchTests.swift in Sources */,
 				E18800000005000000000000 /* EudesTests/SendReceiptTests.swift in Sources */,
 				E19200000001000000000000 /* EudesTests/ShareStoreTests.swift in Sources */,
+				EA2F557E48C3DD45339940F0 /* EudesTests/MemoryTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

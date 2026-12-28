@@ -329,6 +329,18 @@ final class AppStore: ObservableObject {
     @Published private(set) var webToolCallLimit: Int
     private let webSearchMasterEnabledKey = "webSearchMasterEnabled"
     private let webSearchEngineNoticeKey = "webSearchEngineNoticeSeenV1"
+
+    // MARK: - Mémoire long terme (issue #193)
+    @Published private(set) var memoryState: MemoryState = MemoryState()
+    private var memoryStorage: MemoryStorage?
+    private let memoryEnabledKey = "memoryLongTermEnabled"
+    var memoryEnabled: Bool {
+        get { memoryState.enabled }
+        set { setMemoryEnabled(newValue) }
+    }
+    var memoryFacts: [MemoryFact] { memoryState.facts }
+    var memoryFactCount: Int { memoryState.facts.count }
+    var hasSeenMemoryTokenWarning: Bool { memoryState.hasSeenTokenWarning }
     @Published private var draftWebSearchEnabled = false
     var canToggleConversationWebSearch: Bool { chatWebSearchMode == .perConversation }
     var webSearchEnabled: Bool {
@@ -410,6 +422,128 @@ final class AppStore: ObservableObject {
         webToolCallLimit = WebResearchBudget.normalized(value)
         defaults.set(webToolCallLimit, forKey: WebResearchBudget.defaultsKey)
     }
+
+    // MARK: - Mémoire long terme (issue #193)
+
+    /// Charge l'état de la mémoire depuis `memory.json`.
+    private func reloadMemory() {
+        do {
+            let storage = try MemoryStorage(directory: storageDirectory)
+            memoryStorage = storage
+            memoryState = storage.load()
+            if memoryState.enabled != defaults.bool(forKey: memoryEnabledKey) {
+                memoryState.enabled = defaults.bool(forKey: memoryEnabledKey)
+            }
+        } catch {
+            memoryStorage = nil
+            if memoryState.enabled { memoryState = MemoryState() }
+        }
+    }
+
+    /// Active ou désactive la mémoire long terme. Persiste dans UserDefaults + memory.json.
+    func setMemoryEnabled(_ enabled: Bool) {
+        guard enabled != memoryState.enabled else { return }
+        memoryState.enabled = enabled
+        defaults.set(enabled, forKey: memoryEnabledKey)
+        persistMemory()
+    }
+
+    /// Marque l'alerte de conso de tokens comme vue.
+    func markTokenWarningSeen() {
+        memoryState.hasSeenTokenWarning = true
+        persistMemory()
+    }
+
+    /// Oublie un fait individuel.
+    func forgetMemoryFact(_ fact: MemoryFact) {
+        memoryState.facts.removeAll { $0.id == fact.id }
+        persistMemory()
+    }
+
+    /// Efface tous les faits mémorisés.
+    func forgetAllMemoryFacts() {
+        memoryState.facts = []
+        persistMemory()
+    }
+
+    /// Persiste l'état de la mémoire dans `memory.json`.
+    @discardableResult
+    private func persistMemory() -> Bool {
+        guard let memoryStorage else { return false }
+        do {
+            try memoryStorage.save(memoryState)
+            return true
+        } catch {
+            DiagnosticLog.record(error, context: "sauvegarde mémoire long terme")
+            return false
+        }
+    }
+
+    /// Extrait des faits de la conversation courante via le modèle actif.
+    func extractMemoryFromCurrentConversation() async {
+        guard memoryState.enabled, !isEphemeralMode else { return }
+        guard let conversation = current, !conversation.messages.isEmpty else { return }
+        let conversationText = conversation.messages.prefix(20).map { "\($0.role == .user ? "Utilisateur" : "Assistant"): \($0.text)" }.joined(separator: "\n")
+        let prompt = MemoryService.extractionPrompt(conversationText: conversationText)
+        // Utilise le client du modèle actuel pour l'extraction.
+        do {
+            let response = try await sendMemoryExtractionRequest(prompt)
+            let newFacts = MemoryService.parseExtraction(response)
+            guard !newFacts.isEmpty else { return }
+            // Fusionne en évitant les doublons (similarité > 0.9 sur le texte).
+            for newFact in newFacts {
+                let isDuplicate = memoryState.facts.contains { existing in
+                    if let e1 = existing.embedding, let e2 = newFact.embedding {
+                        return MemoryService.cosineSimilarity(e1, e2) > 0.9
+                    }
+                    return existing.text.lowercased() == newFact.text.lowercased()
+                }
+                if !isDuplicate {
+                    memoryState.facts.append(newFact)
+                }
+            }
+            memoryState.enforceLimit()
+            persistMemory()
+        } catch {
+            DiagnosticLog.record(error, context: "extraction mémoire long terme")
+        }
+    }
+
+    /// Envoie une requête d'extraction au modèle actif et retourne la réponse texte.
+    private func sendMemoryExtractionRequest(_ prompt: String) async throws -> String {
+        guard let profile = selectedServer, !currentModel.isEmpty else { throw EudesError.noModel }
+        let key = try credential(for: profile)
+        var collected = ""
+        var oversized = false
+        try await engine(for: profile).stream(profile: profile, key: key, model: currentModel,
+            messages: [ChatMessage(role: .user, text: prompt)],
+            systemPrompt: "", temperature: 0, maxTokens: 1024) { chunk in
+                guard !oversized else { return }
+                collected = chunk
+                if collected.utf8.count > 16_384 {
+                    oversized = true
+                    collected = ""
+                }
+            }
+        guard !oversized else { throw EudesError.responseTooLarge }
+        return collected
+    }
+
+    /// Retourne le bloc de mémoire à injecter dans le system prompt pour une question donnée.
+    func memoryPromptBlock(for question: String) -> String {
+        guard memoryState.enabled, !memoryState.facts.isEmpty else { return "" }
+        let relevant = MemoryService.relevantFacts(from: memoryState.facts, query: question)
+        guard !relevant.isEmpty else { return "" }
+        // Incrémente le compteur d'usage des faits injectés.
+        for fact in relevant {
+            if let index = memoryState.facts.firstIndex(where: { $0.id == fact.id }) {
+                memoryState.facts[index].usageCount += 1
+            }
+        }
+        persistMemory()
+        return MemoryService.memoryPromptBlock(facts: relevant)
+    }
+
     @Published private(set) var isSearchingWeb = false
     @Published private(set) var webResearchTrace: WebResearchTrace?
     @Published private(set) var voiceResponseInstruction = VoiceResponseInstruction.defaultText
@@ -2017,6 +2151,7 @@ final class AppStore: ObservableObject {
         chatWebSearchMode = ChatWebSearchMode(rawValue: defaults.string(forKey: "chatWebSearchMode") ?? "") ?? .perConversation
         voiceWebSearchMode = VoiceWebSearchMode(rawValue: defaults.string(forKey: "voiceWebSearchMode") ?? "") ?? .disabled
         webSearchMasterEnabled = defaults.object(forKey: webSearchMasterEnabledKey) as? Bool ?? true
+        memoryState = MemoryState(enabled: defaults.object(forKey: memoryEnabledKey) as? Bool ?? false)
         webToolCallLimit = WebResearchBudget.selected(defaults: defaults)
         liquidGlassEnabled = defaults.object(forKey: "liquidGlassEnabled") as? Bool ?? true
         automaticKeyboard = defaults.bool(forKey: "automaticConversationKeyboard")
@@ -2333,6 +2468,7 @@ final class AppStore: ObservableObject {
             } else {
                 setComposerDraft(blankConversationDraft)
             }
+            reloadMemory()
             reloadDocumentLibrary()
             needsReloadFromRecovery = false
             lastObservedPersonaSnapshot = PersonaStorageSnapshot(loaded)
