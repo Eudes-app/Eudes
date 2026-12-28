@@ -743,7 +743,6 @@
 				DA6900000000000000000006 /* Eudes/Shared/StopEudesVoiceIntent.swift in Sources */,
 				DA6900000000000000000024 /* Eudes/Shared/QuickControlIntents.swift in Sources */,
 				DA6900000000000000000012 /* EudesVoiceWidget/EudesVoiceWidget.swift in Sources */,
-				EA2F557E48C3DD45339940F0 /* EudesTests/MemoryTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -784,6 +783,7 @@
 				E19000000003000000000000 /* EudesTests/ConversationBranchTests.swift in Sources */,
 				E18800000005000000000000 /* EudesTests/SendReceiptTests.swift in Sources */,
 				E19200000001000000000000 /* EudesTests/ShareStoreTests.swift in Sources */,
+				EA2F557E48C3DD45339940F0 /* EudesTests/MemoryTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
