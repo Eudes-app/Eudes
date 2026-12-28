@@ -66,7 +66,7 @@ struct MemoryState: Codable, Sendable {
     /// Purge LRU si le nombre de faits dépasse le plafond.
     mutating func enforceLimit() {
         if facts.count > Self.maxFacts {
-            facts = Array(facts.sorted { $0.usageCount < $1.usageCount }.prefix(Self.maxFacts))
+            facts = Array(facts.sorted { $0.usageCount > $1.usageCount }.prefix(Self.maxFacts))
         }
     }
 }
@@ -162,8 +162,9 @@ Conversation :
         guard let data = response.data(using: .utf8) else { return [] }
         // Essaie d'extraire le bloc JSON même s'il y a du texte autour.
         var jsonData = data
-        if let start = response.range(of: "{"), let end = response.range(of: "}", options: .backwards) {
-            if let jsonString = String(response[start.lowerBound...end.upperBound]).data(using: .utf8) {
+        if let start = response.range(of: "{"), let end = response.range(of: "}", options: .backwards),
+           start.lowerBound < end.lowerBound {
+            if let jsonString = String(response[start.lowerBound..<end.upperBound]).data(using: .utf8) {
                 jsonData = jsonString
             }
         }
