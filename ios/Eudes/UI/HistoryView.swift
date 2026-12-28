@@ -1,5 +1,218 @@
 import SwiftUI
 
+/// Texte replié (sans accents ni majuscules) et correspondance vers l’original.
+struct HistoryFoldedText: Equatable {
+    let source: String
+    let folded: String
+    /// Pour chaque caractère replié, l’index de son caractère d’origine.
+    let originalIndex: [Int]
+
+    func contains(foldedQuery: String) -> Bool {
+        !foldedQuery.isEmpty && folded.contains(foldedQuery)
+    }
+
+    func matchRanges(foldedQuery: String) -> [Range<Int>] {
+        guard !foldedQuery.isEmpty, !folded.isEmpty else { return [] }
+        var ranges: [Range<Int>] = []
+        var searchStart = folded.startIndex
+        while searchStart < folded.endIndex,
+              let found = folded.range(of: foldedQuery, range: searchStart..<folded.endIndex) {
+            let lower = folded.distance(from: folded.startIndex, to: found.lowerBound)
+            let upper = lower + foldedQuery.count
+            guard upper <= originalIndex.count, lower < originalIndex.count else { break }
+            let start = originalIndex[lower]
+            let end = originalIndex[upper - 1] + 1
+            if start < end { ranges.append(start..<end) }
+            searchStart = found.upperBound
+        }
+        return ranges
+    }
+}
+
+enum HistorySearchText {
+    static let locale = Locale(identifier: "fr_FR")
+    static let options: String.CompareOptions = [.diacriticInsensitive, .caseInsensitive, .widthInsensitive]
+
+    static func fold(_ text: String) -> String {
+        text.folding(options: options, locale: locale)
+    }
+
+    static func foldedText(_ text: String) -> HistoryFoldedText {
+        var folded = ""
+        var originalIndex: [Int] = []
+        for (index, character) in text.enumerated() {
+            let part = String(character).folding(options: options, locale: locale)
+            for foldedCharacter in part {
+                folded.append(foldedCharacter)
+                originalIndex.append(index)
+            }
+        }
+        return HistoryFoldedText(source: text, folded: folded, originalIndex: originalIndex)
+    }
+
+    static func excerpt(from source: String, query: String, limit: Int = 160) -> String {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return excerpt(from: source, foldedQuery: fold(trimmed), folded: foldedText(source), limit: limit)
+    }
+
+    static func excerpt(from source: String, foldedQuery: String, folded: HistoryFoldedText, limit: Int = 160) -> String {
+        guard !source.isEmpty else { return "" }
+        let characters = Array(source)
+        let total = characters.count
+
+        func display(_ slice: ArraySlice<Character>) -> String {
+            var value = ""
+            var lastWasSpace = false
+            for character in slice {
+                if character.isWhitespace {
+                    if !lastWasSpace && !value.isEmpty { value.append(" ") }
+                    lastWasSpace = true
+                } else {
+                    value.append(character)
+                    lastWasSpace = false
+                }
+            }
+            return value.trimmingCharacters(in: .whitespaces)
+        }
+
+        guard let match = folded.matchRanges(foldedQuery: foldedQuery).first else {
+            var prefix = display(characters.prefix(limit))
+            if !display(characters.dropFirst(limit)).isEmpty { prefix += " …" }
+            return prefix
+        }
+
+        let matchLength = match.upperBound - match.lowerBound
+        let budget = max(limit, matchLength)
+        let context = max(0, budget - matchLength)
+        var start = max(0, match.lowerBound - context / 2)
+        var end = min(total, start + budget)
+        if end - start < budget { start = max(0, end - budget) }
+        if start > match.lowerBound { start = match.lowerBound }
+        if end < match.upperBound { end = match.upperBound }
+        while start < match.lowerBound && characters[start].isWhitespace { start += 1 }
+        while end > match.upperBound && characters[end - 1].isWhitespace { end -= 1 }
+        var snippet = display(characters[start..<end])
+        if start > 0 { snippet = "… " + snippet }
+        if end < total { snippet += " …" }
+        return snippet
+    }
+
+    static func highlightedText(_ text: String, query: String) -> AttributedString {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !text.isEmpty else { return AttributedString(text) }
+        let folded = foldedText(text)
+        let ranges = folded.matchRanges(foldedQuery: fold(trimmed))
+        guard !ranges.isEmpty else { return AttributedString(text) }
+        let characters = Array(text)
+        var result = AttributedString()
+        var cursor = 0
+        for range in ranges {
+            let start = max(cursor, min(range.lowerBound, characters.count))
+            let end = max(start, min(range.upperBound, characters.count))
+            guard start < end else { continue }
+            if start > cursor { result += AttributedString(String(characters[cursor..<start])) }
+            var marked = AttributedString(String(characters[start..<end]))
+            marked.backgroundColor = Palette.accent.opacity(0.16)
+            marked.foregroundColor = Palette.ink
+            result += marked
+            cursor = end
+        }
+        if cursor < characters.count { result += AttributedString(String(characters[cursor...])) }
+        return result
+    }
+
+    static func highlightedAttributed(_ attributed: AttributedString, query: String) -> AttributedString {
+        let text = String(attributed.characters)
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !text.isEmpty else { return attributed }
+        let ranges = foldedText(text).matchRanges(foldedQuery: fold(trimmed))
+        guard !ranges.isEmpty else { return attributed }
+        var result = attributed
+        for range in ranges {
+            let lower = result.characters.index(result.characters.startIndex, offsetBy: range.lowerBound)
+            let upper = result.characters.index(result.characters.startIndex, offsetBy: range.upperBound)
+            result[lower..<upper].backgroundColor = Palette.accent.opacity(0.16)
+            result[lower..<upper].foregroundColor = Palette.ink
+        }
+        return result
+    }
+}
+
+enum HistorySearchCacheField: Hashable {
+    case title, message, documentText, documentName
+}
+
+struct HistorySearchCacheKey: Hashable {
+    let conversationID: UUID
+    let messageID: UUID?
+    let documentID: UUID?
+    let field: HistorySearchCacheField
+
+    init(conversationID: UUID, messageID: UUID? = nil, documentID: UUID? = nil,
+         field: HistorySearchCacheField) {
+        self.conversationID = conversationID
+        self.messageID = messageID
+        self.documentID = documentID
+        self.field = field
+    }
+}
+
+/// Cache de texte replié réutilisé entre deux frappes de recherche.
+final class HistorySearchCache {
+    private struct Entry {
+        let source: String
+        let folded: HistoryFoldedText
+    }
+
+    private var entries: [HistorySearchCacheKey: Entry] = [:]
+    private(set) var foldCount = 0
+
+    func foldedText(_ source: String, key: HistorySearchCacheKey) -> HistoryFoldedText {
+        if let entry = entries[key], entry.source == source { return entry.folded }
+        let folded = HistorySearchText.foldedText(source)
+        entries[key] = Entry(source: source, folded: folded)
+        foldCount += 1
+        return folded
+    }
+
+    func removeAll() {
+        entries.removeAll()
+    }
+}
+
+struct HistorySearchMatch: Equatable {
+    let conversationID: UUID
+    let query: String
+    let messageID: UUID?
+    let messagePosition: Int?
+    let messageCount: Int
+    let documentName: String?
+    let documentKind: DocumentKind?
+    let excerpt: String
+
+    var isDocumentMatch: Bool { documentName != nil }
+
+    var positionLabel: String {
+        guard let messagePosition, messageCount > 0 else { return "Titre de la conversation" }
+        return "Message \(messagePosition) sur \(messageCount)"
+    }
+}
+
+/// Cible d’ouverture directe depuis un résultat de recherche ; `id` rejoue la mise en évidence.
+struct MessageSearchFocus: Equatable {
+    let id: UUID
+    let conversationID: UUID
+    let messageID: UUID
+    let query: String
+
+    init(conversationID: UUID, messageID: UUID, query: String) {
+        self.id = UUID()
+        self.conversationID = conversationID
+        self.messageID = messageID
+        self.query = query
+    }
+}
+
 /// Prepared once per history/search/expansion change, never once per rendered row.
 struct HistoryMenuSnapshot {
     static let emptyFolderMessage = "Aucune conversation dans ce dossier."
@@ -50,27 +263,41 @@ struct HistoryMenuSnapshot {
     var matchingCount = 0
     var isSearching = false
     var recentsExpanded = true
+    var queryText = ""
+    var searchMatches: [UUID: HistorySearchMatch] = [:]
 
-    private static func searchableText(_ text: String) -> String {
-        text.folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive],
-                     locale: Locale(identifier: "fr_FR"))
+    func match(for conversationID: UUID) -> HistorySearchMatch? {
+        searchMatches[conversationID]
     }
 
     init(folders: [ConversationFolder] = [], conversations: [Conversation] = [],
-         search: String = "", expandedFolderIDs: Set<UUID> = [], recentsExpanded: Bool = true) {
+         search: String = "", expandedFolderIDs: Set<UUID> = [], recentsExpanded: Bool = true,
+         cache: HistorySearchCache = HistorySearchCache()) {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        let foldedQuery = Self.searchableText(query)
+        let foldedQuery = HistorySearchText.fold(query)
         isSearching = !query.isEmpty
+        queryText = query
         self.recentsExpanded = recentsExpanded || isSearching
         let folderIDs = Set(folders.map(\.id))
-        let matches = conversations.filter {
-            query.isEmpty || Self.searchableText($0.title).contains(foldedQuery)
-                || $0.messages.contains { Self.searchableText($0.text).contains(foldedQuery) }
-        }.sorted {
+        let matches: [Conversation]
+        if query.isEmpty {
+            matches = conversations
+        } else {
+            var found: [Conversation] = []
+            for conversation in conversations {
+                if let match = Self.searchMatch(for: conversation, query: query,
+                                                foldedQuery: foldedQuery, cache: cache) {
+                    searchMatches[conversation.id] = match
+                    found.append(conversation)
+                }
+            }
+            matches = found
+        }
+        let sortedMatches = matches.sorted {
             $0.updatedAt == $1.updatedAt ? $0.id.uuidString < $1.id.uuidString : $0.updatedAt > $1.updatedAt
         }
-        matchingCount = matches.count
-        let grouped = Dictionary(grouping: matches.filter { $0.folderID.map(folderIDs.contains) == true }) { $0.folderID! }
+        matchingCount = sortedMatches.count
+        let grouped = Dictionary(grouping: sortedMatches.filter { $0.folderID.map(folderIDs.contains) == true }) { $0.folderID! }
         for folder in folders.sorted(by: { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) {
             let children = grouped[folder.id] ?? []
             // A search displays only matching groups, regardless of their saved disclosure state.
@@ -87,8 +314,89 @@ struct HistoryMenuSnapshot {
             }
         }
         // Older histories may reference a deleted/missing folder. Keep those chats reachable.
-        recentConversations = matches.filter { $0.folderID.map(folderIDs.contains) != true }
+        recentConversations = sortedMatches.filter { $0.folderID.map(folderIDs.contains) != true }
         if self.recentsExpanded { visibleConversationIDs.formUnion(recentConversations.map(\.id)) }
+    }
+
+    private static func searchMatch(for conversation: Conversation, query: String,
+                                    foldedQuery: String, cache: HistorySearchCache) -> HistorySearchMatch? {
+        let conversationID = conversation.id
+        let titleKey = HistorySearchCacheKey(conversationID: conversationID, field: .title)
+        let titleFolded = cache.foldedText(conversation.title, key: titleKey)
+        let titleMatches = titleFolded.contains(foldedQuery: foldedQuery)
+        let total = conversation.messages.count
+        for (index, message) in conversation.messages.enumerated() {
+            let messageKey = HistorySearchCacheKey(conversationID: conversationID,
+                                                   messageID: message.id, field: .message)
+            let messageFolded = cache.foldedText(message.text, key: messageKey)
+            if messageFolded.contains(foldedQuery: foldedQuery) {
+                return HistorySearchMatch(
+                    conversationID: conversationID,
+                    query: query,
+                    messageID: message.id,
+                    messagePosition: index + 1,
+                    messageCount: total,
+                    documentName: nil,
+                    documentKind: nil,
+                    excerpt: HistorySearchText.excerpt(from: message.text, foldedQuery: foldedQuery,
+                                                       folded: messageFolded)
+                )
+            }
+            for document in message.documents ?? [] {
+                let documentKey = HistorySearchCacheKey(conversationID: conversationID,
+                                                        messageID: message.id, documentID: document.id,
+                                                        field: .documentText)
+                let documentFolded = cache.foldedText(document.text, key: documentKey)
+                if documentFolded.contains(foldedQuery: foldedQuery) {
+                    return HistorySearchMatch(
+                        conversationID: conversationID,
+                        query: query,
+                        messageID: message.id,
+                        messagePosition: index + 1,
+                        messageCount: total,
+                        documentName: document.name,
+                        documentKind: document.kind,
+                        excerpt: HistorySearchText.excerpt(from: document.text, foldedQuery: foldedQuery,
+                                                           folded: documentFolded)
+                    )
+                }
+            }
+            for document in message.documents ?? [] {
+                let nameKey = HistorySearchCacheKey(conversationID: conversationID,
+                                                    messageID: message.id, documentID: document.id,
+                                                    field: .documentName)
+                let nameFolded = cache.foldedText(document.name, key: nameKey)
+                if nameFolded.contains(foldedQuery: foldedQuery) {
+                    let useDocumentText = !document.text.isEmpty
+                    let source = useDocumentText ? document.text : document.name
+                    let folded: HistoryFoldedText
+                    if useDocumentText {
+                        let documentKey = HistorySearchCacheKey(conversationID: conversationID,
+                                                                messageID: message.id, documentID: document.id,
+                                                                field: .documentText)
+                        folded = cache.foldedText(document.text, key: documentKey)
+                    } else {
+                        folded = nameFolded
+                    }
+                    return HistorySearchMatch(
+                        conversationID: conversationID,
+                        query: query,
+                        messageID: message.id,
+                        messagePosition: index + 1,
+                        messageCount: total,
+                        documentName: document.name,
+                        documentKind: document.kind,
+                        excerpt: HistorySearchText.excerpt(from: source, foldedQuery: foldedQuery, folded: folded)
+                    )
+                }
+            }
+        }
+        if titleMatches {
+            return HistorySearchMatch(conversationID: conversationID, query: query, messageID: nil,
+                                      messagePosition: nil, messageCount: total, documentName: nil,
+                                      documentKind: nil, excerpt: "")
+        }
+        return nil
     }
 }
 
@@ -117,6 +425,7 @@ struct HistoryView: View {
     @State private var folderToDelete: ConversationFolder?
     @State private var movingSelection: HistoryMoveSelection?
     @State private var menu = HistoryMenuSnapshot()
+    @State private var searchCache = HistorySearchCache()
     @State private var autoSortCoordinator: AutoSortCoordinator?
     @State private var showingAutoSortPlan = false
 
@@ -169,10 +478,13 @@ struct HistoryView: View {
                         .listRowBackground(Palette.surface)
                         .listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14))
                     }
+                    if !(menu.isSearching && menu.matchingCount == 0) {
                     Section {
                         ForEach(menu.folderEntries) { entry in
                             HistoryMenuEntryRow(entry: entry, selecting: selecting, selectedIDs: selectedIDs,
-                                                searching: menu.isSearching, action: handle)
+                                                searching: menu.isSearching, searchQuery: menu.queryText,
+                                                searchMatch: entry.conversationID.flatMap { menu.match(for: $0) },
+                                                action: handle)
                                 .listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14))
                                 .listRowBackground(entry.conversationID == store.data.selectedConversationID
                                                    && entry.conversationID != nil ? Palette.userBubble : Palette.surface)
@@ -206,6 +518,8 @@ struct HistoryView: View {
                                                        showsDraft: HistoryMenuSnapshot.showsDraftBadge(
                                                            inFolder: false, searching: menu.isSearching,
                                                            hasDraft: store.hasDraft(for: conversation.id)),
+                                                       searchQuery: menu.queryText,
+                                                       searchMatch: menu.match(for: conversation.id),
                                                        action: handle)
                                     .listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14))
                                     .listRowBackground(conversation.id == store.data.selectedConversationID
@@ -219,16 +533,20 @@ struct HistoryView: View {
                             }
                         }
                     }
+                    } else {
+                        Section {
+                            HistoryEmptySearchState(query: menu.queryText)
+                                .listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14))
+                                .listRowBackground(Palette.historyBackground)
+                                .listRowSeparator(.hidden)
+                        }
+                    }
                     if let autoSort = autoSortCoordinator, case .applied(let count) = autoSort.state {
                         Section {
                             AutoSortUndoBanner(appliedCount: count, onUndo: autoSort.undo)
                                 .listRowInsets(EdgeInsets())
                                 .listRowBackground(Palette.historyBackground)
                         }
-                    }
-                    if menu.isSearching && menu.matchingCount == 0 {
-                        Text("Aucun résultat.").foregroundStyle(Palette.muted)
-                            .listRowBackground(Palette.historyBackground)
                     }
                 }
                 .listStyle(.insetGrouped)
@@ -332,7 +650,8 @@ struct HistoryView: View {
         let data = data ?? store.data
         menu = HistoryMenuSnapshot(folders: data.folders ?? [], conversations: data.conversations,
                                    search: search, expandedFolderIDs: expandedFolderIDs,
-                                   recentsExpanded: store.recentConversationsExpanded)
+                                   recentsExpanded: store.recentConversationsExpanded,
+                                   cache: searchCache)
         // Collapsing a group must never leave hidden chats selected for a bulk action.
         selectedIDs.formIntersection(menu.visibleConversationIDs)
     }
@@ -343,6 +662,8 @@ struct HistoryView: View {
             if selecting {
                 if selectedIDs.contains(conversation.id) { selectedIDs.remove(conversation.id) }
                 else { selectedIDs.insert(conversation.id) }
+            } else if let match = menu.match(for: conversation.id), let messageID = match.messageID {
+                leaveEphemeral(.openConversationAtMessage(conversation, messageID: messageID, query: match.query))
             } else {
                 leaveEphemeral(.openConversation(conversation))
             }
@@ -432,7 +753,7 @@ private struct HistorySearchBar: View {
             TextField("Rechercher", text: $search)
                 .focused(focused).autocorrectionDisabled().submitLabel(.search)
                 .onSubmit { focused.wrappedValue = false }
-                .accessibilityLabel("Rechercher dans les conversations")
+                .accessibilityLabel("Rechercher dans les conversations et documents joints")
                 .accessibilityIdentifier("history.search")
             if !search.isEmpty {
                 Button { search = "" } label: {
@@ -511,6 +832,8 @@ private struct HistoryMenuEntryRow: View {
     let selecting: Bool
     let selectedIDs: Set<UUID>
     let searching: Bool
+    let searchQuery: String
+    let searchMatch: HistorySearchMatch?
     let action: (HistoryMenuAction) -> Void
 
     var body: some View {
@@ -526,7 +849,7 @@ private struct HistoryMenuEntryRow: View {
             case .conversation(let conversation):
                 HistoryConversationRow(conversation: conversation, inFolder: true, selecting: selecting,
                                        isSelected: selectedIDs.contains(conversation.id), showsDraft: false,
-                                       action: action)
+                                       searchQuery: searchQuery, searchMatch: searchMatch, action: action)
             }
         }
     }
@@ -628,6 +951,8 @@ private struct HistoryConversationRow: View {
     let selecting: Bool
     let isSelected: Bool
     let showsDraft: Bool
+    let searchQuery: String
+    let searchMatch: HistorySearchMatch?
     let action: (HistoryMenuAction) -> Void
 
     var body: some View {
@@ -638,8 +963,27 @@ private struct HistoryConversationRow: View {
                         .foregroundStyle(Palette.accent)
                 }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(conversation.title).font(.body).foregroundStyle(Palette.ink)
+                    Text(HistorySearchText.highlightedText(conversation.title, query: searchQuery))
+                        .font(.body).foregroundStyle(Palette.ink)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    if let match = searchMatch, !searchQuery.isEmpty {
+                        if let documentName = match.documentName, let documentKind = match.documentKind {
+                            resultDocumentChip(name: documentName, kind: documentKind)
+                        }
+                        if !match.excerpt.isEmpty {
+                            Text(HistorySearchText.highlightedText(match.excerpt, query: searchQuery))
+                                .font(.footnote)
+                                .foregroundStyle(Palette.ink.opacity(0.8))
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("history.result.excerpt.\(conversation.id.uuidString)")
+                        }
+                        Text(resultMeta(match))
+                            .font(.caption2)
+                            .foregroundStyle(Palette.muted)
+                            .lineLimit(1)
+                            .accessibilityIdentifier("history.result.meta.\(conversation.id.uuidString)")
+                    }
                     if let parentID = conversation.parentConversationID,
                        let parent = store.data.conversations.first(where: { $0.id == parentID }) {
                         Label("À partir de « \(parent.title) »", systemImage: "link")
@@ -681,8 +1025,77 @@ private struct HistoryConversationRow: View {
             }
         }
     }
+
+    private func resultDocumentChip(name: String, kind: DocumentKind) -> some View {
+        HStack(spacing: 6) {
+            Text(kind.badge)
+                .font(.system(size: 9, weight: .bold))
+                .tracking(0.2)
+                .foregroundStyle(Palette.background)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 3)
+                .background(Palette.ink, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .accessibilityHidden(true)
+            Text(HistorySearchText.highlightedText(name, query: searchQuery))
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .padding(.leading, 4)
+        .padding(.trailing, 8)
+        .padding(.vertical, 4)
+        .background(Palette.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(Palette.border, lineWidth: Palette.separatorWidth)
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Document joint : \(name)")
+        .accessibilityIdentifier("history.result.document.\(conversation.id.uuidString)")
+    }
+
+    private static let resultDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "fr_FR")
+        formatter.dateFormat = "d MMMM"
+        return formatter
+    }()
+
+    private func resultMeta(_ match: HistorySearchMatch) -> String {
+        let date = Self.resultDateFormatter.string(from: conversation.updatedAt)
+        return "\(match.positionLabel) · \(date)"
+    }
 }
 
+private struct HistoryEmptySearchState: View {
+    let query: String
+
+    var body: some View {
+        VStack(spacing: 9) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(Palette.muted)
+                .frame(width: 48, height: 48)
+                .background(Palette.surface, in: Circle())
+                .accessibilityHidden(true)
+            Text("Aucun résultat.")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Palette.ink)
+            Text("Aucune conversation ni pièce jointe ne contient « \(query) ».")
+                .font(.footnote)
+                .foregroundStyle(Palette.muted)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 88)
+        .padding(.horizontal, 24)
+        .padding(.bottom, 24)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("history.emptySearch")
+    }
+}
 
 private struct HistoryFolderEditor: Identifiable {
     let id = UUID()

@@ -264,6 +264,7 @@ enum PendingEphemeralExitAction: Equatable {
     case leaveToEmpty
     case startNewEphemeral
     case openConversation(Conversation)
+    case openConversationAtMessage(Conversation, messageID: UUID, query: String)
     case openQuickControl(personaID: UUID?, preloadLocalModel: Bool)
 }
 
@@ -315,6 +316,8 @@ final class AppStore: ObservableObject {
     @Published private var ephemeralDraftImages: [ImageAttachment] = []
     @Published private var ephemeralDraftDocuments: [DocumentAttachment] = []
     @Published var pendingEphemeralExit: PendingEphemeralExitAction?
+    /// Résultat de recherche d’historique à ouvrir et à mettre en évidence quelques secondes.
+    @Published private(set) var messageSearchFocus: MessageSearchFocus?
     var hasEphemeralMessages: Bool { isEphemeralMode && !(ephemeralConversation?.messages.isEmpty ?? true) }
     @Published private(set) var isGenerating = false
     @Published private(set) var deviceConditions = DeviceConditionSnapshot.nominal
@@ -3391,6 +3394,7 @@ final class AppStore: ObservableObject {
         resetModelLoading()
         stop(reason: .conversationChanged)
         pendingEphemeralExit = nil
+        messageSearchFocus = nil
         if !isEphemeralMode { ephemeralSavedConversationID = data.selectedConversationID }
         isEphemeralMode = true
         ephemeralSessionID = UUID()
@@ -3497,6 +3501,10 @@ final class AppStore: ObservableObject {
             case .openConversation(let conversation):
                 selectConversation(conversation)
                 return nil
+            case .openConversationAtMessage(let conversation, let messageID, let query):
+                selectConversation(conversation)
+                focusOnMessage(conversationID: conversation.id, messageID: messageID, query: query)
+                return nil
             case .openQuickControl(let personaID, let preloadLocalModel):
                 return openQuickControlNow(personaID: personaID, preloadLocalModel: preloadLocalModel)
             }
@@ -3511,13 +3519,24 @@ final class AppStore: ObservableObject {
         case .openConversation(let conversation):
             selectConversation(conversation)
             return nil
+        case .openConversationAtMessage(let conversation, let messageID, let query):
+            selectConversation(conversation)
+            focusOnMessage(conversationID: conversation.id, messageID: messageID, query: query)
+            return nil
         case .openQuickControl(let personaID, let preloadLocalModel):
             return openQuickControlNow(personaID: personaID, preloadLocalModel: preloadLocalModel)
         }
     }
 
+    /// Ouvre la conversation déjà sélectionnée sur un message trouvé et rejoue sa mise en évidence.
+    func focusOnMessage(conversationID: UUID, messageID: UUID, query: String) {
+        messageSearchFocus = MessageSearchFocus(conversationID: conversationID,
+                                                messageID: messageID, query: query)
+    }
+
     private func clearEphemeralState() {
         pendingEphemeralExit = nil
+        messageSearchFocus = nil
         isEphemeralMode = false
         ephemeralSessionID = nil
         ephemeralConversation = nil
