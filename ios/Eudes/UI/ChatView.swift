@@ -44,6 +44,7 @@ struct ChatView: View {
     @State private var showBranchSheet = false
 
     @State private var showPasteHelp = false
+    @State private var showMemorySheet = false
     @State private var importingImages = false
     @StateObject private var clipboardPreview = ClipboardImagePreview()
     @State private var followsLatest = true
@@ -235,6 +236,10 @@ struct ChatView: View {
         }
         .sheet(isPresented: $showCreatePersona) {
             PersonaEditorView(persona: PersonasSettingsView.makeNewDraft(), isNew: true, activateOnSave: true)
+        }
+        .sheet(isPresented: $showMemorySheet) {
+            MemoryFactsSheet()
+                .environmentObject(store)
         }
         .sheet(isPresented: $showKeyboardIntroduction, onDismiss: {
             // Restore the deliberate first focus without triggering the demo again.
@@ -1009,6 +1014,7 @@ struct ChatView: View {
                                                 disabled: store.isGenerating || store.isPreparingSend)
                     }
                     Spacer(minLength: 8)
+                    MemoryComposerButton(showMemorySheet: $showMemorySheet)
                     Button {
                         let current = draft
                         guard !current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
