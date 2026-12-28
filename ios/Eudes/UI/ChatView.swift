@@ -657,6 +657,7 @@ struct ChatView: View {
         return HistorySearchText.excerpt(from: source, query: trimmed)
     }
 
+    @ViewBuilder
     private var composer: some View {
         if store.isPersonaAutoComposerHidden, let persona = store.activePersona {
             personaAutoExecuteZone(persona: persona)
