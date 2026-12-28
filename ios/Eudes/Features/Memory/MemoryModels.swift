@@ -87,13 +87,9 @@ enum MemoryService {
 
     /// Calcule l'embedding d'un texte via NLEmbedding (français).
     static func embed(_ text: String) -> [Double]? {
-        guard let embedding = try? NLEmbedding.sentenceEmbedding(for: text, language: .french) else {
+        guard let embedding = NLEmbedding.sentenceEmbedding(for: .french),
+              let vector = embedding.vector(for: text) else {
             return nil
-        }
-        let dimension = embedding.dimension
-        var vector = [Double](repeating: 0, count: dimension)
-        for i in 0..<dimension {
-            vector[i] = embedding[i]
         }
         return vector
     }

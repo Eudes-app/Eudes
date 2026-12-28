@@ -508,15 +508,21 @@ final class AppStore: ObservableObject {
 
     /// Envoie une requête d'extraction au modèle actif et retourne la réponse texte.
     private func sendMemoryExtractionRequest(_ prompt: String) async throws -> String {
-        // Construit un message temporaire pour l'extraction.
-        let request = ChatRequest(messages: [ChatMessage(role: .user, text: prompt)], model: currentModel)
-        // Utilise le client approprié selon le serveur sélectionné.
-        let client = activeClient()
+        guard let profile = selectedServer, !currentModel.isEmpty else { throw EudesError.noModel }
+        let key = try credential(for: profile)
         var collected = ""
-        let stream = try await client.streamChat(request: request, server: selectedServer, apiKey: nil)
-        for try await chunk in stream {
-            collected += chunk
-        }
+        var oversized = false
+        try await engine(for: profile).stream(profile: profile, key: key, model: currentModel,
+            messages: [ChatMessage(role: .user, text: prompt)],
+            systemPrompt: "", temperature: 0, maxTokens: 1024) { chunk in
+                guard !oversized else { return }
+                collected = chunk
+                if collected.utf8.count > 16_384 {
+                    oversized = true
+                    collected = ""
+                }
+            }
+        guard !oversized else { throw EudesError.responseTooLarge }
         return collected
     }
 
