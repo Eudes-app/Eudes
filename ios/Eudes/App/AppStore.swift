@@ -2148,7 +2148,7 @@ final class AppStore: ObservableObject {
         chatWebSearchMode = ChatWebSearchMode(rawValue: defaults.string(forKey: "chatWebSearchMode") ?? "") ?? .perConversation
         voiceWebSearchMode = VoiceWebSearchMode(rawValue: defaults.string(forKey: "voiceWebSearchMode") ?? "") ?? .disabled
         webSearchMasterEnabled = defaults.object(forKey: webSearchMasterEnabledKey) as? Bool ?? true
-        memoryState.enabled = defaults.object(forKey: memoryEnabledKey) as? Bool ?? false
+        memoryState = MemoryState(enabled: defaults.object(forKey: memoryEnabledKey) as? Bool ?? false)
         webToolCallLimit = WebResearchBudget.selected(defaults: defaults)
         liquidGlassEnabled = defaults.object(forKey: "liquidGlassEnabled") as? Bool ?? true
         automaticKeyboard = defaults.bool(forKey: "automaticConversationKeyboard")
