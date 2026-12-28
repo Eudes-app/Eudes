@@ -969,10 +969,29 @@ private struct PrivacySettingsView: View {
                         }
                     }
                     .accessibilityIdentifier("privacy.memoryTokenWarning")
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(store.memoryExtractionStatusText)
+                            .font(.caption)
+                            .foregroundStyle(Palette.muted)
+                        if store.isExtractingMemory {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                Text("Extraction locale en cours…")
+                                    .font(.caption)
+                            }
+                        }
+                        if let error = store.memoryExtractionError {
+                            Text(error)
+                                .font(.caption)
+                                .foregroundStyle(Palette.warningText)
+                        }
+                    }
+                    .accessibilityIdentifier("privacy.memoryExtractionStatus")
                 }
             } header: { Text("Mémoire long terme") }
             footer: {
-                Text("Les faits mémorisés sont extraits localement à la fin de chaque conversation et injectés dans les nouvelles. Stockage 100 % local dans EudesPrivate/memory.json, exclu des sauvegardes. OFF = aucune extraction, aucune injection, icône masquée partout. Mode éphémère : aucune extraction ni injection.")
+                Text("Les faits sont extraits sur cet iPhone lors de la création d’un nouveau fil ou du changement de conversation, puis injectés dans les nouvelles. Aucun client réseau ni téléchargement automatique n’est utilisé pour l’extraction. Stockage local dans EudesPrivate/memory.json, exclu des sauvegardes. OFF = aucune extraction, aucune injection, icône masquée partout. Mode éphémère : aucune extraction ni injection.")
             }
             .listRowBackground(Palette.surface)
             .listRowSeparatorTint(Palette.border)
@@ -998,3 +1017,4 @@ private struct PrivacySettingsView: View {
         }
     }
 }
+

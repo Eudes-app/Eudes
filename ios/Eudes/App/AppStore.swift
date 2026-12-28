@@ -330,10 +330,48 @@ final class AppStore: ObservableObject {
     private let webSearchMasterEnabledKey = "webSearchMasterEnabled"
     private let webSearchEngineNoticeKey = "webSearchEngineNoticeSeenV1"
 
-    // MARK: - Mémoire long terme (issue #193)
+    // MARK: - Mémoire long terme (issues #193 et #241)
     @Published private(set) var memoryState: MemoryState = MemoryState()
+    @Published private(set) var isExtractingMemory = false
+    @Published private(set) var memoryExtractionError: String?
     private var memoryStorage: MemoryStorage?
+    private var memoryExtractionTask: Task<Void, Never>?
     private let memoryEnabledKey = "memoryLongTermEnabled"
+
+    private var compatibleInstalledLocalModels: [LocalModelCatalog.Model] {
+        LocalModelCatalog.models.filter { model in
+            isLocalModelInstalled(model) && model.compatibility().isSupported
+        }
+    }
+
+    private var memoryExtractionTarget: MemoryExtractionTarget? {
+        MemoryExtractionRouter.target(
+            activeProfile: selectedServer,
+            activeModel: currentModel,
+            appleAvailable: appleStatus == .available,
+            preferredLocalModelID: data.localModelID,
+            compatibleInstalledModels: compatibleInstalledLocalModels
+        )
+    }
+
+    var memoryExtractionEngineName: String? { memoryExtractionTarget?.displayName }
+
+    var canExtractMemory: Bool {
+        let hasCompleteMessage = current?.messages.contains { $0.state == .complete } ?? false
+        return memoryState.enabled && !isEphemeralMode && hasCompleteMessage
+            && !isGenerating && !isPreparingSend && !isExtractingMemory
+            && memoryExtractionTarget != nil
+    }
+
+    var memoryExtractionStatusText: String {
+        guard memoryState.enabled else { return "Mémoire désactivée : aucune extraction." }
+        guard !isEphemeralMode else { return "Mode éphémère : aucune extraction." }
+        if let memoryExtractionTarget {
+            return "Extraction sur cet iPhone avec \(memoryExtractionTarget.displayName). Aucun envoi réseau ni téléchargement automatique."
+        }
+        return "Extraction indisponible : active Apple Intelligence ou installe un modèle GGUF compatible. Aucun envoi réseau ne sera effectué."
+    }
+
     var memoryEnabled: Bool {
         get { memoryState.enabled }
         set { setMemoryEnabled(newValue) }
@@ -443,7 +481,12 @@ final class AppStore: ObservableObject {
     /// Active ou désactive la mémoire long terme. Persiste dans UserDefaults + memory.json.
     func setMemoryEnabled(_ enabled: Bool) {
         guard enabled != memoryState.enabled else { return }
+        if !enabled {
+            memoryExtractionTask?.cancel()
+            memoryExtractionTask = nil
+        }
         memoryState.enabled = enabled
+        memoryExtractionError = nil
         defaults.set(enabled, forKey: memoryEnabledKey)
         persistMemory()
     }
@@ -479,54 +522,186 @@ final class AppStore: ObservableObject {
         }
     }
 
-    /// Extrait des faits de la conversation courante via le modèle actif.
+    /// Lance une extraction manuelle dans une tâche suivie, annulable si l'app passe en arrière-plan.
+    func startManualMemoryExtraction() {
+        guard let current else { return }
+        let target = memoryExtractionTarget
+        let sourceIsEphemeral = isEphemeralMode
+        let previousTask = memoryExtractionTask
+        previousTask?.cancel()
+        memoryExtractionTask = Task { [weak self] in
+            if let previousTask { await previousTask.value }
+            await self?.extractMemory(from: current, automatic: false, target: target,
+                                      sourceIsEphemeral: sourceIsEphemeral)
+        }
+    }
+
+    /// Conserve l'API async pour les appelants existants.
     func extractMemoryFromCurrentConversation() async {
-        guard memoryState.enabled, !isEphemeralMode else { return }
-        guard let conversation = current, !conversation.messages.isEmpty else { return }
-        let conversationText = conversation.messages.prefix(20).map { "\($0.role == .user ? "Utilisateur" : "Assistant"): \($0.text)" }.joined(separator: "\n")
-        let prompt = MemoryService.extractionPrompt(conversationText: conversationText)
-        // Utilise le client du modèle actuel pour l'extraction.
+        guard let current else { return }
+        await extractMemory(from: current, automatic: false, target: memoryExtractionTarget,
+                            sourceIsEphemeral: isEphemeralMode)
+    }
+
+    /// Extrait uniquement avec une cible réellement locale, sans client réseau.
+    /// - Parameter automatic: une extraction automatique ne touche jamais au bandeau de notice.
+    private func extractMemory(from conversation: Conversation, automatic: Bool,
+                               target: MemoryExtractionTarget?,
+                               sourceIsEphemeral: Bool = false) async {
+        guard !Task.isCancelled, applicationIsActive(), !sourceIsEphemeral else { return }
+        guard memoryState.enabled, !isEphemeralMode, !isGenerating, !isPreparingSend, !isExtractingMemory else {
+            return
+        }
+        if automatic {
+            guard data.conversations.contains(where: { $0.id == conversation.id }) else { return }
+        }
+
+        let completeMessages = conversation.messages.filter { $0.state == .complete }
+        guard let latestMessage = completeMessages.last else { return }
+        if automatic, memoryState.extractionCursor(for: conversation.id) == latestMessage.id.uuidString {
+            return
+        }
+        guard let target else {
+            let message = MemoryExtractionError.noLocalModel.errorDescription
+                ?? "Aucun modèle local compatible n’est disponible."
+            memoryExtractionError = message
+            if !automatic { notice = message }
+            return
+        }
+
+        let conversationText = MemoryService.boundedConversationText(from: completeMessages)
+        guard !conversationText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+
+        isExtractingMemory = true
+        memoryExtractionError = nil
+        defer { isExtractingMemory = false }
+
         do {
-            let response = try await sendMemoryExtractionRequest(prompt)
-            let newFacts = MemoryService.parseExtraction(response)
-            guard !newFacts.isEmpty else { return }
-            // Fusionne en évitant les doublons (similarité > 0.9 sur le texte).
-            for newFact in newFacts {
-                let isDuplicate = memoryState.facts.contains { existing in
-                    if let e1 = existing.embedding, let e2 = newFact.embedding {
-                        return MemoryService.cosineSimilarity(e1, e2) > 0.9
-                    }
-                    return existing.text.lowercased() == newFact.text.lowercased()
+            let prompt = MemoryService.extractionPrompt(conversationText: conversationText)
+            let response = try await sendMemoryExtractionRequest(prompt, target: target)
+            guard let extractionResult = MemoryService.extractionResult(from: response) else {
+                throw MemoryExtractionError.invalidResponse
+            }
+            let extractedFacts = await Task.detached(priority: .utility) {
+                MemoryService.parseExtraction(extractionResult)
+            }.value
+            try Task.checkCancellation()
+
+            // Les conditions peuvent avoir changé pendant les await du modèle local.
+            guard memoryState.enabled, !isEphemeralMode, !sourceIsEphemeral,
+                  !isGenerating, !isPreparingSend, applicationIsActive() else { return }
+            if automatic {
+                guard data.conversations.contains(where: { $0.id == conversation.id }) else { return }
+            }
+
+            let previousState = memoryState
+            var addedCount = 0
+            for newFact in extractedFacts {
+                let duplicate = memoryState.facts.contains { existing in
+                    MemoryService.factsAreDuplicates(existing, newFact)
                 }
-                if !isDuplicate {
-                    memoryState.facts.append(newFact)
+                guard !duplicate else { continue }
+                memoryState.facts.append(newFact)
+                addedCount += 1
+            }
+
+            // Le curseur avance même sans nouveau fait : les mêmes messages ne seront
+            // pas réextraits à chaque ouverture. Il est restauré si la sauvegarde échoue.
+            memoryState.setExtractionCursor(latestMessage.id, for: conversation.id)
+            memoryState.enforceLimit()
+            guard persistMemory() else {
+                memoryState = previousState
+                throw MemoryExtractionError.persistenceFailed
+            }
+
+            if !automatic {
+                if addedCount == 0 {
+                    notice = "Aucun nouveau fait durable trouvé avec \(target.displayName)."
+                } else {
+                    let plural = addedCount > 1 ? "s" : ""
+                    notice = "\(addedCount) fait\(plural) extrait\(plural) sur cet iPhone avec \(target.displayName)."
                 }
             }
-            memoryState.enforceLimit()
-            persistMemory()
         } catch {
+            if error is CancellationError { return }
+            let message = error.localizedDescription
+            memoryExtractionError = message
+            if !automatic { notice = "Extraction locale impossible : \(message)" }
             DiagnosticLog.record(error, context: "extraction mémoire long terme")
         }
     }
 
-    /// Envoie une requête d'extraction au modèle actif et retourne la réponse texte.
-    private func sendMemoryExtractionRequest(_ prompt: String) async throws -> String {
-        guard let profile = selectedServer, !currentModel.isEmpty else { throw EudesError.noModel }
-        let key = try credential(for: profile)
+    /// Envoie la requête au moteur actif ou au repli local, jamais à une API distante.
+    private func sendMemoryExtractionRequest(
+        _ prompt: String,
+        target: MemoryExtractionTarget
+    ) async throws -> String {
+        guard !target.model.isEmpty else { throw MemoryExtractionError.noLocalModel }
+        let localEngine: any EudesAPIClient
+        if target.profile.isApple {
+            localEngine = appleClient
+        } else if target.profile.isLocalLFM {
+            localEngine = localModelClient
+        } else {
+            throw MemoryExtractionError.remoteProfileNotAllowed
+        }
+
+        // Le moteur local n'authentifie pas de requête : aucune credential distante
+        // n'est lue ni transmise, et la clé reste volontairement vide.
+        try Task.checkCancellation()
+        guard applicationIsActive() else { throw CancellationError() }
         var collected = ""
         var oversized = false
-        try await engine(for: profile).stream(profile: profile, key: key, model: currentModel,
+        try await localEngine.stream(
+            profile: target.profile,
+            key: "",
+            model: target.model,
             messages: [ChatMessage(role: .user, text: prompt)],
-            systemPrompt: "", temperature: 0, maxTokens: 1024) { chunk in
-                guard !oversized else { return }
-                collected = chunk
-                if collected.utf8.count > 16_384 {
-                    oversized = true
-                    collected = ""
-                }
+            systemPrompt: "",
+            temperature: 0,
+            maxTokens: MemoryService.extractionMaxTokens
+        ) { chunk in
+            // Les clients Eudes transmettent un snapshot cumulatif, pas un delta.
+            guard !oversized else { return }
+            collected = chunk
+            if collected.utf8.count > MemoryService.extractionResponseUTF8Limit {
+                oversized = true
+                collected = ""
             }
-        guard !oversized else { throw EudesError.responseTooLarge }
+        }
+        try Task.checkCancellation()
+        guard !oversized else { throw MemoryExtractionError.responseTooLarge }
+        guard !collected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw MemoryExtractionError.emptyResponse
+        }
         return collected
+    }
+
+    /// Programme l'extraction uniquement lors d'une ouverture ou d'un changement
+    /// explicite de conversation. Aucun timer ni observateur en arrière-plan.
+    private func scheduleAutomaticMemoryExtraction(for conversation: Conversation?,
+                                                    target: MemoryExtractionTarget?,
+                                                    sourceIsEphemeral: Bool) {
+        guard let conversation,
+              !sourceIsEphemeral,
+              memoryState.enabled,
+              !isEphemeralMode,
+              !isGenerating,
+              !isPreparingSend,
+              !isExtractingMemory,
+              applicationIsActive() else { return }
+
+        let completeMessages = conversation.messages.filter { $0.state == .complete }
+        guard let latestMessage = completeMessages.last else { return }
+        guard memoryState.extractionCursor(for: conversation.id) != latestMessage.id.uuidString else {
+            return
+        }
+
+        memoryExtractionTask?.cancel()
+        memoryExtractionTask = Task { [weak self] in
+            await self?.extractMemory(from: conversation, automatic: true, target: target,
+                                      sourceIsEphemeral: sourceIsEphemeral)
+        }
     }
 
     /// Retourne le bloc de mémoire à injecter dans le system prompt pour une question donnée.
@@ -1581,6 +1756,10 @@ final class AppStore: ObservableObject {
     }
 
     func sceneChanged(_ phase: ScenePhase) {
+        if phase != .active {
+            memoryExtractionTask?.cancel()
+            memoryExtractionTask = nil
+        }
         // Local GPU work must pause whenever the app loses the foreground,
         // including transient system sheets; other transports retain their policy.
         if phase != .active || startupError == nil { saveNow() }
@@ -3230,6 +3409,9 @@ final class AppStore: ObservableObject {
     }
 
     func newConversation() {
+        let previousConversation = current
+        let previousMemoryTarget = memoryExtractionTarget
+        let previousWasEphemeral = isEphemeralMode
         stashComposerDraft()
         restoredDraft = nil
         composerEntryID = UUID()
@@ -3244,6 +3426,8 @@ final class AppStore: ObservableObject {
         personaModelOverridden = false
         refreshAppleAvailability()
         _ = persist()
+        scheduleAutomaticMemoryExtraction(for: previousConversation, target: previousMemoryTarget,
+                                          sourceIsEphemeral: previousWasEphemeral)
     }
 
     /// Point d’entrée des contrôles rapides iOS 18+ (Centre de contrôle, Écran verrouillé, Bouton Action).
@@ -3328,6 +3512,9 @@ final class AppStore: ObservableObject {
     }
 
     func selectConversation(_ conversation: Conversation) {
+        let previousConversation = current
+        let previousMemoryTarget = memoryExtractionTarget
+        let previousWasEphemeral = isEphemeralMode
         stashComposerDraft()
         let restored = conversationDrafts[conversation.id] ?? ""
         restoredDraft = nil
@@ -3349,6 +3536,8 @@ final class AppStore: ObservableObject {
         personaModelOverridden = false
         _ = persist()
         resumeLocalAfterForegroundReturn()
+        scheduleAutomaticMemoryExtraction(for: previousConversation, target: previousMemoryTarget,
+                                          sourceIsEphemeral: previousWasEphemeral)
     }
 
     /// Crée une branche légère à partir d'un message de la conversation courante (issue #208).
@@ -4814,4 +5003,5 @@ final class LAContextAuthenticator: BiometricAuthenticating {
         }
     }
 }
+
 
