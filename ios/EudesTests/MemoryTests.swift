@@ -1,8 +1,37 @@
 import XCTest
 @testable import Eudes
 
-/// Tests de la mémoire long terme (issue #193).
+/// Tests de la mémoire long terme (issues #193 et #241).
+@MainActor
 final class MemoryTests: XCTestCase {
+
+    private func makeExtractionStore(data: AppData,
+                                     remote: MemoryClientFixture,
+                                     apple: MemoryClientFixture) throws -> (store: AppStore, directory: URL, suite: String, defaults: UserDefaults) {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("eudes.memory.\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let suite = "eudes.memory.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.set(true, forKey: "memoryLongTermEnabled")
+        try PrivateStorage(directory: directory).save(data)
+        let store = AppStore(
+            storageDirectory: directory,
+            defaults: defaults,
+            client: remote,
+            appleClient: apple,
+            appleAvailability: { .available },
+            appleContextLimits: { ModelLimits() },
+            readKey: { _ in "" },
+            applicationIsActive: { true },
+            isLocalModelInstalled: { _ in false }
+        )
+        return (store, directory, suite, defaults)
+    }
+
+    private func cleanUpExtractionStore(_ fixture: (store: AppStore, directory: URL, suite: String, defaults: UserDefaults)) {
+        try? FileManager.default.removeItem(at: fixture.directory)
+        fixture.defaults.removePersistentDomain(forName: fixture.suite)
+    }
 
     // MARK: - Sérialisation memory.json
 
@@ -21,7 +50,7 @@ final class MemoryTests: XCTestCase {
         XCTAssertEqual(decoded.facts.count, 2)
         XCTAssertEqual(decoded.facts[0].text, "Préfère les réponses courtes")
         XCTAssertEqual(decoded.facts[1].category, .context)
-        XCTAssertEqual(decoded.schemaVersion, 1)
+        XCTAssertEqual(decoded.schemaVersion, MemoryState.currentSchemaVersion)
     }
 
     func testMemoryStorageSaveLoad() throws {
@@ -74,13 +103,17 @@ final class MemoryTests: XCTestCase {
     }
 
     func testParseExtractionInvalidJSON() {
-        let facts = MemoryService.parseExtraction("pas du JSON du tout")
+        let response = "pas du JSON du tout"
+        let facts = MemoryService.parseExtraction(response)
         XCTAssertEqual(facts.count, 0)
+        XCTAssertNil(MemoryService.extractionResult(from: response))
     }
 
     func testParseExtractionEmptyFacts() {
-        let facts = MemoryService.parseExtraction(#"{"facts": []}"#)
+        let response = #"{"facts": []}"#
+        let facts = MemoryService.parseExtraction(response)
         XCTAssertEqual(facts.count, 0)
+        XCTAssertNotNil(MemoryService.extractionResult(from: response))
     }
 
     // MARK: - Cosinus
@@ -174,4 +207,195 @@ final class MemoryTests: XCTestCase {
         let fact2 = MemoryFact(text: "Test", category: .other, confidence: -0.5)
         XCTAssertEqual(fact2.confidence, 0.0)
     }
+
+    // MARK: - Extraction strictement locale (issue #241)
+
+    func testVersionOneMemoryMigratesWithoutLosingFacts() throws {
+        var original = MemoryState(enabled: true, hasSeenTokenWarning: true,
+                                   facts: [MemoryFact(text: "Fait existant", category: .context)])
+        original.extractionCursors = ["ancien-fil": "ancien-message"]
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any])
+        object["schemaVersion"] = 1
+        object.removeValue(forKey: "extractionCursors")
+
+        let decoded = try JSONDecoder().decode(MemoryState.self, from: JSONSerialization.data(withJSONObject: object))
+
+        XCTAssertEqual(decoded.schemaVersion, 2)
+        XCTAssertTrue(decoded.enabled)
+        XCTAssertTrue(decoded.hasSeenTokenWarning)
+        XCTAssertEqual(decoded.facts.map(\.text), ["Fait existant"])
+        XCTAssertTrue(decoded.extractionCursors.isEmpty)
+    }
+
+    func testExtractionCursorRoundTrip() throws {
+        let conversationID = UUID()
+        let messageID = UUID()
+        var state = MemoryState()
+        state.setExtractionCursor(messageID, for: conversationID)
+
+        let decoded = try JSONDecoder().decode(MemoryState.self, from: JSONEncoder().encode(state))
+
+        XCTAssertEqual(decoded.extractionCursor(for: conversationID), messageID.uuidString)
+        XCTAssertEqual(decoded.schemaVersion, 2)
+    }
+
+    func testRouterUsesActiveCompatibleLocalModelBeforeApple() {
+        var profile = ServerProfile.lfmText
+        profile.model = LocalModelCatalog.text.id
+
+        let target = MemoryExtractionRouter.target(
+            activeProfile: profile,
+            activeModel: LocalModelCatalog.text.id,
+            appleAvailable: true,
+            preferredLocalModelID: nil,
+            compatibleInstalledModels: [LocalModelCatalog.text]
+        )
+
+        XCTAssertEqual(target?.profile.id, profile.id)
+        XCTAssertEqual(target?.model, LocalModelCatalog.text.id)
+        XCTAssertTrue(target?.profile.isOnDevice ?? false)
+    }
+
+    func testRouterFallsBackToAppleThenPreferredGGUF() {
+        let remote = ServerProfile(name: "Fixture", baseURL: "https://example.invalid/v1", model: "remote")
+        let apple = MemoryExtractionRouter.target(
+            activeProfile: remote, activeModel: "remote", appleAvailable: true,
+            preferredLocalModelID: LocalModelCatalog.vision.id,
+            compatibleInstalledModels: [LocalModelCatalog.text, LocalModelCatalog.vision]
+        )
+        XCTAssertTrue(apple?.profile.isApple ?? false)
+
+        let gguf = MemoryExtractionRouter.target(
+            activeProfile: remote, activeModel: "remote", appleAvailable: false,
+            preferredLocalModelID: LocalModelCatalog.vision.id,
+            compatibleInstalledModels: [LocalModelCatalog.text, LocalModelCatalog.vision]
+        )
+        XCTAssertEqual(gguf?.model, LocalModelCatalog.vision.id)
+        XCTAssertTrue(gguf?.profile.isOnDevice ?? false)
+        XCTAssertFalse(gguf?.profile.isApple ?? true)
+    }
+
+    func testRouterNeverReturnsRemoteProfileAndExplainsMissingLocalModel() {
+        let remote = ServerProfile(name: "Fixture", baseURL: "https://example.invalid/v1", model: "remote")
+        let target = MemoryExtractionRouter.target(
+            activeProfile: remote, activeModel: "remote", appleAvailable: false,
+            preferredLocalModelID: nil, compatibleInstalledModels: []
+        )
+
+        XCTAssertNil(target)
+        XCTAssertNotNil(MemoryExtractionError.noLocalModel.errorDescription)
+        XCTAssertNotNil(MemoryExtractionError.remoteProfileNotAllowed.errorDescription)
+    }
+
+    func testBoundedConversationKeepsLatestCompleteMessagesAndUTF8Limit() {
+        var messages = (0..<25).map { ChatMessage(role: .user, text: "message \($0)") }
+        messages.append(ChatMessage(role: .assistant, text: "brouillon", state: .streaming))
+
+        let text = MemoryService.boundedConversationText(from: messages)
+
+        XCTAssertLessThanOrEqual(text.utf8.count, MemoryService.extractionConversationUTF8Limit)
+        XCTAssertFalse(text.contains("message 0"))
+        XCTAssertTrue(text.contains("message 24"))
+        XCTAssertFalse(text.contains("brouillon"))
+
+        let huge = MemoryService.boundedConversationText(from: [
+            ChatMessage(role: .user, text: String(repeating: "é", count: 10_000))
+        ])
+        XCTAssertLessThanOrEqual(huge.utf8.count, MemoryService.extractionConversationUTF8Limit)
+        XCTAssertFalse(huge.isEmpty)
+    }
+
+    func testDuplicateFactsUseTextAndEmbeddings() {
+        let existing = MemoryFact(text: "Préfère le français", embedding: [1, 0])
+        XCTAssertTrue(MemoryService.factsAreDuplicates(existing, MemoryFact(text: "préfère le français ")))
+        XCTAssertTrue(MemoryService.factsAreDuplicates(existing, MemoryFact(text: "Autre formulation", embedding: [1, 0])))
+        XCTAssertFalse(MemoryService.factsAreDuplicates(existing, MemoryFact(text: "Autre fait", embedding: [0, 1])))
+    }
+
+    func testManualExtractionNeverCallsRemoteClient() async throws {
+        let remote = MemoryClientFixture()
+        let apple = MemoryClientFixture()
+        let profile = ServerProfile(name: "Fixture", baseURL: "https://example.invalid/v1", model: "remote")
+        var conversation = Conversation(serverID: profile.id, model: "remote")
+        conversation.messages = [ChatMessage(role: .user, text: "Je préfère les réponses courtes")]
+        var data = AppData()
+        data.servers = [profile]
+        data.selectedServerID = profile.id
+        data.conversations = [conversation]
+        data.selectedConversationID = conversation.id
+        let fixture = try makeExtractionStore(data: data, remote: remote, apple: apple)
+        defer { cleanUpExtractionStore(fixture) }
+        let remoteBaseline = await remote.requestCount
+        let appleBaseline = await apple.requestCount
+
+        await fixture.store.extractMemoryFromCurrentConversation()
+
+        let remoteCalls = await remote.requestCount
+        let appleCalls = await apple.requestCount
+        let appleKey = await apple.lastKey
+        XCTAssertEqual(remoteCalls, remoteBaseline)
+        XCTAssertEqual(appleCalls, appleBaseline + 1)
+        XCTAssertEqual(appleKey, "")
+        XCTAssertEqual(fixture.store.memoryFactCount, 1)
+    }
+
+    func testAutomaticExtractionDoesNotReprocessCursorConversation() async throws {
+        let remote = MemoryClientFixture()
+        let apple = MemoryClientFixture()
+        let profile = ServerProfile(name: "Fixture", baseURL: "https://example.invalid/v1", model: "remote")
+        var conversation = Conversation(serverID: profile.id, model: "remote")
+        conversation.messages = [ChatMessage(role: .user, text: "Je préfère les réponses courtes")]
+        var data = AppData()
+        data.servers = [profile]
+        data.selectedServerID = profile.id
+        data.conversations = [conversation]
+        data.selectedConversationID = conversation.id
+        let fixture = try makeExtractionStore(data: data, remote: remote, apple: apple)
+        defer { cleanUpExtractionStore(fixture) }
+        let store = fixture.store
+        let appleBaseline = await apple.requestCount
+
+        store.newConversation()
+        for _ in 0..<500 {
+            let calls = await apple.requestCount
+            if calls == appleBaseline + 1 && !store.isExtractingMemory { break }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+
+        let firstCalls = await apple.requestCount
+        XCTAssertEqual(firstCalls, appleBaseline + 1)
+        XCTAssertEqual(store.memoryState.extractionCursor(for: conversation.id), conversation.messages.last?.id.uuidString)
+
+        store.selectConversation(conversation)
+        store.newConversation()
+        for _ in 0..<50 { try? await Task.sleep(nanoseconds: 10_000_000) }
+
+        let secondCalls = await apple.requestCount
+        XCTAssertEqual(secondCalls, firstCalls)
+    }
 }
+
+private actor MemoryClientFixture: EudesAPIClient {
+    private(set) var requestCount = 0
+    private(set) var lastKey: String?
+    private let response: String
+
+    init(response: String = #"{"facts":[{"text":"Préfère les réponses courtes","category":"préférence","confidence":0.9}]}"#) {
+        self.response = response
+    }
+
+    func models(profile: ServerProfile, key: String) async throws -> [String] {
+        requestCount += 1
+        lastKey = key
+        return []
+    }
+
+    func stream(profile: ServerProfile, key: String, model: String, messages: [ChatMessage],
+                systemPrompt: String, temperature: Double, maxTokens: Int?,
+                onText: @escaping @MainActor (String) -> Void) async throws {
+        requestCount += 1
+        lastKey = key
+        await onText(response)
+    }
+}
+
