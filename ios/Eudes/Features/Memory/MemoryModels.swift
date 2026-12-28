@@ -47,7 +47,7 @@ struct MemoryFact: Identifiable, Codable, Equatable, Sendable {
 }
 
 /// État complet de la mémoire long terme, persisté dans `memory.json`.
-struct MemoryState: Codable, Sendable {
+struct MemoryState: Codable, Equatable, Sendable {
     static let currentSchemaVersion = 2
 
     var schemaVersion = currentSchemaVersion
@@ -275,7 +275,13 @@ enum MemoryService {
 
     /// Sélectionne les faits les plus pertinents pour une question donnée.
     static func relevantFacts(from facts: [MemoryFact], query: String, maxCount: Int = MemoryState.maxFactsPerConversation) -> [MemoryFact] {
-        guard let queryEmbedding = embed(query) else { return [] }
+        relevantFacts(from: facts, queryEmbedding: embed(query), maxCount: maxCount)
+    }
+
+    /// Variante avec embedding fourni, pour partager le calcul et tester la sélection.
+    static func relevantFacts(from facts: [MemoryFact], queryEmbedding: [Double]?,
+                              maxCount: Int = MemoryState.maxFactsPerConversation) -> [MemoryFact] {
+        guard let queryEmbedding else { return [] }
         let scored = facts.compactMap { fact -> (MemoryFact, Double)? in
             guard let factEmbedding = fact.embedding,
                   fact.confidence >= MemoryState.confidenceThreshold else { return nil }
