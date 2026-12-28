@@ -325,6 +325,16 @@ final class AppStore: ObservableObject {
     /// `pending` quand le prompt de déclenchement va partir, `running` tant que
     /// la réponse n’est pas terminée.
     @Published private(set) var personaAutoExecuteState: PersonaAutoExecuteState = .inactive
+    @Published private(set) var temporarilyShowComposer = false
+    private var personaAutoExecuteTask: Task<Void, Never>?
+    private var personaAutoExecuteToken: UUID?
+
+    var isPersonaAutoComposerHidden: Bool {
+        guard activePersona?.autoExecuteOnly == true,
+              !temporarilyShowComposer,
+              current?.messages.isEmpty ?? true else { return false }
+        return true
+    }
     @Published private var ephemeralRoute = EphemeralRoute()
     private var ephemeralSavedConversationID: UUID?
     @Published private var ephemeralDraftImages: [ImageAttachment] = []
@@ -743,7 +753,7 @@ final class AppStore: ObservableObject {
         installedLocalModelIDs: Set<String>? = nil,
         device: DeviceProfile = .current
     ) -> Bool {
-        guard !isGenerating, !isPreparingSend else { return false }
+        guard !isGenerating, !isPreparingSend, !isCheckingSend else { return false }
         if isEphemeralMode {
             // En éphémère, le choix reste en mémoire et n'écrit ni le workspace ni les personas.
             applyPersonaSelection(id, installedLocalModelIDs: installedLocalModelIDs, device: device)
@@ -754,10 +764,12 @@ final class AppStore: ObservableObject {
         let previousEphemeralRoute = ephemeralRoute
         let previousRouting = personaRoutingState
         applyPersonaSelection(id, installedLocalModelIDs: installedLocalModelIDs, device: device)
-        return persistPersonaChange(previousData: previousData,
-                                    previousEphemeral: previousEphemeral,
-                                    previousEphemeralRoute: previousEphemeralRoute,
-                                    previousRouting: previousRouting)
+        let persisted = persistPersonaChange(previousData: previousData,
+                                             previousEphemeral: previousEphemeral,
+                                             previousEphemeralRoute: previousEphemeralRoute,
+                                             previousRouting: previousRouting)
+        if !persisted { cancelAutoExecution() }
+        return persisted
     }
 
     private func applyPersonaSelection(
@@ -765,7 +777,10 @@ final class AppStore: ObservableObject {
         installedLocalModelIDs: Set<String>? = nil,
         device: DeviceProfile = .current
     ) {
-        guard !isGenerating, !isPreparingSend else { return }
+        guard !isGenerating, !isPreparingSend, !isCheckingSend else { return }
+        let previousPersonaID = activePersona?.id
+        if previousPersonaID != id { cancelAutoExecution() }
+        temporarilyShowComposer = false
         personaFallbackNotice = nil
         personaMissingModelID = nil
         personaModelOverridden = false
@@ -809,25 +824,49 @@ final class AppStore: ObservableObject {
     /// quand la conversation courante est vierge (issue #189).
     private func triggerAutoExecutionIfNeeded(for persona: Persona) {
         guard persona.autoExecuteOnly,
+              activePersona?.id == persona.id,
               let prompt = persona.autoTriggerPrompt?.trimmingCharacters(in: .whitespacesAndNewlines),
               !prompt.isEmpty,
-              let conversation = current,
-              conversation.messages.isEmpty,
-              !isGenerating, !isPreparingSend else { return }
+              current?.messages.isEmpty ?? true,
+              personaAutoExecuteState == .inactive,
+              !isGenerating, !isPreparingSend, !isCheckingSend else { return }
+        let conversationID = current?.id
+        let token = UUID()
+        personaAutoExecuteToken = token
         personaAutoExecuteState = .pending
-        if persona.autoTriggerWebSearch { draftWebSearchEnabled = true }
-        Task { @MainActor in
-            let sent = await sendChecked(prompt)
-            if sent {
-                personaAutoExecuteState = .running
-            } else {
-                personaAutoExecuteState = .inactive
+        if canToggleConversationWebSearch {
+            webSearchEnabled = persona.autoTriggerWebSearch
+        }
+        personaAutoExecuteTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                if self.personaAutoExecuteToken == token {
+                    self.personaAutoExecuteToken = nil
+                    self.personaAutoExecuteTask = nil
+                }
             }
+            guard !Task.isCancelled,
+                  self.personaAutoExecuteToken == token,
+                  self.activePersona?.id == persona.id,
+                  self.current?.id == conversationID else { return }
+            let sent = await self.sendChecked(prompt)
+            guard !Task.isCancelled, self.personaAutoExecuteToken == token else { return }
+            // La réponse peut se terminer avant la reprise de cette tâche.
+            self.personaAutoExecuteState = sent && self.isGenerating ? .running : .inactive
         }
     }
 
-    /// Réinitialise l’état d’auto-exécution (arrêt manuel ou changement de conversation).
+    /// Réaffiche le composeur sans perdre le persona sélectionné.
+    func showComposerTemporarily() {
+        temporarilyShowComposer = true
+        if personaAutoExecuteState == .pending { cancelAutoExecution() }
+    }
+
+    /// Annule aussi l’envoi qui n’a pas encore commencé.
     func cancelAutoExecution() {
+        personaAutoExecuteToken = nil
+        personaAutoExecuteTask?.cancel()
+        personaAutoExecuteTask = nil
         personaAutoExecuteState = .inactive
     }
 
@@ -4735,6 +4774,8 @@ final class AppStore: ObservableObject {
     }
 
     func stop(reason: InterruptionReason = .unknown) {
+        cancelAutoExecution()
+        if case .conversationChanged = reason { temporarilyShowComposer = false }
         guard isGenerating else { endGenerationBackgroundTask(); return }
         let token = generationID
         streamingDisplayCoalescer?.finish()

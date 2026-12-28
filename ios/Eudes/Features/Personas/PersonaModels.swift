@@ -259,22 +259,6 @@ struct Persona: Identifiable, Codable, Equatable, Hashable, Sendable {
         case autoExecuteOnly, autoTriggerPrompt, autoTriggerWebSearch
     }
 
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(UUID.self, forKey: .id)
-        name = try c.decode(String.self, forKey: .name)
-        subtitle = try c.decode(String.self, forKey: .subtitle)
-        avatar = try c.decode(PersonaAvatar.self, forKey: .avatar)
-        systemInstruction = try c.decode(String.self, forKey: .systemInstruction)
-        creativity = try c.decode(Double.self, forKey: .creativity)
-        modelTarget = try c.decode(PersonaModelTarget.self, forKey: .modelTarget)
-        isBuiltIn = try c.decodeIfPresent(Bool.self, forKey: .isBuiltIn) ?? false
-        // Champs auto-execute : rétrocompatibles (absents = false/nil)
-        autoExecuteOnly = try c.decodeIfPresent(Bool.self, forKey: .autoExecuteOnly) ?? false
-        autoTriggerPrompt = try c.decodeIfPresent(String.self, forKey: .autoTriggerPrompt) ?? nil
-        autoTriggerWebSearch = try c.decodeIfPresent(Bool.self, forKey: .autoTriggerWebSearch) ?? false
-    }
-
     func duplicated() -> Persona {
         Persona(
             id: UUID(),
@@ -292,12 +276,31 @@ struct Persona: Identifiable, Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// Quatre personas prêts à l'emploi dès la première ouverture, modifiables et supprimables.
+extension Persona {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        subtitle = try c.decode(String.self, forKey: .subtitle)
+        avatar = try c.decode(PersonaAvatar.self, forKey: .avatar)
+        systemInstruction = try c.decode(String.self, forKey: .systemInstruction)
+        creativity = try c.decode(Double.self, forKey: .creativity)
+        modelTarget = try c.decode(PersonaModelTarget.self, forKey: .modelTarget)
+        isBuiltIn = try c.decodeIfPresent(Bool.self, forKey: .isBuiltIn) ?? false
+        // Champs auto-execute : rétrocompatibles (absents = false/nil)
+        autoExecuteOnly = try c.decodeIfPresent(Bool.self, forKey: .autoExecuteOnly) ?? false
+        autoTriggerPrompt = try c.decodeIfPresent(String.self, forKey: .autoTriggerPrompt) ?? nil
+        autoTriggerWebSearch = try c.decodeIfPresent(Bool.self, forKey: .autoTriggerWebSearch) ?? false
+    }
+}
+
+/// Cinq personas prêts à l'emploi dès la première ouverture, modifiables et supprimables.
 enum PersonaDefaults {
     static let quotidienID = UUID(uuidString: "A1E0D501-4E21-4B6A-9D11-000000000001")!
     static let reflexionID = UUID(uuidString: "A1E0D501-4E21-4B6A-9D11-000000000002")!
     static let redactionID = UUID(uuidString: "A1E0D501-4E21-4B6A-9D11-000000000003")!
     static let visionID = UUID(uuidString: "A1E0D501-4E21-4B6A-9D11-000000000004")!
+    static let meteoID = UUID(uuidString: "A1E0D501-4E21-4B6A-9D11-000000000005")!
 
     static let quotidien = Persona(
         id: quotidienID,
@@ -343,5 +346,19 @@ enum PersonaDefaults {
         isBuiltIn: true
     )
 
-    static let all: [Persona] = [quotidien, reflexion, redaction, vision]
+    static let meteo = Persona(
+        id: meteoID,
+        name: "Météo",
+        subtitle: "Les conditions du jour",
+        avatar: PersonaAvatar(shape: .cloud, expression: .calm, accessory: .none, tint: .ocean),
+        systemInstruction: "Réponds avec des informations météo concises et prudentes. Appuie-toi sur la recherche Web lorsqu’elle est disponible et n’invente pas de mesures.",
+        creativity: 0.2,
+        modelTarget: .automatic(role: .conversation),
+        isBuiltIn: true,
+        autoExecuteOnly: true,
+        autoTriggerPrompt: "Donne-moi la météo du jour à Paris en 3 lignes max",
+        autoTriggerWebSearch: true
+    )
+
+    static let all: [Persona] = [quotidien, reflexion, redaction, vision, meteo]
 }
