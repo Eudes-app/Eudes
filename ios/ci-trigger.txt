@@ -1,1 +1,1 @@
-Fichier temporaire pour déclencher la détection des changements iOS et relancer le job 'iOS tests' sur la PR #239.
+Trigger v2 — relance des tests iOS sur PR #239.
