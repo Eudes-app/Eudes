@@ -1,3 +1,4 @@
+// CI trigger — relance des tests iOS (PR #239)
 import SwiftUI
 
 /// Semantic monochrome tokens shared by every screen and presentation.
