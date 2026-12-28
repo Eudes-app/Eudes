@@ -337,6 +337,12 @@ final class AppStore: ObservableObject {
     private var memoryStorage: MemoryStorage?
     private var memoryExtractionTask: Task<Void, Never>?
     private let memoryEnabledKey = "memoryLongTermEnabled"
+    private let memoryEmbed: (String) -> [Double]?
+
+    private struct MemoryInjection {
+        let block: String
+        let factIDs: [UUID]
+    }
 
     private var compatibleInstalledLocalModels: [LocalModelCatalog.Model] {
         LocalModelCatalog.models.filter { model in
@@ -704,19 +710,35 @@ final class AppStore: ObservableObject {
         }
     }
 
-    /// Retourne le bloc de mémoire à injecter dans le system prompt pour une question donnée.
+    /// Retourne le bloc de mémoire pertinent sans modifier les compteurs d'usage.
     func memoryPromptBlock(for question: String) -> String {
-        guard memoryState.enabled, !memoryState.facts.isEmpty else { return "" }
-        let relevant = MemoryService.relevantFacts(from: memoryState.facts, query: question)
-        guard !relevant.isEmpty else { return "" }
-        // Incrémente le compteur d'usage des faits injectés.
-        for fact in relevant {
-            if let index = memoryState.facts.firstIndex(where: { $0.id == fact.id }) {
-                memoryState.facts[index].usageCount += 1
-            }
+        makeMemoryInjection(for: question).block
+    }
+
+    /// Sélectionne une seule fois les faits partagés par la validation et la génération.
+    private func makeMemoryInjection(for question: String) -> MemoryInjection {
+        guard memoryState.enabled, !isEphemeralMode, !memoryState.facts.isEmpty,
+              !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return MemoryInjection(block: "", factIDs: [])
+        }
+        let relevant = MemoryService.relevantFacts(
+            from: memoryState.facts,
+            queryEmbedding: memoryEmbed(question)
+        )
+        return MemoryInjection(
+            block: MemoryService.memoryPromptBlock(facts: relevant),
+            factIDs: relevant.map(\.id)
+        )
+    }
+
+    /// Comptabilise une injection réelle, jamais les simples estimations de contexte.
+    private func recordMemoryUsage(for injection: MemoryInjection) {
+        guard !injection.factIDs.isEmpty else { return }
+        let injectedIDs = Set(injection.factIDs)
+        for index in memoryState.facts.indices where injectedIDs.contains(memoryState.facts[index].id) {
+            memoryState.facts[index].usageCount += 1
         }
         persistMemory()
-        return MemoryService.memoryPromptBlock(facts: relevant)
     }
 
     @Published private(set) var isSearchingWeb = false
@@ -1386,9 +1408,13 @@ final class AppStore: ObservableObject {
         }
         return "Ton message dépasse la fenêtre de contexte de ce modèle. Raccourcis-le ou augmente la fenêtre de conversation. Ta saisie est conservée."
     }
-    func effectiveContextInstructions(for conversation: Conversation?, profile: ServerProfile) -> String {
+    func effectiveContextInstructions(for conversation: Conversation?, profile: ServerProfile,
+                                      memoryBlock: String? = nil) -> String {
         let hasEvidence = conversation?.messages.contains { $0.role == .assistant && $0.state == .complete && $0.webContext != nil } ?? false
-        return resolvedInstruction(for: conversation, profile: profile) + (webSearchEnabled || hasEvidence ? "\n\n" + HybridWebResearch.evidenceInstructions : "")
+        let latestQuestion = conversation?.modelMessages.last(where: { $0.role == .user })?.text ?? ""
+        let memory = memoryBlock ?? memoryPromptBlock(for: latestQuestion)
+        return resolvedInstruction(for: conversation, profile: profile) + memory
+            + (webSearchEnabled || hasEvidence ? "\n\n" + HybridWebResearch.evidenceInstructions : "")
     }
 
     func compactionPlan(for conversation: Conversation, retry: Bool) -> Result<ContextCompactionPlan, ContextCompactionPlan.Rejection> {
@@ -1433,7 +1459,8 @@ final class AppStore: ObservableObject {
         }
         return ContextAssessment.make(profile: profile, model: currentModel,
             messages: messages,
-            instructions: resolvedInstruction(for: current, profile: profile), requestedOutput: data.requestedMaxTokens)
+            instructions: resolvedInstruction(for: current, profile: profile) + memoryPromptBlock(for: trimmed),
+            requestedOutput: data.requestedMaxTokens)
     }
     func countContext(text: String) async -> Int? {
         #if DEBUG
@@ -1456,8 +1483,8 @@ final class AppStore: ObservableObject {
                                             documents: draftDocuments.isEmpty ? nil : draftDocuments))
             }
             guard let local = localModelClient as? LocalModelClient else { return nil }
-            let hasEvidence = current?.messages.contains { $0.role == .assistant && $0.state == .complete && $0.webContext != nil } ?? false
-            let instruction = resolvedInstruction(for: current, profile: profile) + (webSearchEnabled || hasEvidence ? "\n\n" + HybridWebResearch.evidenceInstructions : "")
+            let instruction = effectiveContextInstructions(for: current, profile: profile,
+                                                             memoryBlock: memoryPromptBlock(for: trimmed))
             return try? await local.countIfLoaded(model: currentModel, messages: messages, instructions: instruction,
                                                   contextTokens: localContextTokens)
         }
@@ -1467,8 +1494,8 @@ final class AppStore: ObservableObject {
             if !trimmed.isEmpty || messages.last(where: { $0.state == .complete })?.role != .user {
                 messages.append(ChatMessage(role: .user, text: trimmed))
             }
-            let hasEvidence = current?.messages.contains { $0.role == .assistant && $0.state == .complete && $0.webContext != nil } ?? false
-            let instruction = resolvedInstruction(for: current, profile: profile) + (webSearchEnabled || hasEvidence ? "\n\n" + HybridWebResearch.evidenceInstructions : "")
+            let instruction = effectiveContextInstructions(for: current, profile: profile,
+                                                             memoryBlock: memoryPromptBlock(for: trimmed))
             return await AppleModelClient.measuredContextTokens(messages: messages, instructions: instruction)
         }
         guard !profile.isOnDevice else { return nil }
@@ -2161,18 +2188,23 @@ final class AppStore: ObservableObject {
         }
         isCheckingSend = true
         defer { isCheckingSend = false }
-        // Capture the target and drafts before any await so a navigation or draft
-        // change during context counting or compaction aborts the send.
+        // Capture the target, drafts and memory before any await so a navigation,
+        // draft or memory change during context counting or compaction aborts the send.
         let identity = connectionIdentity, conversation = current?.id, wasEphemeral = isEphemeralMode
+        let memorySnapshot = memoryState
         let images = draftImages, documents = draftDocuments
         let useWeb = webSearchEnabled
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var preparedMemoryInjection: MemoryInjection?
         if let profile = selectedServer, (!trimmed.isEmpty || !images.isEmpty || !documents.isEmpty) {
             let candidate = ChatMessage(role: .user, text: trimmed,
                                         images: images.isEmpty ? nil : images,
                                         documents: documents.isEmpty ? nil : documents,
                                         webSearchRequested: useWeb ? true : nil)
-            let instructions = effectiveContextInstructions(for: current, profile: profile)
+            let memoryInjection = makeMemoryInjection(for: trimmed)
+            preparedMemoryInjection = memoryInjection
+            let instructions = effectiveContextInstructions(for: current, profile: profile,
+                                                             memoryBlock: memoryInjection.block)
             if let overflow = Self.standaloneContextOverflowNotice(
                 profile: profile, model: currentModel, message: candidate,
                 instructions: instructions, requestedOutput: data.requestedMaxTokens
@@ -2189,7 +2221,8 @@ final class AppStore: ObservableObject {
                 guard !isPreparingSend, !isGenerating,
                       identity == connectionIdentity,
                       conversation == current?.id, wasEphemeral == isEphemeralMode,
-                      images == draftImages, documents == draftDocuments else { return false }
+                      images == draftImages, documents == draftDocuments,
+                      memorySnapshot == memoryState else { return false }
                 if let overflow = Self.standaloneContextOverflowNotice(
                     profile: profile, model: currentModel, message: candidate,
                     instructions: instructions, requestedOutput: data.requestedMaxTokens,
@@ -2211,7 +2244,8 @@ final class AppStore: ObservableObject {
             guard !isPreparingSend, !isGenerating,
                   identity == connectionIdentity,
                   conversation == current?.id, wasEphemeral == isEphemeralMode,
-                  images == draftImages, documents == draftDocuments else { return false }
+                  images == draftImages, documents == draftDocuments,
+                  memorySnapshot == memoryState else { return false }
             if autoCompactContext, measured * 100 >= budget * ContextUsage.warningPercent {
                 preSendAutoCompactAttempted = true
                 _ = await compactContext(conversationID: currentConversation.id, retry: false, silentOnRejection: true)
@@ -2222,8 +2256,10 @@ final class AppStore: ObservableObject {
         defer { isPreparingSend = false }
         guard await checkConnection(), identity == connectionIdentity,
               conversation == current?.id, wasEphemeral == isEphemeralMode,
-              images == draftImages, documents == draftDocuments else { return false }
-        return send(text, useWeb: useWeb, autoCompactAlreadyAttempted: preSendAutoCompactAttempted)
+              images == draftImages, documents == draftDocuments,
+              memorySnapshot == memoryState else { return false }
+        return send(text, useWeb: useWeb, autoCompactAlreadyAttempted: preSendAutoCompactAttempted,
+                    memoryInjection: preparedMemoryInjection)
     }
     func retryChecked(confirmedBudget: Bool = false) async {
         guard !isCheckingSend, !isPreparingSend, !isGenerating else { return }
@@ -2277,6 +2313,7 @@ final class AppStore: ObservableObject {
          appleAvailability: @escaping () -> AppleModelAvailability = AppleModelClient.availability,
          storageFactory: ((URL?) throws -> PrivateStorage)? = nil,
          appleContextLimits: @escaping () -> ModelLimits = AppleModelClient.contextLimits,
+         memoryEmbed: @escaping (String) -> [Double]? = MemoryService.embed,
          readKey: @escaping (UUID) throws -> String = { try KeychainStore().read($0) },
          responseContinuation: (any ResponseContinuationScheduling)? = nil,
          recoverableClient: any RecoverableResponseClient = OpenAIRecoverableResponseClient(),
@@ -2303,6 +2340,7 @@ final class AppStore: ObservableObject {
         self.localModelClient = localModelClient
         self.appleAvailability = appleAvailability
         self.appleContextLimits = appleContextLimits
+        self.memoryEmbed = memoryEmbed
         let initialStatus = appleAvailability()
         self.appleStatus = initialStatus
         if initialStatus == .available { cachedAppleContextLimits = appleContextLimits() }
@@ -3976,7 +4014,8 @@ final class AppStore: ObservableObject {
     @discardableResult private func send(_ text: String, imagesOverride: [ImageAttachment]? = nil,
                                          allowContinuedProcessing: Bool = true, useWeb: Bool = false,
                                          isVoiceRequest: Bool = false, forcePersisted: Bool = false,
-                                         autoCompactAlreadyAttempted: Bool = false) -> Bool {
+                                         autoCompactAlreadyAttempted: Bool = false,
+                                         memoryInjection: MemoryInjection? = nil) -> Bool {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let ephemeral = isEphemeralMode && !forcePersisted
         let documents = imagesOverride == nil ? draftDocuments : []
@@ -4004,7 +4043,8 @@ final class AppStore: ObservableObject {
         let candidate = ChatMessage(role: .user, text: text, images: images.isEmpty ? nil : images,
                                     documents: documents.isEmpty ? nil : documents,
                                     webSearchRequested: useWeb ? true : nil, isVoiceRequest: isVoiceRequest ? true : nil)
-        let baseInstruction = resolvedInstruction(for: current, profile: server)
+        let resolvedMemoryInjection = memoryInjection ?? makeMemoryInjection(for: text)
+        let baseInstruction = resolvedInstruction(for: current, profile: server) + resolvedMemoryInjection.block
         let instructions = isVoiceRequest
             ? VoiceResponseInstruction.appending(to: baseInstruction,
                 voiceInstruction: VoiceResponseInstruction.selected(defaults: defaults))
@@ -4012,7 +4052,8 @@ final class AppStore: ObservableObject {
         if !isVoiceRequest,
            let overflow = Self.standaloneContextOverflowNotice(
                profile: server, model: currentModel, message: candidate,
-               instructions: effectiveContextInstructions(for: current, profile: server),
+               instructions: effectiveContextInstructions(for: current, profile: server,
+                                                           memoryBlock: resolvedMemoryInjection.block),
                requestedOutput: data.requestedMaxTokens
            ) {
             notice = overflow
@@ -4054,7 +4095,8 @@ final class AppStore: ObservableObject {
             }
             conversation.updatedAt = Date()
             ephemeralConversation = conversation
-            beginReply(allowContinuedProcessing: allowContinuedProcessing)
+            beginReply(allowContinuedProcessing: allowContinuedProcessing,
+                       memoryInjection: resolvedMemoryInjection)
             return true
         }
         let createsPersonaLinkedConversation = currentIndex == nil && data.selectedPersonaID != nil
@@ -4106,7 +4148,8 @@ final class AppStore: ObservableObject {
             _ = persistOutcome()
             return false
         }
-        beginReply(allowContinuedProcessing: allowContinuedProcessing, forcePersisted: forcePersisted)
+        beginReply(allowContinuedProcessing: allowContinuedProcessing, forcePersisted: forcePersisted,
+                   memoryInjection: resolvedMemoryInjection)
         return true
     }
 
@@ -4285,7 +4328,7 @@ final class AppStore: ObservableObject {
     }
 
     private func beginReply(allowContinuedProcessing: Bool = true, resuming resumeID: UUID? = nil,
-                            forcePersisted: Bool = false) {
+                            forcePersisted: Bool = false, memoryInjection: MemoryInjection? = nil) {
         let ephemeral = isEphemeralMode && !forcePersisted
         guard let active = (ephemeral ? ephemeralConversation : currentIndex.map { data.conversations[$0] }),
               let profile = selectedServer else { return }
@@ -4389,7 +4432,9 @@ final class AppStore: ObservableObject {
            searchQuestion?.isVoiceRequest == true {
             personaConversation.personaID = ephemeralRoute.personaID
         }
+        let resolvedMemoryInjection = memoryInjection ?? makeMemoryInjection(for: searchQuestion?.text ?? "")
         let baseInstruction = resolvedInstruction(for: personaConversation, profile: profile)
+            + resolvedMemoryInjection.block
         // Compaction moves covered evidence into the summary, where modelMessages no
         // longer carries its webContext. Only a checkpoint whose model projection
         // actually renders the Web recap needs the trust instructions.
@@ -4405,6 +4450,7 @@ final class AppStore: ObservableObject {
         let prompt = voiceInstruction.map {
             VoiceResponseInstruction.appending(to: evidencePrompt, voiceInstruction: $0)
         } ?? evidencePrompt
+        recordMemoryUsage(for: resolvedMemoryInjection)
         let temperature = resolvedCreativity(for: personaConversation, profile: profile)
         let maxTokens = data.requestedMaxTokens
         let maximumToolCalls = webToolCallLimit
