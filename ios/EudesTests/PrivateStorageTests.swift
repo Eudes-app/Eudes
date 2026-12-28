@@ -264,6 +264,145 @@ final class PrivateStorageTests: XCTestCase {
         }
     }
 
+    func testHistorySearchShowsContextualExcerptAtThirdMessageOfForty() {
+        let serverID = UUID()
+        let messages = (1...40).map { index in
+            ChatMessage(role: index % 2 == 1 ? .user : .assistant,
+                        text: index == 3
+                            ? "J’ai retrouvé la facture d’électricité de janvier : 86,40 €. Elle a augmenté de 12 €."
+                            : "Message numéro \(index) sans rapport.")
+        }
+        let conversation = Conversation(title: "Suivi du budget mensuel", serverID: serverID,
+                                        model: "test", messages: messages)
+        let snapshot = HistoryMenuSnapshot(conversations: [conversation], search: "  FACTURE  ")
+        let match = snapshot.match(for: conversation.id)
+
+        XCTAssertEqual(snapshot.matchingCount, 1)
+        XCTAssertEqual(match?.messageID, messages[2].id)
+        XCTAssertEqual(match?.messagePosition, 3)
+        XCTAssertEqual(match?.messageCount, 40)
+        XCTAssertEqual(match?.positionLabel, "Message 3 sur 40")
+        XCTAssertNil(match?.documentName)
+        XCTAssertEqual(match?.excerpt,
+                       "J’ai retrouvé la facture d’électricité de janvier : 86,40 €. Elle a augmenté de 12 €.")
+    }
+
+    func testHistorySearchFoldsAccentsInExtractedAttachmentTextAndNamesDocument() {
+        let document = DocumentAttachment(
+            name: "facture-eau-octobre.pdf",
+            kind: .pdf,
+            pageCount: 1,
+            sourceBytes: 612,
+            text: "… montant de la facture d’eau : 48,20 € pour la période du 1er au 31 octobre. Index relevé : 312 m³."
+        )
+        let message = ChatMessage(role: .user, text: "Peux-tu vérifier le montant de ce mois ?",
+                                  documents: [document])
+        let intro = ChatMessage(role: .assistant, text: "Envoie ton fichier d’eau : je comparerai les index.")
+        let conversation = Conversation(title: "Consommation d’eau", serverID: UUID(), model: "test",
+                                        messages: [intro, message])
+
+        let snapshot = HistoryMenuSnapshot(conversations: [conversation], search: "RELEVE")
+        let match = snapshot.match(for: conversation.id)
+
+        XCTAssertEqual(snapshot.matchingCount, 1)
+        XCTAssertEqual(match?.messageID, message.id)
+        XCTAssertEqual(match?.messagePosition, 2)
+        XCTAssertEqual(match?.messageCount, 2)
+        XCTAssertEqual(match?.isDocumentMatch, true)
+        XCTAssertEqual(match?.documentName, "facture-eau-octobre.pdf")
+        XCTAssertEqual(match?.documentKind, DocumentKind.pdf)
+        XCTAssertTrue(match?.excerpt.contains("Index relevé") == true)
+    }
+
+    func testHistorySearchExcerptStaysContextualAndHighlightPreservesText() {
+        let longText = String(repeating: "Début sans rapport. ", count: 12)
+            + "La facture d’électricité arrive demain. "
+            + String(repeating: "Suite sans rapport. ", count: 12)
+        let excerpt = HistorySearchText.excerpt(from: longText, query: "electricite")
+        XCTAssertTrue(excerpt.hasPrefix("…"))
+        XCTAssertTrue(excerpt.hasSuffix("…"))
+        XCTAssertTrue(excerpt.contains("facture d’électricité"))
+
+        let folded = HistorySearchText.foldedText("La facture d’électricité")
+        let ranges = folded.matchRanges(foldedQuery: "electricite")
+        XCTAssertEqual(ranges.count, 1)
+        let characters = Array("La facture d’électricité")
+        XCTAssertEqual(ranges.first.map { String(characters[$0]) }, "électricité")
+
+        let highlighted = HistorySearchText.highlightedText("La facture d’électricité", query: "ELECTRICITE")
+        XCTAssertEqual(String(highlighted.characters), "La facture d’électricité")
+    }
+
+    func testHistorySearchCacheAvoidsRefoldingTextOnEachKeystroke() {
+        let message = ChatMessage(role: .user, text: "Le dossier secret contient une facture.")
+        let conversation = Conversation(title: "Voyage", serverID: UUID(), model: "test", messages: [message])
+        let cache = HistorySearchCache()
+
+        let first = HistoryMenuSnapshot(conversations: [conversation], search: "introuvable", cache: cache)
+        XCTAssertEqual(first.matchingCount, 0)
+        let foldsAfterFirstSearch = cache.foldCount
+        XCTAssertGreaterThan(foldsAfterFirstSearch, 0)
+
+        let second = HistoryMenuSnapshot(conversations: [conversation], search: "secret", cache: cache)
+        XCTAssertEqual(second.matchingCount, 1)
+        XCTAssertEqual(second.match(for: conversation.id)?.messageID, message.id)
+        XCTAssertEqual(cache.foldCount, foldsAfterFirstSearch)
+    }
+
+    func testHistoryEmptySearchKeepsTrimmedQueryForEmptyState() {
+        let conversation = Conversation(title: "Voyage", serverID: UUID(), model: "test")
+        let snapshot = HistoryMenuSnapshot(conversations: [conversation], search: "  refacturation  ")
+
+        XCTAssertTrue(snapshot.isSearching)
+        XCTAssertEqual(snapshot.queryText, "refacturation")
+        XCTAssertEqual(snapshot.matchingCount, 0)
+        XCTAssertNil(snapshot.match(for: conversation.id))
+        XCTAssertTrue(snapshot.folderEntries.isEmpty)
+        XCTAssertTrue(snapshot.recentConversations.isEmpty)
+    }
+
+    @MainActor
+    func testHistorySearchResultOpensTargetMessageAndReplaysFocus() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let suite = "EudesHistorySearchFocus." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let profile = ServerProfile(name: "Fixture", baseURL: "https://example.invalid/v1", model: "alpha")
+        let messages = (1...40).map { index in
+            ChatMessage(role: index % 2 == 1 ? .user : .assistant,
+                        text: index == 3 ? "J’ai retrouvé la facture d’électricité." : "Message \(index)")
+        }
+        let conversation = Conversation(title: "Suivi du budget mensuel", serverID: profile.id,
+                                        model: "alpha", messages: messages)
+        var data = AppData()
+        data.servers = [profile]
+        data.selectedServerID = profile.id
+        data.conversations = [conversation]
+        let storage = try PrivateStorage(directory: directory)
+        try storage.save(data)
+        let store = AppStore(storageDirectory: directory, defaults: defaults)
+
+        let snapshot = HistoryMenuSnapshot(conversations: store.data.conversations, search: "facture")
+        let match = try XCTUnwrap(snapshot.match(for: conversation.id))
+        let messageID = try XCTUnwrap(match.messageID)
+        _ = store.requestLeaveEphemeral(.openConversationAtMessage(conversation, messageID: messageID,
+                                                                   query: match.query))
+
+        XCTAssertEqual(store.current?.id, conversation.id)
+        XCTAssertEqual(store.messageSearchFocus?.conversationID, conversation.id)
+        XCTAssertEqual(store.messageSearchFocus?.messageID, messageID)
+        XCTAssertEqual(store.messageSearchFocus?.query, "facture")
+        let firstFocus = try XCTUnwrap(store.messageSearchFocus)
+
+        _ = store.requestLeaveEphemeral(.openConversationAtMessage(conversation, messageID: messageID,
+                                                                   query: match.query))
+        XCTAssertEqual(store.messageSearchFocus?.messageID, messageID)
+        XCTAssertNotEqual(store.messageSearchFocus?.id, firstFocus.id)
+    }
+
     func testHistoryRecentsKeepOrphansAndOlderChatsWithoutDuplicatingFiledConversations() {
         let folder = ConversationFolder(name: "Travail")
         let serverID = UUID()
