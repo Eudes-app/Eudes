@@ -9,29 +9,45 @@ struct MessageView: View {
     var onCancelPendingResponse: (() -> Void)? = nil
     var onAbandonPendingResponse: (() -> Void)? = nil
     var onBranchFromMessage: (() -> Void)? = nil
+    var highlightedQuery = ""
+    var isFoundMessage = false
+    var foundPosition: Int? = nil
+    var foundCount: Int? = nil
+    var foundDocumentExcerpt: String? = nil
+    var showsFoundEmphasis = false
+    var onReplayFound: (() -> Void)? = nil
     @State private var copied = false
     @State private var showFailureDetail = false
     @State private var previewDocument: DocumentAttachment?
 
     var body: some View {
         if message.role == .user {
-            HStack {
-                Spacer(minLength: 34)
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(message.images ?? []) { attachment in
-                        if let image = UIImage(data: attachment.data) {
-                            Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: 280, maxHeight: 260)
-                                .accessibilityLabel("Image jointe au message")
+            VStack(alignment: .leading, spacing: 6) {
+                if isFoundMessage { foundLabel }
+                HStack {
+                    Spacer(minLength: 34)
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(message.images ?? []) { attachment in
+                            if let image = UIImage(data: attachment.data) {
+                                Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: 280, maxHeight: 260)
+                                    .accessibilityLabel("Image jointe au message")
+                            }
+                        }
+                        ForEach(message.documents ?? []) { document in
+                            DocumentMessageRow(document: document) { previewDocument = document }
+                        }
+                        if !message.text.isEmpty {
+                            Text(HistorySearchText.highlightedText(message.text, query: highlightedQuery))
+                                .font(.body).lineSpacing(4).textSelection(.enabled)
                         }
                     }
-                    ForEach(message.documents ?? []) { document in
-                        DocumentMessageRow(document: document) { previewDocument = document }
-                    }
-                    if !message.text.isEmpty { Text(message.text).font(.body).lineSpacing(4).textSelection(.enabled) }
-                }
                     .padding(.horizontal, 18).padding(.vertical, 14)
                     .background(Palette.userBubble, in: RoundedRectangle(cornerRadius: Palette.cornerRadius))
+                    .modifier(FoundMessageBubbleHighlight(active: showsFoundEmphasis))
+                }
+                if let foundDocumentExcerpt { foundExtraView(foundDocumentExcerpt) }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .contextMenu {
                 if let onBranchFromMessage, message.state != .streaming {
                     Button("Repartir de ce message…", systemImage: "square.and.pencil") {
@@ -43,7 +59,9 @@ struct MessageView: View {
                 DocumentTextSheet(document: document)
             }
         } else {
-            VStack(alignment: .leading, spacing: 11) {
+            VStack(alignment: .leading, spacing: 6) {
+                if isFoundMessage { foundLabel }
+                VStack(alignment: .leading, spacing: 11) {
                 HStack(spacing: 8) {
                     BrandMark(size: 25)
                     Text("EUDES").font(.system(size: 10, weight: .bold)).tracking(1.5)
@@ -78,7 +96,7 @@ struct MessageView: View {
                         .font(.subheadline).foregroundStyle(Palette.muted)
                         .padding(.vertical, 9)
                 } else if !message.text.isEmpty {
-                    SafeMessageText(text: message.presentationText)
+                    SafeMessageText(text: message.presentationText, highlightedQuery: highlightedQuery)
                 }
                 if message.webResearchTrace != nil || message.webContext != nil {
                     WebResearchActivityView(trace: message.webResearchTrace,
@@ -164,18 +182,96 @@ struct MessageView: View {
                     .font(.footnote)
                     .accessibilityIdentifier("message.errorDetails")
                 }
-            }
-            .padding(14)
-            .background(Palette.assistantBubble, in: RoundedRectangle(cornerRadius: Palette.cornerRadius))
-            .overlay(RoundedRectangle(cornerRadius: Palette.cornerRadius).stroke(Palette.border, lineWidth: Palette.separatorWidth))
-            .contextMenu {
-                if let onBranchFromMessage, message.state != .streaming {
-                    Button("Repartir de ce message…", systemImage: "square.and.pencil") {
-                        onBranchFromMessage()
+                }
+                .padding(14)
+                .background(Palette.assistantBubble, in: RoundedRectangle(cornerRadius: Palette.cornerRadius))
+                .overlay(RoundedRectangle(cornerRadius: Palette.cornerRadius).stroke(Palette.border, lineWidth: Palette.separatorWidth))
+                .modifier(FoundMessageBubbleHighlight(active: showsFoundEmphasis))
+                .contextMenu {
+                    if let onBranchFromMessage, message.state != .streaming {
+                        Button("Repartir de ce message…", systemImage: "square.and.pencil") {
+                            onBranchFromMessage()
+                        }
                     }
                 }
+                if let foundDocumentExcerpt { foundExtraView(foundDocumentExcerpt) }
             }
         }
+    }
+
+    private var foundLabelText: String {
+        if let foundPosition, let foundCount {
+            return "Message trouvé · \(foundPosition) sur \(foundCount)"
+        }
+        if let foundPosition { return "Message trouvé · \(foundPosition)" }
+        return "Message trouvé"
+    }
+
+    @ViewBuilder private var foundLabel: some View {
+        let label = HStack(spacing: 5) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 12, weight: .semibold))
+            Text(foundLabelText)
+            Image(systemName: "arrow.counterclockwise")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Palette.muted)
+        }
+        .font(.caption.weight(.bold))
+        .foregroundStyle(Palette.accent)
+        .padding(.vertical, 2)
+        if let onReplayFound {
+            Button(action: onReplayFound) { label }
+                .buttonStyle(.plain)
+                .accessibilityLabel(foundLabelText)
+                .accessibilityHint("Rejouer la mise en évidence")
+                .accessibilityIdentifier("conversation.foundMessage")
+        } else {
+            label
+                .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func foundExtraView(_ excerpt: String) -> some View {
+        HStack(alignment: .top, spacing: 3) {
+            Text("«").fontWeight(.bold).foregroundStyle(Palette.muted)
+            Text(HistorySearchText.highlightedText(excerpt, query: highlightedQuery))
+            Text("»").fontWeight(.bold).foregroundStyle(Palette.muted)
+        }
+        .font(.caption)
+        .foregroundStyle(Palette.ink.opacity(0.82))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(Palette.border, lineWidth: Palette.separatorWidth)
+        )
+        .overlay(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 1, style: .continuous)
+                .fill(Palette.accent)
+                .frame(width: 2)
+                .padding(.vertical, 8)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Extrait du document trouvé : \(excerpt)")
+        .accessibilityIdentifier("conversation.foundDocumentExcerpt")
+    }
+}
+
+private struct FoundMessageBubbleHighlight: ViewModifier {
+    let active: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(
+                RoundedRectangle(cornerRadius: Palette.cornerRadius)
+                    .stroke(Palette.accent, lineWidth: active ? 2 : 0)
+            )
+            .shadow(color: active ? Palette.accent.opacity(0.18) : .clear,
+                    radius: active ? 9 : 0)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: active)
     }
 }
 
@@ -795,6 +891,7 @@ struct ReasoningPanel: View {
 /// Markdown loader. Only explicit taps on HTTP(S)/mailto links can open a destination.
 struct SafeMessageText: View {
     let text: String
+    var highlightedQuery = ""
     private var sections: [MessageCopyBlock] { MessageCopyBlock.parse(text) }
     private var notes: FootnoteDocument { FootnoteDocument(sections: sections) }
     @Environment(\.colorScheme) private var colorScheme
@@ -819,7 +916,7 @@ struct SafeMessageText: View {
                             NativeMermaidView(graph: graph).padding(8)
                         } else {
                             ScrollView(.horizontal) {
-                                Text(section.content).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+                                Text(HistorySearchText.highlightedText(section.content, query: highlightedQuery)).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
                                     .padding(14)
                             }
                         }
@@ -833,7 +930,7 @@ struct SafeMessageText: View {
                 ForEach(Array(notes.notes.enumerated()), id: \.offset) { index, note in
                     HStack(alignment: .top) {
                         Text("[\(index + 1)]").font(.caption)
-                        RichInline.rendered(note.text, notes: notes).font(.footnote).textSelection(.enabled)
+                        RichInline.rendered(note.text, notes: notes, highlightedQuery: highlightedQuery).font(.footnote).textSelection(.enabled)
                     }.accessibilityLabel("Note \(index + 1) : " + note.text)
                 }
             }
@@ -848,21 +945,21 @@ struct SafeMessageText: View {
         switch block {
         case .text(let source):
             ForEach(Array(MarkdownHeadingBlock.parse(source).enumerated()), id: \.offset) { _, heading in
-                RichInline.rendered(heading.text, notes: notes).font(heading.font).lineSpacing(4)
+                RichInline.rendered(heading.text, notes: notes, highlightedQuery: highlightedQuery).font(heading.font).lineSpacing(4)
                     .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(heading.level == nil ? [] : .isHeader)
             }
         case .task(let checked, let source):
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: checked ? "checkmark.square" : "square").accessibilityHidden(true)
-                RichInline.rendered(source, notes: notes).textSelection(.enabled)
+                RichInline.rendered(source, notes: notes, highlightedQuery: highlightedQuery).textSelection(.enabled)
             }.frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
                 .accessibilityValue(checked ? "Tâche cochée" : "Tâche non cochée")
         case .quote(let source):
             HStack(alignment: .top, spacing: 12) {
                 Rectangle().fill(Palette.muted).frame(width: 3)
-                RichInline.rendered(source, notes: notes).textSelection(.enabled)
+                RichInline.rendered(source, notes: notes, highlightedQuery: highlightedQuery).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }.fixedSize(horizontal: false, vertical: true)
                 .padding(.vertical, 4).accessibilityLabel("Citation : " + source)
@@ -874,7 +971,7 @@ struct SafeMessageText: View {
             }
         case .html(let source):
             if let html = NativeHTML.parse(source) {
-                Text(MessageMarkdownBlock.inline(html.markdown)).textSelection(.enabled)
+                Text(HistorySearchText.highlightedAttributed(MessageMarkdownBlock.inline(html.markdown), query: highlightedQuery)).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(html.padding)
                     .foregroundStyle(htmlInk(html.background))
                     .background(htmlColor(html.background), in: RoundedRectangle(cornerRadius: html.radius))
@@ -884,7 +981,7 @@ struct SafeMessageText: View {
                     switch block {
                     case .text(let txt):
                         ForEach(Array(MarkdownHeadingBlock.parse(txt).enumerated()), id: \.offset) { _, h in
-                            RichInline.rendered(h.text, notes: notes).font(h.font).lineSpacing(4)
+                            RichInline.rendered(h.text, notes: notes, highlightedQuery: highlightedQuery).font(h.font).lineSpacing(4)
                                 .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                         }
                     case .table(let header, let rows):
@@ -897,12 +994,12 @@ struct SafeMessageText: View {
                     case .task(let checked, let src):
                         HStack(alignment: .top, spacing: 10) {
                             Image(systemName: checked ? "checkmark.square" : "square").accessibilityHidden(true)
-                            RichInline.rendered(src, notes: notes).textSelection(.enabled)
+                            RichInline.rendered(src, notes: notes, highlightedQuery: highlightedQuery).textSelection(.enabled)
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     case .quote(let src):
                         HStack(alignment: .top, spacing: 12) {
                             Rectangle().fill(Palette.muted).frame(width: 3)
-                            RichInline.rendered(src, notes: notes).textSelection(.enabled)
+                            RichInline.rendered(src, notes: notes, highlightedQuery: highlightedQuery).textSelection(.enabled)
                         }.fixedSize(horizontal: false, vertical: true).padding(.vertical, 4)
                     case .math(let src):
                         ScrollView(.horizontal) {
@@ -913,7 +1010,7 @@ struct SafeMessageText: View {
                     case .alert(let kind, let src):
                         VStack(alignment: .leading, spacing: 8) {
                             Label(kind.title, systemImage: kind.symbol).font(.headline)
-                            if !src.isEmpty { RichInline.rendered(src, notes: notes).textSelection(.enabled) }
+                            if !src.isEmpty { RichInline.rendered(src, notes: notes, highlightedQuery: highlightedQuery).textSelection(.enabled) }
                         }.padding(12).background(Palette.surface, in: RoundedRectangle(cornerRadius: Palette.cornerRadius))
                     case .html: RawCodeBlock(source: source)  // jamais de récursion
                     }
@@ -926,7 +1023,7 @@ struct SafeMessageText: View {
         case .alert(let kind, let source):
             VStack(alignment: .leading, spacing: 8) {
                 Label(kind.title, systemImage: kind.symbol).font(.headline)
-                if !source.isEmpty { RichInline.rendered(source, notes: notes).textSelection(.enabled) }
+                if !source.isEmpty { RichInline.rendered(source, notes: notes, highlightedQuery: highlightedQuery).textSelection(.enabled) }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
                 .background(Palette.surface, in: RoundedRectangle(cornerRadius: Palette.cornerRadius))
                 .overlay(RoundedRectangle(cornerRadius: Palette.cornerRadius).stroke(Palette.border))
@@ -956,7 +1053,7 @@ struct SafeMessageText: View {
     private func tableRow(_ cells: [String], bold: Bool) -> some View {
         GridRow {
             ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
-                RichInline.rendered(cell, notes: notes)
+                RichInline.rendered(cell, notes: notes, highlightedQuery: highlightedQuery)
                     .fontWeight(bold ? .semibold : .regular).textSelection(.enabled)
                     .frame(minWidth: 100, maxWidth: 280, alignment: .leading).padding(10)
                     .background(bold ? Palette.surface : Palette.assistantBubble)
@@ -1297,10 +1394,15 @@ struct RichInline {
         }
         flush(); return result
     }
-    static func rendered(_ source: String, notes: FootnoteDocument) -> Text {
+    static func rendered(_ source: String, notes: FootnoteDocument, highlightedQuery: String = "") -> Text {
         parts(source).reduce(Text("")) { text, part in
             switch part {
-            case .text(let value): return text + Text(MessageMarkdownBlock.inline(value))
+            case .text(let value):
+                let inline = MessageMarkdownBlock.inline(value)
+                let highlighted = highlightedQuery.isEmpty
+                    ? inline
+                    : HistorySearchText.highlightedAttributed(inline, query: highlightedQuery)
+                return text + Text(highlighted)
             case .math(let value):
                 return text + (NativeMath.parse(value).map(NativeMath.rendered) ?? Text("$" + value + "$"))
             case .note(let id):

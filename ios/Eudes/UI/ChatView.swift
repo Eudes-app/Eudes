@@ -48,6 +48,8 @@ struct ChatView: View {
     @StateObject private var clipboardPreview = ClipboardImagePreview()
     @State private var followsLatest = true
     @State private var isAtTop = true
+    @State private var highlightedMessageID: UUID?
+    @State private var replayHighlightNonce = 0
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -435,7 +437,8 @@ struct ChatView: View {
     }
 
     private func transcript(_ conversation: Conversation) -> some View {
-        ScrollViewReader { proxy in
+        let activeFocus = activeMessageSearchFocus(for: conversation)
+        return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 26) {
                     Color.clear
@@ -463,7 +466,9 @@ struct ChatView: View {
                             }.font(.subheadline).padding(14).background(Palette.surface, in: RoundedRectangle(cornerRadius: Palette.cornerRadius))
                         }.buttonStyle(.plain)
                     }
-                    ForEach(conversation.messages) { message in
+                    ForEach(conversation.messages.indices, id: \.self) { index in
+                        let message = conversation.messages[index]
+                        let isFoundTarget = activeFocus?.messageID == message.id
                         VStack(alignment: .leading, spacing: 8) {
                             if message.role == .assistant, message.state == .streaming,
                                let persona = store.persona(for: conversation) {
@@ -501,8 +506,18 @@ struct ChatView: View {
                                             branchTitle = "Nouvelle conversation"
                                             branchLastMessage = message.text
                                             showBranchSheet = true
-                                        })
+                                        },
+                                        highlightedQuery: isFoundTarget ? activeFocus?.query ?? "" : "",
+                                        isFoundMessage: isFoundTarget,
+                                        foundPosition: isFoundTarget ? index + 1 : nil,
+                                        foundCount: isFoundTarget ? conversation.messages.count : nil,
+                                        foundDocumentExcerpt: isFoundTarget
+                                            ? foundDocumentExcerpt(for: message, query: activeFocus?.query ?? "")
+                                            : nil,
+                                        showsFoundEmphasis: isFoundTarget && highlightedMessageID == message.id,
+                                        onReplayFound: isFoundTarget ? { replayHighlightNonce += 1 } : nil)
                         }
+                        .id(message.id)
                     }
                     if conversation.messages.last?.contextLimitReached == true,
                        !store.isGenerating, !store.isPreparingSend {
@@ -545,7 +560,34 @@ struct ChatView: View {
         .accessibilityAction(named: "Vérifier la connexion") { Task { await store.refreshConnectionFromConversation() } }
         .scrollDismissesKeyboard(.interactively)
             .simultaneousGesture(DragGesture().onChanged { _ in followsLatest = false })
-            .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
+            .onAppear {
+                if activeFocus == nil { proxy.scrollTo("bottom", anchor: .bottom) }
+            }
+            .task(id: "\(activeFocus?.id.uuidString ?? "none")-\(replayHighlightNonce)") {
+                guard let focus = activeFocus else {
+                    highlightedMessageID = nil
+                    return
+                }
+                highlightedMessageID = nil
+                try? await Task.sleep(for: .milliseconds(120))
+                guard !Task.isCancelled else { return }
+                followsLatest = false
+                if reduceMotion {
+                    proxy.scrollTo(focus.messageID, anchor: .center)
+                } else {
+                    withAnimation(.easeInOut(duration: 0.25)) {
+                        proxy.scrollTo(focus.messageID, anchor: .center)
+                    }
+                }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
+                    highlightedMessageID = focus.messageID
+                }
+                try? await Task.sleep(for: .seconds(4.2))
+                guard !Task.isCancelled else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.35)) {
+                    highlightedMessageID = nil
+                }
+            }
             .onChange(of: conversation.messages.last?.text) { _, _ in
                 guard followsLatest else { return }
                 Task { @MainActor in
@@ -565,6 +607,7 @@ struct ChatView: View {
             }
             .onChange(of: conversation.messages.count) { _, _ in
                 followsLatest = true
+                guard activeFocus == nil else { return }
                 withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom", anchor: .bottom) }
             }
             .overlay(alignment: floatingControlsAlignment) {
@@ -587,6 +630,26 @@ struct ChatView: View {
                 ).padding(20)
             }
         }
+    }
+
+    private func activeMessageSearchFocus(for conversation: Conversation) -> MessageSearchFocus? {
+        guard let focus = store.messageSearchFocus,
+              focus.conversationID == conversation.id,
+              conversation.messages.contains(where: { $0.id == focus.messageID }) else { return nil }
+        return focus
+    }
+
+    private func foundDocumentExcerpt(for message: ChatMessage, query: String) -> String? {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let foldedQuery = HistorySearchText.fold(trimmed)
+        guard !HistorySearchText.fold(message.text).contains(foldedQuery) else { return nil }
+        guard let document = (message.documents ?? []).first(where: {
+            HistorySearchText.fold($0.text).contains(foldedQuery)
+                || HistorySearchText.fold($0.name).contains(foldedQuery)
+        }) else { return nil }
+        let source = document.text.isEmpty ? document.name : document.text
+        return HistorySearchText.excerpt(from: source, query: trimmed)
     }
 
     private var composer: some View {
