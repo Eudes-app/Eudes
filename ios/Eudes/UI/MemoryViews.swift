@@ -45,14 +45,14 @@ struct MemoryComposerButton: View {
 /// Sheet listant les faits mémorisés, avec suppression individuelle et « Tout effacer ».
 struct MemoryFactsSheet: View {
     @EnvironmentObject private var store: AppStore
-    @Environment(\ .dismiss) private var dismiss
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             List {
                 if store.memoryFacts.isEmpty {
                     Section {
-                        Text("Aucun fait mémorisé pour le moment. Les faits sont extraits automatiquement à la fin de chaque conversation.")
+                        Text("Aucun fait mémorisé pour le moment. L’extraction a lieu à la création d’un nouveau fil ou au changement de conversation, ou avec le bouton manuel.")
                             .foregroundStyle(Palette.muted)
                             .font(.callout)
                     }
@@ -89,13 +89,44 @@ struct MemoryFactsSheet: View {
                 }
 
                 Section {
-                    Button("+ Extraire les préférences de cette conversation", systemImage: "brain") {
-                        Task { await store.extractMemoryFromCurrentConversation() }
-                        dismiss()
-                    }
-                    .disabled(store.isGenerating || store.isEphemeralMode)
+                    Text(store.memoryExtractionStatusText)
+                        .font(.caption)
+                        .foregroundStyle(Palette.muted)
 
-                    if !store.memoryFacts.isEmpty {
+                    if store.isExtractingMemory {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("Extraction locale en cours…")
+                                .font(.callout)
+                        }
+                        .accessibilityIdentifier("memory.extractionProgress")
+                    }
+
+                    if let error = store.memoryExtractionError {
+                        Text(error)
+                            .font(.caption)
+                            .foregroundStyle(Palette.warningText)
+                            .accessibilityIdentifier("memory.extractionError")
+                    }
+
+                    Button {
+                        store.startManualMemoryExtraction()
+                    } label: {
+                        Label(
+                            store.isExtractingMemory ? "Extraction en cours…" : "Extraire les préférences de cette conversation",
+                            systemImage: "brain"
+                        )
+                    }
+                    .disabled(!store.canExtractMemory)
+                    .accessibilityIdentifier("memory.extract")
+                } header: {
+                    Text("Extraction locale")
+                } footer: {
+                    Text("Aucun message n’est envoyé à un serveur pour cette extraction et aucun modèle n’est téléchargé automatiquement. L’extraction automatique ne lance pas de GGUF en arrière-plan.")
+                }
+
+                if !store.memoryFacts.isEmpty {
+                    Section {
                         Button("Tout effacer", role: .destructive) {
                             store.forgetAllMemoryFacts()
                         }
@@ -135,3 +166,4 @@ extension View {
         modifier(MemoryTokenWarningAlert(showAlert: showAlert))
     }
 }
+
