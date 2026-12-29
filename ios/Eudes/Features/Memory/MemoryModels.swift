@@ -47,14 +47,18 @@ struct MemoryFact: Identifiable, Codable, Equatable, Sendable {
 }
 
 /// État complet de la mémoire long terme, persisté dans `memory.json`.
-struct MemoryState: Codable, Sendable {
-    var schemaVersion = 1
+struct MemoryState: Codable, Equatable, Sendable {
+    static let currentSchemaVersion = 2
+
+    var schemaVersion = currentSchemaVersion
     /// Toggle global : mémoire long terme activée ou non.
     var enabled: Bool = false
-    /// Indique si l'alerte de conso de tokens a déjà été montrée.
+    /// Indique si l'alerte de présentation de la mémoire a déjà été montrée.
     var hasSeenTokenWarning: Bool = false
     /// Liste des faits mémorisés (plafond global : maxFacts).
     var facts: [MemoryFact] = []
+    /// Dernier message traité par conversation, pour ne pas relancer une extraction identique.
+    var extractionCursors: [String: String] = [:]
 
     static let maxFacts = 200
     static let maxFactsPerConversation = 5
@@ -63,10 +67,131 @@ struct MemoryState: Codable, Sendable {
     /// Seuil de confiance minimale pour injecter un fait.
     static let confidenceThreshold: Double = 0.5
 
+    init(schemaVersion: Int = MemoryState.currentSchemaVersion,
+         enabled: Bool = false,
+         hasSeenTokenWarning: Bool = false,
+         facts: [MemoryFact] = [],
+         extractionCursors: [String: String] = [:]) {
+        self.schemaVersion = schemaVersion
+        self.enabled = enabled
+        self.hasSeenTokenWarning = hasSeenTokenWarning
+        self.facts = facts
+        self.extractionCursors = extractionCursors
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case schemaVersion, enabled, hasSeenTokenWarning, facts, extractionCursors
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        // Les fichiers de la version 1 n'ont pas de curseur : ils migrent sans perte.
+        schemaVersion = MemoryState.currentSchemaVersion
+        enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+        hasSeenTokenWarning = try container.decodeIfPresent(Bool.self, forKey: .hasSeenTokenWarning) ?? false
+        facts = try container.decodeIfPresent([MemoryFact].self, forKey: .facts) ?? []
+        extractionCursors = try container.decodeIfPresent([String: String].self, forKey: .extractionCursors) ?? [:]
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(schemaVersion, forKey: .schemaVersion)
+        try container.encode(enabled, forKey: .enabled)
+        try container.encode(hasSeenTokenWarning, forKey: .hasSeenTokenWarning)
+        try container.encode(facts, forKey: .facts)
+        try container.encode(extractionCursors, forKey: .extractionCursors)
+    }
+
+    func extractionCursor(for conversationID: UUID) -> String? {
+        extractionCursors[conversationID.uuidString]
+    }
+
+    mutating func setExtractionCursor(_ messageID: UUID, for conversationID: UUID) {
+        extractionCursors[conversationID.uuidString] = messageID.uuidString
+        schemaVersion = MemoryState.currentSchemaVersion
+    }
+
     /// Purge LRU si le nombre de faits dépasse le plafond.
     mutating func enforceLimit() {
         if facts.count > Self.maxFacts {
             facts = Array(facts.sorted { $0.usageCount > $1.usageCount }.prefix(Self.maxFacts))
+        }
+    }
+}
+
+/// Cible exclusivement locale choisie pour une extraction de mémoire.
+struct MemoryExtractionTarget: Equatable {
+    let profile: ServerProfile
+    let model: String
+    let displayName: String
+}
+
+/// Choisit un moteur sur l'appareil, jamais un profil de serveur distant.
+enum MemoryExtractionRouter {
+    static func target(activeProfile: ServerProfile?,
+                       activeModel: String,
+                       appleAvailable: Bool,
+                       preferredLocalModelID: String?,
+                       compatibleInstalledModels: [LocalModelCatalog.Model]) -> MemoryExtractionTarget? {
+        if let activeProfile, activeProfile.isLocalLFM {
+            let modelID = activeModel.isEmpty ? activeProfile.model : activeModel
+            if let model = compatibleInstalledModels.first(where: { $0.id == modelID }) {
+                return localTarget(for: model, baseProfile: activeProfile)
+            }
+        }
+        if appleAvailable {
+            return appleTarget()
+        }
+        let preferred = preferredLocalModelID.flatMap { id in
+            compatibleInstalledModels.first { $0.id == id }
+        }
+        guard let model = preferred ?? compatibleInstalledModels.first else { return nil }
+        return localTarget(for: model)
+    }
+
+    private static func appleTarget() -> MemoryExtractionTarget {
+        MemoryExtractionTarget(
+            profile: ServerProfile.apple,
+            model: ServerProfile.appleModel,
+            displayName: "Apple Intelligence"
+        )
+    }
+
+    private static func localTarget(for model: LocalModelCatalog.Model,
+                                    baseProfile: ServerProfile? = nil) -> MemoryExtractionTarget {
+        var profile = baseProfile ?? (model.supportsImages ? ServerProfile.lfmVision : ServerProfile.lfmText)
+        profile.model = model.id
+        profile.availableModels = [model.id]
+        profile.systemInstruction = ""
+        profile.creativity = 0
+        profile.localContextTokens = max(LocalModelCatalog.allocatedContextTokens, profile.localContextTokens ?? 0)
+        profile.localReasoningTokens = 256
+        return MemoryExtractionTarget(profile: profile, model: model.id, displayName: model.title)
+    }
+}
+
+enum MemoryExtractionError: LocalizedError {
+    case noLocalModel
+    case remoteProfileNotAllowed
+    case emptyResponse
+    case invalidResponse
+    case responseTooLarge
+    case persistenceFailed
+
+    var errorDescription: String? {
+        switch self {
+        case .noLocalModel:
+            return "Aucun modèle local compatible n’est disponible. Active Apple Intelligence ou installe un modèle GGUF. Aucun envoi réseau ne sera effectué."
+        case .remoteProfileNotAllowed:
+            return "L’extraction de mémoire refuse tout profil de serveur distant."
+        case .emptyResponse:
+            return "Le modèle local n’a renvoyé aucun texte exploitable."
+        case .invalidResponse:
+            return "Le modèle local n’a pas renvoyé un JSON d’extraction valide. Le curseur n’a pas été avancé."
+        case .responseTooLarge:
+            return "La réponse du modèle local dépasse la limite de 8 192 octets."
+        case .persistenceFailed:
+            return "Les faits extraits n’ont pas pu être enregistrés. Réessaie après avoir vérifié l’espace disponible."
         }
     }
 }
@@ -84,6 +209,35 @@ struct MemoryExtractionResult: Codable, Sendable {
 
 /// Service de mémoire long terme : extraction, embeddings, similarité et injection.
 enum MemoryService {
+    static let extractionConversationUTF8Limit = 8_000
+    static let extractionResponseUTF8Limit = 8_192
+    static let extractionMaxTokens = 768
+
+    /// Garde les messages terminés les plus récents dans une limite compatible avec les petits contextes locaux.
+    static func boundedConversationText(from messages: [ChatMessage],
+                                        maxMessages: Int = 20,
+                                        maxUTF8Bytes: Int = extractionConversationUTF8Limit) -> String {
+        let complete = messages.filter { $0.state == .complete }.suffix(max(0, maxMessages))
+        let text = complete.map { message in
+            "\(message.role == .user ? "Utilisateur" : "Assistant"): \(message.text)"
+        }.joined(separator: "\n")
+        return suffixUTF8(text, maxBytes: max(0, maxUTF8Bytes))
+    }
+
+    private static func suffixUTF8(_ text: String, maxBytes: Int) -> String {
+        guard maxBytes > 0 else { return "" }
+        guard text.utf8.count > maxBytes else { return text }
+        var start = text.endIndex
+        var bytes = 0
+        while start > text.startIndex {
+            let previous = text.index(before: start)
+            let characterBytes = String(text[previous]).utf8.count
+            if bytes + characterBytes > maxBytes { break }
+            bytes += characterBytes
+            start = previous
+        }
+        return String(text[start...])
+    }
 
     /// Calcule l'embedding d'un texte via NLEmbedding (français).
     static func embed(_ text: String) -> [Double]? {
@@ -110,9 +264,24 @@ enum MemoryService {
         return dot / (sqrt(normA) * sqrt(normB))
     }
 
+    /// Évite les doublons texte et les reformulations proches déjà mémorisées.
+    static func factsAreDuplicates(_ lhs: MemoryFact, _ rhs: MemoryFact) -> Bool {
+        let normalizedLHS = lhs.text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let normalizedRHS = rhs.text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if normalizedLHS == normalizedRHS { return true }
+        guard let lhsEmbedding = lhs.embedding, let rhsEmbedding = rhs.embedding else { return false }
+        return cosineSimilarity(lhsEmbedding, rhsEmbedding) > 0.9
+    }
+
     /// Sélectionne les faits les plus pertinents pour une question donnée.
     static func relevantFacts(from facts: [MemoryFact], query: String, maxCount: Int = MemoryState.maxFactsPerConversation) -> [MemoryFact] {
-        guard let queryEmbedding = embed(query) else { return [] }
+        relevantFacts(from: facts, queryEmbedding: embed(query), maxCount: maxCount)
+    }
+
+    /// Variante avec embedding fourni, pour partager le calcul et tester la sélection.
+    static func relevantFacts(from facts: [MemoryFact], queryEmbedding: [Double]?,
+                              maxCount: Int = MemoryState.maxFactsPerConversation) -> [MemoryFact] {
+        guard let queryEmbedding else { return [] }
         let scored = facts.compactMap { fact -> (MemoryFact, Double)? in
             guard let factEmbedding = fact.embedding,
                   fact.confidence >= MemoryState.confidenceThreshold else { return nil }
@@ -157,9 +326,10 @@ Conversation :
 """
     }
 
-    /// Parse la réponse JSON du modèle en faits extraits.
-    static func parseExtraction(_ response: String) -> [MemoryFact] {
-        guard let data = response.data(using: .utf8) else { return [] }
+    /// Décode la réponse sans calculer d'embedding, pour distinguer un JSON invalide
+    /// d'une extraction valide qui ne contient simplement aucun fait.
+    static func extractionResult(from response: String) -> MemoryExtractionResult? {
+        guard let data = response.data(using: .utf8) else { return nil }
         // Essaie d'extraire le bloc JSON même s'il y a du texte autour.
         var jsonData = data
         if let start = response.range(of: "{"), let end = response.range(of: "}", options: .backwards),
@@ -168,11 +338,22 @@ Conversation :
                 jsonData = jsonString
             }
         }
-        guard let result = try? JSONDecoder().decode(MemoryExtractionResult.self, from: jsonData) else { return [] }
-        return result.facts.prefix(MemoryState.maxFactsPerConversation).map { extracted in
+        return try? JSONDecoder().decode(MemoryExtractionResult.self, from: jsonData)
+    }
+
+    /// Parse la réponse JSON du modèle en faits extraits.
+    static func parseExtraction(_ response: String) -> [MemoryFact] {
+        guard let result = extractionResult(from: response) else { return [] }
+        return parseExtraction(result)
+    }
+
+    /// Calcule les embeddings dans la tâche appelante, jamais dans le parseur JSON.
+    static func parseExtraction(_ result: MemoryExtractionResult) -> [MemoryFact] {
+        result.facts.prefix(MemoryState.maxFactsPerConversation).map { extracted in
             let category = MemoryCategory(rawValue: extracted.category) ?? .other
             let embedding = embed(extracted.text)
             return MemoryFact(text: extracted.text, category: category, confidence: extracted.confidence, embedding: embedding)
         }
     }
 }
+
