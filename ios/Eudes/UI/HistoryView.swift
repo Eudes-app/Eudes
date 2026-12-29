@@ -966,6 +966,10 @@ private struct HistoryConversationRow: View {
                     Text(HistorySearchText.highlightedText(conversation.title, query: searchQuery))
                         .font(.body).foregroundStyle(Palette.ink)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    Text(store.serverSummary(serverID: conversation.serverID, model: conversation.model))
+                        .font(.caption2)
+                        .foregroundStyle(Palette.muted)
+                        .lineLimit(1)
                     if let match = searchMatch, !searchQuery.isEmpty {
                         if let documentName = match.documentName, let documentKind = match.documentKind {
                             resultDocumentChip(name: documentName, kind: documentKind)
