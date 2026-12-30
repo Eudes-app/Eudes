@@ -245,6 +245,19 @@ struct Persona: Identifiable, Codable, Equatable, Hashable, Sendable {
     var creativity: Double
     var modelTarget: PersonaModelTarget
     var isBuiltIn: Bool = false
+    /// Mode auto-exécutable (maquette PR #191 / issue #189) : au tap sur le persona
+    /// sur une conversation vierge, le prompt de déclenchement est envoyé automatiquement.
+    var autoExecuteOnly: Bool = false
+    /// Prompt envoyé automatiquement quand `autoExecuteOnly` est actif. Obligatoire dans ce mode.
+    var autoTriggerPrompt: String? = nil
+    /// Active la recherche Web sur le prompt de déclenchement automatique.
+    var autoTriggerWebSearch: Bool = false
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, subtitle, avatar, systemInstruction, creativity
+        case modelTarget, isBuiltIn
+        case autoExecuteOnly, autoTriggerPrompt, autoTriggerWebSearch
+    }
 
     func duplicated() -> Persona {
         Persona(
@@ -255,17 +268,39 @@ struct Persona: Identifiable, Codable, Equatable, Hashable, Sendable {
             systemInstruction: systemInstruction,
             creativity: creativity,
             modelTarget: modelTarget,
-            isBuiltIn: false
+            isBuiltIn: false,
+            autoExecuteOnly: autoExecuteOnly,
+            autoTriggerPrompt: autoTriggerPrompt,
+            autoTriggerWebSearch: autoTriggerWebSearch
         )
     }
 }
 
-/// Quatre personas prêts à l'emploi dès la première ouverture, modifiables et supprimables.
+extension Persona {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        subtitle = try c.decode(String.self, forKey: .subtitle)
+        avatar = try c.decode(PersonaAvatar.self, forKey: .avatar)
+        systemInstruction = try c.decode(String.self, forKey: .systemInstruction)
+        creativity = try c.decode(Double.self, forKey: .creativity)
+        modelTarget = try c.decode(PersonaModelTarget.self, forKey: .modelTarget)
+        isBuiltIn = try c.decodeIfPresent(Bool.self, forKey: .isBuiltIn) ?? false
+        // Champs auto-execute : rétrocompatibles (absents = false/nil)
+        autoExecuteOnly = try c.decodeIfPresent(Bool.self, forKey: .autoExecuteOnly) ?? false
+        autoTriggerPrompt = try c.decodeIfPresent(String.self, forKey: .autoTriggerPrompt) ?? nil
+        autoTriggerWebSearch = try c.decodeIfPresent(Bool.self, forKey: .autoTriggerWebSearch) ?? false
+    }
+}
+
+/// Cinq personas prêts à l'emploi dès la première ouverture, modifiables et supprimables.
 enum PersonaDefaults {
     static let quotidienID = UUID(uuidString: "A1E0D501-4E21-4B6A-9D11-000000000001")!
     static let reflexionID = UUID(uuidString: "A1E0D501-4E21-4B6A-9D11-000000000002")!
     static let redactionID = UUID(uuidString: "A1E0D501-4E21-4B6A-9D11-000000000003")!
     static let visionID = UUID(uuidString: "A1E0D501-4E21-4B6A-9D11-000000000004")!
+    static let meteoID = UUID(uuidString: "A1E0D501-4E21-4B6A-9D11-000000000005")!
 
     static let quotidien = Persona(
         id: quotidienID,
@@ -311,5 +346,19 @@ enum PersonaDefaults {
         isBuiltIn: true
     )
 
-    static let all: [Persona] = [quotidien, reflexion, redaction, vision]
+    static let meteo = Persona(
+        id: meteoID,
+        name: "Météo",
+        subtitle: "Les conditions du jour",
+        avatar: PersonaAvatar(shape: .cloud, expression: .calm, accessory: .none, tint: .ocean),
+        systemInstruction: "Réponds avec des informations météo concises et prudentes. Appuie-toi sur la recherche Web lorsqu’elle est disponible et n’invente pas de mesures.",
+        creativity: 0.2,
+        modelTarget: .automatic(role: .conversation),
+        isBuiltIn: true,
+        autoExecuteOnly: true,
+        autoTriggerPrompt: "Donne-moi la météo du jour à Paris en 3 lignes max",
+        autoTriggerWebSearch: true
+    )
+
+    static let all: [Persona] = [quotidien, reflexion, redaction, vision, meteo]
 }

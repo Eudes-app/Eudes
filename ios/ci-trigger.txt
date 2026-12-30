@@ -1,1 +1,2 @@
-Fichier temporaire pour déclencher la détection des changements iOS et relancer le job 'iOS tests' sur la PR #240.
+Retry — relance du job iOS tests sur PR #239.
+Relance CI demandée: 2026-12-28T21:33:20.196Z

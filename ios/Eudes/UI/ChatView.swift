@@ -657,7 +657,16 @@ struct ChatView: View {
         return HistorySearchText.excerpt(from: source, query: trimmed)
     }
 
+    @ViewBuilder
     private var composer: some View {
+        if store.isPersonaAutoComposerHidden, let persona = store.activePersona {
+            personaAutoExecuteZone(persona: persona)
+        } else {
+            regularComposer
+        }
+    }
+
+    private var regularComposer: some View {
         VStack(spacing: 9) {
             if let loadingModel = store.quickControlLoadingModelName {
                 HStack(spacing: 10) {
@@ -1408,6 +1417,66 @@ struct ChatView: View {
                 followsLatest = true; composerFocused = false
             }
         }
+    }
+
+    /// Zone violette affichée à la place du composeur pour un persona auto.
+    private func personaAutoExecuteZone(persona: Persona) -> some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "bolt.fill")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Palette.autoInk)
+                Text(store.personaAutoExecuteState == .inactive
+                     ? persona.name + " est en mode automatique"
+                     : persona.name + " s’exécute automatiquement")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.autoInk)
+                Spacer(minLength: 8)
+            }
+            if let prompt = persona.autoTriggerPrompt, !prompt.isEmpty {
+                Text(prompt)
+                    .font(.caption)
+                    .foregroundStyle(Palette.autoInk.opacity(0.85))
+                    .lineLimit(3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HStack(spacing: 10) {
+                Button {
+                    store.stop(reason: .user)
+                } label: {
+                    Label("Arrêter", systemImage: "stop.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Palette.autoInk)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(Palette.autoBackground.opacity(0.6), in: Capsule())
+                        .overlay(Capsule().stroke(Palette.autoBorder, lineWidth: 0.5))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("persona.auto.stop")
+                Spacer(minLength: 8)
+                Button {
+                    store.showComposerTemporarily()
+                    composerFocused = true
+                } label: {
+                    Label("Écrire un message", systemImage: "pencil")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Palette.onAccent)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(Palette.accent, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("persona.auto.write")
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Palette.autoBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Palette.autoBorder, lineWidth: 1))
+        .padding(.horizontal, 18)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("persona.autoExecuteZone")
     }
 }
 

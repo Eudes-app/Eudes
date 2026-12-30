@@ -105,7 +105,7 @@ final class PersonaTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: dir) }
 
         let store = AppStore(storageDirectory: dir, defaults: UserDefaults(suiteName: "eudes.persona.\(UUID().uuidString)")!)
-        XCTAssertEqual(store.personas.count, 4)
+        XCTAssertEqual(store.personas.count, PersonaDefaults.all.count)
         XCTAssertFalse(store.canRestoreDefaultPersonas)
 
         // Création d'un persona personnalisé
@@ -118,12 +118,12 @@ final class PersonaTests: XCTestCase {
             modelTarget: .automatic(role: .conversation)
         )
         store.savePersona(custom)
-        XCTAssertEqual(store.personas.count, 5)
+        XCTAssertEqual(store.personas.count, PersonaDefaults.all.count + 1)
 
         // Duplication
         let copy = store.duplicatePersona(custom.id)
         XCTAssertNotNil(copy)
-        XCTAssertEqual(store.personas.count, 6)
+        XCTAssertEqual(store.personas.count, PersonaDefaults.all.count + 2)
 
         // Suppression d'un persona par défaut puis restauration sans perdre le persona personnalisé
         store.deletePersona(PersonaDefaults.visionID)
@@ -1766,6 +1766,179 @@ final class PersonaTests: XCTestCase {
         }
         mutate(&workspace)
         try JSONSerialization.data(withJSONObject: workspace, options: [.sortedKeys]).write(to: url, options: .atomic)
+    }
+
+    // MARK: - Auto-exécution des personas (issue #189)
+
+    func testPersonaAutoExecuteFieldsDefaultToInactive() throws {
+        // Rétrocompatibilité : un JSON sans les champs auto décode avec false/nil.
+        let original = PersonaDefaults.quotidien
+        var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as! [String: Any]
+        json.removeValue(forKey: "autoExecuteOnly")
+        json.removeValue(forKey: "autoTriggerPrompt")
+        json.removeValue(forKey: "autoTriggerWebSearch")
+        let legacyData = try JSONSerialization.data(withJSONObject: json)
+        let persona = try JSONDecoder().decode(Persona.self, from: legacyData)
+        XCTAssertFalse(persona.autoExecuteOnly)
+        XCTAssertNil(persona.autoTriggerPrompt)
+        XCTAssertFalse(persona.autoTriggerWebSearch)
+    }
+
+    func testPersonaAutoExecuteFieldsRoundTrip() throws {
+        var persona = PersonaDefaults.quotidien
+        persona.autoExecuteOnly = true
+        persona.autoTriggerPrompt = "Lance la routine du matin"
+        persona.autoTriggerWebSearch = true
+        let data = try JSONEncoder().encode(persona)
+        let decoded = try JSONDecoder().decode(Persona.self, from: data)
+        XCTAssertTrue(decoded.autoExecuteOnly)
+        XCTAssertEqual(decoded.autoTriggerPrompt, "Lance la routine du matin")
+        XCTAssertTrue(decoded.autoTriggerWebSearch)
+    }
+
+    func testPersonaDuplicatedCopiesAutoExecuteFields() {
+        var persona = PersonaDefaults.quotidien
+        persona.autoExecuteOnly = true
+        persona.autoTriggerPrompt = "Prompt auto"
+        persona.autoTriggerWebSearch = true
+        let copy = persona.duplicated()
+        XCTAssertTrue(copy.autoExecuteOnly)
+        XCTAssertEqual(copy.autoTriggerPrompt, "Prompt auto")
+        XCTAssertTrue(copy.autoTriggerWebSearch)
+    }
+    @MainActor
+    func testPersonaAutoExecutionSendsOnlyOnceOnNewConversation() async throws {
+        try await withAutoExecutionStore { store, client, persona in
+            XCTAssertTrue(store.selectPersona(persona.id))
+            XCTAssertTrue(store.selectPersona(persona.id))
+            await waitForAutoExecution(store)
+            XCTAssertEqual(client.seenModels, [LocalModelCatalog.qwen35_2b.id])
+            XCTAssertEqual(store.current?.messages.filter { $0.role == .user }.count, 1)
+            XCTAssertFalse(store.isGenerating)
+            XCTAssertEqual(store.personaAutoExecuteState, .inactive)
+        }
+    }
+
+    @MainActor
+    func testPersonaAutoExecutionDoesNotSendInExistingConversation() async throws {
+        try await withAutoExecutionStore(existingMessages: true) { store, client, persona in
+            XCTAssertTrue(store.selectPersona(persona.id))
+            for _ in 0..<10 { await Task.yield() }
+            XCTAssertTrue(client.seenModels.isEmpty)
+            XCTAssertEqual(store.personaAutoExecuteState, .inactive)
+        }
+    }
+
+    @MainActor
+    func testPersonaAutoExecutionManualComposerCancelsPendingSend() async throws {
+        try await withAutoExecutionStore { store, client, persona in
+            XCTAssertTrue(store.selectPersona(persona.id))
+            XCTAssertEqual(store.personaAutoExecuteState, .pending)
+            store.showComposerTemporarily()
+            XCTAssertTrue(store.temporarilyShowComposer)
+            XCTAssertFalse(store.isPersonaAutoComposerHidden)
+            XCTAssertEqual(store.personaAutoExecuteState, .inactive)
+            for _ in 0..<10 { await Task.yield() }
+            XCTAssertTrue(client.seenModels.isEmpty)
+            store.newConversation()
+            XCTAssertFalse(store.temporarilyShowComposer)
+            XCTAssertEqual(store.personaAutoExecuteState, .inactive)
+        }
+    }
+
+    @MainActor
+    func testPersonaAutoExecutionAppliesWebSearchChoiceWithoutSending() async throws {
+        for expected in [true, false] {
+            try await withAutoExecutionStore(webSearch: expected) { store, client, persona in
+                store.webSearchEnabled = !expected
+                XCTAssertEqual(store.webSearchEnabled, !expected)
+                XCTAssertTrue(store.selectPersona(persona.id))
+                XCTAssertEqual(store.webSearchEnabled, expected)
+                store.cancelAutoExecution()
+                for _ in 0..<10 { await Task.yield() }
+                XCTAssertTrue(client.seenModels.isEmpty)
+                XCTAssertEqual(store.personaAutoExecuteState, .inactive)
+            }
+        }
+    }
+
+    func testMeteoPersonaIsAutoExecutableWithWebSearch() {
+        XCTAssertTrue(PersonaDefaults.meteo.autoExecuteOnly)
+        XCTAssertEqual(PersonaDefaults.meteo.autoTriggerPrompt,
+                       "Donne-moi la météo du jour à Paris en 3 lignes max")
+        XCTAssertTrue(PersonaDefaults.meteo.autoTriggerWebSearch)
+        XCTAssertTrue(PersonaDefaults.all.contains { $0.id == PersonaDefaults.meteoID })
+    }
+
+    @MainActor
+    private func waitForAutoExecution(_ store: AppStore) async {
+        for _ in 0..<1000 {
+            if store.personaAutoExecuteState == .inactive,
+               !store.isGenerating, !store.isPreparingSend { return }
+            await Task.yield()
+        }
+    }
+
+    @MainActor
+    private func withAutoExecutionStore(
+        webSearch: Bool = false,
+        existingMessages: Bool = false,
+        body: @MainActor (AppStore, PersonaModelRecordingClient, Persona) async throws -> Void
+    ) async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "eudes-persona-auto-" + UUID().uuidString
+        )
+        let suite = "eudes.persona.auto." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            try? FileManager.default.removeItem(at: dir)
+            defaults.removePersistentDomain(forName: suite)
+        }
+
+        var persona = Persona(
+            name: "Persona auto de test",
+            subtitle: "Comportement automatique",
+            avatar: PersonaAvatar(shape: .round, expression: .happy, accessory: .none, tint: .sage),
+            systemInstruction: "Réponds de façon fictive et concise.",
+            creativity: 0.2,
+            modelTarget: .current
+        )
+        persona.autoExecuteOnly = true
+        persona.autoTriggerPrompt = "Question automatique fictive"
+        persona.autoTriggerWebSearch = webSearch
+
+        var data = AppData()
+        data.personas = PersonaDefaults.all + [persona]
+        data.selectedPersonaID = nil
+        data.selectedServerID = ServerProfile.lfmTextID
+        data.localModelID = LocalModelCatalog.qwen35_2b.id
+        if existingMessages {
+            let conversation = Conversation(
+                serverID: ServerProfile.lfmTextID,
+                model: LocalModelCatalog.qwen35_2b.id,
+                messages: [ChatMessage(role: .user, text: "Question existante")]
+            )
+            data.conversations = [conversation]
+            data.selectedConversationID = conversation.id
+        }
+        XCTAssertEqual(try PrivateStorage(directory: dir).save(data), .complete)
+
+        let client = PersonaModelRecordingClient()
+        let store = AppStore(
+            storageDirectory: dir,
+            defaults: defaults,
+            localModelClient: client,
+            appleAvailability: { .unsupportedOS },
+            readKey: { _ in
+                XCTFail("Local generation must not read an API key")
+                return ""
+            },
+            responseContinuation: NoResponseContinuation(),
+            applicationIsActive: { true },
+            protectedDataAvailable: { true },
+            isLocalModelInstalled: { $0.id == LocalModelCatalog.qwen35_2b.id }
+        )
+        try await body(store, client, persona)
     }
 }
 
