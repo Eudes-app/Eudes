@@ -268,6 +268,66 @@ enum PendingEphemeralExitAction: Equatable {
     case openQuickControl(personaID: UUID?, preloadLocalModel: Bool)
 }
 
+/// Confirmation demandée avant de changer le serveur d’une conversation non vide (issue #231).
+struct PendingServerChange: Identifiable, Equatable {
+    enum Target: Equatable {
+        case server(UUID)
+        case localModel(String)
+    }
+
+    let target: Target
+    let targetServerID: UUID
+    let targetModel: String
+    let targetDescription: String
+    let currentDescription: String
+    let messageCount: Int
+
+    var id: String {
+        switch target {
+        case .server(let id): "server-\(id.uuidString)"
+        case .localModel(let id): "local-\(id)"
+        }
+    }
+
+    var title: String { "Changer de serveur ?" }
+
+    var message: String {
+        let count = "\(messageCount) message\(messageCount > 1 ? "s" : "")"
+        return "Cette conversation contient \(count). « Continuer dans ce fil » enverra tout son historique à « \(targetDescription) ». « Nouvelle conversation » garde ce fil avec \(currentDescription) et en ouvre un nouveau avec le nouveau serveur."
+    }
+}
+
+/// Choix fait dans la confirmation de changement de serveur (issue #231).
+enum ServerChangeDecision: Equatable {
+    case newConversation
+    case continueInConversation
+}
+
+/// Bandeau persistant qui explique ce que devient la conversation après le choix (issue #231).
+struct ServerSwitchNotice: Equatable {
+    enum Kind: Equatable {
+        case newConversation
+        case continuedHistory
+    }
+
+    let kind: Kind
+    let targetDescription: String
+    let previousDescription: String?
+    let previousConversationKept: Bool
+
+    var message: String {
+        switch kind {
+        case .continuedHistory:
+            return "L’historique de cette conversation sera envoyé à \(targetDescription) avec le prochain message."
+        case .newConversation:
+            if previousConversationKept, let previousDescription {
+                return "Nouveau fil · \(targetDescription). L’ancien fil reste dans l’historique avec \(previousDescription)."
+            }
+            return "Nouveau fil · \(targetDescription). La conversation éphémère précédente n’est pas conservée."
+        }
+    }
+}
+
 /// Résultat distinct d’une ouverture depuis un contrôle rapide : le fil peut être
 /// créé sans que le persona demandé ait pu être appliqué.
 enum QuickControlOpenOutcome: Equatable, Sendable {
@@ -318,6 +378,8 @@ final class AppStore: ObservableObject {
     @Published var pendingEphemeralExit: PendingEphemeralExitAction?
     /// Résultat de recherche d’historique à ouvrir et à mettre en évidence quelques secondes.
     @Published private(set) var messageSearchFocus: MessageSearchFocus?
+    @Published private(set) var pendingServerChange: PendingServerChange?
+    @Published private(set) var serverSwitchNotice: ServerSwitchNotice?
     var hasEphemeralMessages: Bool { isEphemeralMode && !(ephemeralConversation?.messages.isEmpty ?? true) }
     @Published private(set) var isGenerating = false
     @Published private(set) var deviceConditions = DeviceConditionSnapshot.nominal
@@ -1002,9 +1064,10 @@ final class AppStore: ObservableObject {
               let model = LocalModelCatalog.models.first(where: { $0.id == id }),
               model.compatibility().isSupported,
               // Un modèle absent du disque ne peut pas être sélectionné : le moteur
-              // n'aurait aucun fichier à charger, et l'écran laisserait croire le contraire.
-              LocalModelDownloads.isInstalled(model) else { return }
+              // n’aurait aucun fichier à charger, et l’écran laisserait croire le contraire.
+              isLocalModelInstalled(model) else { return }
         resetModelLoading()
+        serverSwitchNotice = nil
         let profileID = model.supportsImages ? ServerProfile.lfmVisionID : ServerProfile.lfmTextID
         if isEphemeralMode {
             ephemeralRoute.localModelID = model.id
@@ -2345,6 +2408,60 @@ final class AppStore: ObservableObject {
         }
         return currentModel
     }
+
+    /// Nom lisible du serveur actif, affiché sous le modèle dans la capsule d’en-tête.
+    var currentServerDisplayName: String {
+        guard let selected = selectedServer else { return "" }
+        if selected.isApple || selected.isLocalLFM { return "sur l’iPhone" }
+        let name = selected.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? selected.model : name
+    }
+
+    /// Ligne discrète sous un fil de l’historique : serveur et modèle de ce fil.
+    func serverSummary(serverID: UUID, model: String) -> String {
+        if serverID == ServerProfile.appleID {
+            return "Apple Intelligence · sur l’iPhone"
+        }
+        if serverID == ServerProfile.lfmTextID || serverID == ServerProfile.lfmVisionID {
+            let title = LocalModelCatalog.models.first { $0.id == model }?.title ?? model
+            let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "sur l’iPhone" : "\(trimmed) · sur l’iPhone"
+        }
+        if let server = data.servers.first(where: { $0.id == serverID }) {
+            let name = server.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let modelName = model.trimmingCharacters(in: .whitespacesAndNewlines)
+            let displayName = name.isEmpty ? server.model : name
+            let displayModel = modelName.isEmpty ? server.model : modelName
+            if displayName.isEmpty { return displayModel }
+            if displayModel.isEmpty || displayName == displayModel { return displayName }
+            return "\(displayName) · \(displayModel)"
+        }
+        let fallback = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        return fallback.isEmpty ? "Serveur supprimé" : fallback
+    }
+
+    /// Libellé utilisé par la confirmation et le bandeau : « Nom (modèle) ».
+    func serverAlertDescription(serverID: UUID, model: String) -> String {
+        if serverID == ServerProfile.appleID {
+            return "Apple Intelligence (sur l’iPhone)"
+        }
+        if serverID == ServerProfile.lfmTextID || serverID == ServerProfile.lfmVisionID {
+            let title = LocalModelCatalog.models.first { $0.id == model }?.title ?? model
+            let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "sur l’iPhone" : "\(trimmed) (sur l’iPhone)"
+        }
+        if let server = data.servers.first(where: { $0.id == serverID }) {
+            let name = server.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let modelName = model.trimmingCharacters(in: .whitespacesAndNewlines)
+            let displayName = name.isEmpty ? server.model : name
+            let displayModel = modelName.isEmpty ? server.model : modelName
+            if displayName.isEmpty { return displayModel }
+            if displayModel.isEmpty || displayName == displayModel { return displayName }
+            return "\(displayName) (\(displayModel))"
+        }
+        let fallback = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        return fallback.isEmpty ? "le serveur supprimé" : fallback
+    }
     /// Legacy messages have no source metadata; use the conversation's current source.
     func showsReasoning(for message: ChatMessage, in conversation: Conversation) -> Bool {
         let serverID = message.reasoningServerID ?? conversation.serverID
@@ -3103,10 +3220,147 @@ final class AppStore: ObservableObject {
         _ = persist()
     }
 
+    private func isLocalServerID(_ id: UUID) -> Bool {
+        id == ServerProfile.lfmTextID || id == ServerProfile.lfmVisionID
+    }
+
+    private func sameServerFamily(_ lhs: UUID, _ rhs: UUID) -> Bool {
+        lhs == rhs || (isLocalServerID(lhs) && isLocalServerID(rhs))
+    }
+
+    private func currentServerIDForSwitch() -> UUID? {
+        if let current { return current.serverID }
+        return selectedServer?.id
+    }
+
+    private func requiresServerChangeConfirmation(to targetID: UUID) -> Bool {
+        guard let current, !current.messages.isEmpty,
+              let currentID = currentServerIDForSwitch() else { return false }
+        return !sameServerFamily(currentID, targetID)
+    }
+
+    private func targetModelForServer(_ id: UUID, fallback: String) -> String {
+        if isLocalServerID(id) { return localModel.id }
+        return draftModel(for: id) ?? fallback
+    }
+
+    private func makePendingServerChange(target: PendingServerChange.Target,
+                                         targetServerID: UUID,
+                                         targetModel: String) -> PendingServerChange {
+        let currentID = currentServerIDForSwitch()
+        let currentModelName: String
+        if let current {
+            currentModelName = effectiveModel(for: current)
+        } else {
+            currentModelName = currentModel
+        }
+        let currentDescription = currentID.map {
+            serverAlertDescription(serverID: $0, model: currentModelName)
+        } ?? "aucun serveur"
+        return PendingServerChange(
+            target: target,
+            targetServerID: targetServerID,
+            targetModel: targetModel,
+            targetDescription: serverAlertDescription(serverID: targetServerID, model: targetModel),
+            currentDescription: currentDescription,
+            messageCount: current?.messages.count ?? 0
+        )
+    }
+
+    /// Sélection d’un serveur depuis le menu du modèle : demande confirmation sur une
+    /// conversation non vide, s’applique immédiatement sinon (issue #231).
+    @discardableResult
+    func requestServerSelection(_ id: UUID) -> Bool {
+        guard !isGenerating, !isPreparingSend,
+              let server = connectionChoices.first(where: { $0.id == id }) else { return false }
+        let targetModel = targetModelForServer(id, fallback: server.model)
+        if requiresServerChangeConfirmation(to: id) {
+            pendingServerChange = makePendingServerChange(target: .server(id),
+                                                          targetServerID: id,
+                                                          targetModel: targetModel)
+            return true
+        }
+        pendingServerChange = nil
+        selectServer(id)
+        return false
+    }
+
+    /// Sélection d’un modèle local depuis le menu du modèle : si ce modèle appartient
+    /// à un autre serveur que celui du fil courant non vide, demande confirmation.
+    @discardableResult
+    func requestLocalModelSelection(_ id: String) -> Bool {
+        guard !isGenerating, !isPreparingSend,
+              let model = LocalModelCatalog.models.first(where: { $0.id == id }),
+              model.compatibility().isSupported,
+              isLocalModelInstalled(model) else { return false }
+        let targetServerID = model.supportsImages ? ServerProfile.lfmVisionID : ServerProfile.lfmTextID
+        if requiresServerChangeConfirmation(to: targetServerID) {
+            pendingServerChange = makePendingServerChange(target: .localModel(model.id),
+                                                          targetServerID: targetServerID,
+                                                          targetModel: model.id)
+            return true
+        }
+        pendingServerChange = nil
+        selectLocalModel(id)
+        return false
+    }
+
+    func cancelPendingServerChange() {
+        pendingServerChange = nil
+    }
+
+    @discardableResult
+    private func applyServerChangeTarget(_ pending: PendingServerChange) -> Bool {
+        switch pending.target {
+        case .server(let id):
+            selectServer(id)
+            return selectedServer?.id == id
+        case .localModel(let id):
+            selectLocalModel(id)
+            return currentModel == id && selectedServer?.isLocalLFM == true
+        }
+    }
+
+    /// Applique le choix de la confirmation : nouveau fil avec le nouveau serveur, ou
+    /// poursuite du fil courant avec un bandeau explicite sur l’envoi de l’historique.
+    @discardableResult
+    func confirmPendingServerChange(_ decision: ServerChangeDecision) -> Bool {
+        guard let pending = pendingServerChange else { return false }
+        guard !isGenerating, !isPreparingSend else { return false }
+        pendingServerChange = nil
+        switch decision {
+        case .newConversation:
+            let wasEphemeral = isEphemeralMode
+            if wasEphemeral {
+                startEphemeralConversation()
+            } else {
+                newConversation()
+            }
+            guard applyServerChangeTarget(pending) else { return false }
+            serverSwitchNotice = ServerSwitchNotice(
+                kind: .newConversation,
+                targetDescription: pending.targetDescription,
+                previousDescription: pending.currentDescription,
+                previousConversationKept: !wasEphemeral
+            )
+            return true
+        case .continueInConversation:
+            guard applyServerChangeTarget(pending) else { return false }
+            serverSwitchNotice = ServerSwitchNotice(
+                kind: .continuedHistory,
+                targetDescription: pending.targetDescription,
+                previousDescription: nil,
+                previousConversationKept: true
+            )
+            return true
+        }
+    }
+
     func selectServer(_ id: UUID) {
         guard !isGenerating, !isPreparingSend, let server = connectionChoices.first(where: { $0.id == id }) else { return }
         guard selectedServer?.id != id else { return }
         resetModelLoading()
+        serverSwitchNotice = nil
         // Le modèle vient du catalogue : choisir le profil texte ou vision doit ramener
         // un modèle de la bonne capacité, sinon les deux profils pointeraient vers le
         // même fichier et le profil « texte et images » n'accepterait plus d'images.
@@ -3242,6 +3496,8 @@ final class AppStore: ObservableObject {
         personaFallbackNotice = nil
         personaMissingModelID = nil
         personaModelOverridden = false
+        pendingServerChange = nil
+        serverSwitchNotice = nil
         refreshAppleAvailability()
         _ = persist()
     }
@@ -3347,6 +3603,8 @@ final class AppStore: ObservableObject {
         personaFallbackNotice = nil
         personaMissingModelID = nil
         personaModelOverridden = false
+        pendingServerChange = nil
+        serverSwitchNotice = nil
         _ = persist()
         resumeLocalAfterForegroundReturn()
     }
@@ -3395,6 +3653,8 @@ final class AppStore: ObservableObject {
         stop(reason: .conversationChanged)
         pendingEphemeralExit = nil
         messageSearchFocus = nil
+        pendingServerChange = nil
+        serverSwitchNotice = nil
         if !isEphemeralMode { ephemeralSavedConversationID = data.selectedConversationID }
         isEphemeralMode = true
         ephemeralSessionID = UUID()
@@ -3421,6 +3681,8 @@ final class AppStore: ObservableObject {
         clearEphemeralState()
         data.selectedConversationID = nil
         draftWebSearchEnabled = false
+        pendingServerChange = nil
+        serverSwitchNotice = nil
         refreshAppleAvailability()
         _ = persist()
     }
@@ -3865,6 +4127,7 @@ final class AppStore: ObservableObject {
             }
             conversation.updatedAt = Date()
             ephemeralConversation = conversation
+            serverSwitchNotice = nil
             beginReply(allowContinuedProcessing: allowContinuedProcessing)
             return true
         }
@@ -3917,6 +4180,7 @@ final class AppStore: ObservableObject {
             _ = persistOutcome()
             return false
         }
+        serverSwitchNotice = nil
         beginReply(allowContinuedProcessing: allowContinuedProcessing, forcePersisted: forcePersisted)
         return true
     }

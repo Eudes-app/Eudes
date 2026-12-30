@@ -49,7 +49,7 @@ struct RootView: View {
                 ZStack(alignment: .top) {
                     ChatView(showAddServer: $showAddServer, showConnection: $showConnection,
                              topControlsHeight: headerHeight,
-                             covered: showHistory || showSettings || showAddServer || showConnection || editorRoute != nil || showIntroduction || pendingDeletion != nil || exportRoute != nil || store.pendingEphemeralExit != nil || store.voiceAssistantRequested || (backgroundVoice.isRunning && backgroundVoice.sessionID != hiddenVoiceSession),
+                             covered: showHistory || showSettings || showAddServer || showConnection || editorRoute != nil || showIntroduction || pendingDeletion != nil || exportRoute != nil || store.pendingEphemeralExit != nil || store.pendingServerChange != nil || store.voiceAssistantRequested || (backgroundVoice.isRunning && backgroundVoice.sessionID != hiddenVoiceSession),
                              openHistory: {
                                  withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { showHistory = true }
                              },
@@ -83,6 +83,12 @@ struct RootView: View {
             }
         }
         .sheet(item: $pendingDeletion) { ConversationDeletionSheet(conversation: $0) }
+        .sheet(item: Binding(
+            get: { store.pendingServerChange },
+            set: { if $0 == nil { store.cancelPendingServerChange() } }
+        ), onDismiss: { store.cancelPendingServerChange() }) { pending in
+            ServerSwitchConfirmationSheet(pending: pending)
+        }
         .sheet(item: $exportRoute) { route in
             ConversationExportView(conversation: route.conversation, isEphemeral: route.isEphemeral)
         }
@@ -302,6 +308,7 @@ struct RootView: View {
                 if store.conversationMenuMode != .right { historyButton }
                 ConversationModelButton(
                     model: store.currentModelDisplayName,
+                    serverName: store.currentServerDisplayName,
                     openAllModels: {
                         settingsAtPersonas = false
                         settingsAtServer = true
@@ -370,6 +377,11 @@ struct RootView: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 4)
             }
+            if let notice = store.serverSwitchNotice {
+                ServerSwitchNoticeBanner(notice: notice)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 4)
+            }
         }
     }
 
@@ -424,9 +436,89 @@ private struct EphemeralConversationBanner: View {
     }
 }
 
+/// Bandeau persistant sous l'en-tête après un changement de serveur confirmé (issue #231).
+struct ServerSwitchNoticeBanner: View {
+    let notice: ServerSwitchNotice
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "server.rack")
+                .font(.caption)
+                .foregroundStyle(Palette.muted)
+                .padding(.top, 1)
+                .accessibilityHidden(true)
+            Text(notice.message)
+                .font(.caption)
+                .foregroundStyle(Palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(Palette.border, lineWidth: Palette.separatorWidth)
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("conversation.serverSwitchNotice")
+    }
+}
+
+/// Confirmation affichée avant de changer le serveur d'une conversation non vide (issue #231).
+struct ServerSwitchConfirmationSheet: View {
+    @EnvironmentObject private var store: AppStore
+    let pending: PendingServerChange
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text(pending.title)
+                .font(.headline)
+                .multilineTextAlignment(.center)
+                .accessibilityIdentifier("serverSwitch.title")
+            Text(pending.message)
+                .font(.subheadline)
+                .foregroundStyle(Palette.muted)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("serverSwitch.message")
+            VStack(spacing: 10) {
+                Button("Nouvelle conversation") {
+                    store.confirmPendingServerChange(.newConversation)
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .accessibilityIdentifier("serverSwitch.newConversation")
+                Button("Continuer dans ce fil") {
+                    store.confirmPendingServerChange(.continueInConversation)
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Palette.warningText)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("serverSwitch.continue")
+                Button("Annuler") {
+                    store.cancelPendingServerChange()
+                }
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Palette.muted)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("serverSwitch.cancel")
+            }
+            .padding(.top, 4)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .background(Palette.surface)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+}
+
 private struct ConversationModelButton: View {
     @EnvironmentObject private var store: AppStore
     let model: String
+    let serverName: String
     var openAllModels: () -> Void
     var openPersonas: () -> Void = {}
     @State private var showingMenu = false
@@ -443,6 +535,7 @@ private struct ConversationModelButton: View {
     var body: some View {
         let name = model.trimmingCharacters(in: .whitespacesAndNewlines)
         let compactName = name.split(separator: "/").last.map(String.init) ?? name
+        let server = serverName.trimmingCharacters(in: .whitespacesAndNewlines)
 
         Button {
             showingMenu.toggle()
@@ -451,21 +544,26 @@ private struct ConversationModelButton: View {
                 if let persona = store.activePersona {
                     PersonaAvatarView(avatar: persona.avatar, size: 22, state: headerAvatarState)
                 }
-                if name.isEmpty {
-                    Text("Choisir un modèle")
-                } else {
-                    Text(compactName)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(name.isEmpty ? "Choisir un modèle" : compactName)
+                        .font(.subheadline.weight(.medium))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if !name.isEmpty && !server.isEmpty {
+                        Text(server)
+                            .font(.caption2)
+                            .foregroundStyle(Palette.muted)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
                 }
                 Image(systemName: "chevron.down")
                     .font(.caption.weight(.semibold))
                     .accessibilityHidden(true)
             }
-            .font(.subheadline.weight(.medium))
-            .lineLimit(1)
-            .truncationMode(.middle)
             .foregroundStyle(Palette.ink)
             .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.vertical, 7)
             .frame(minHeight: 44)
             .controlSurface(in: Capsule(), interactive: true)
             .overlay(Capsule().stroke(Palette.border.opacity(0.65), lineWidth: 0.5))
@@ -473,7 +571,7 @@ private struct ConversationModelButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Choisir le modèle ou le persona")
-        .accessibilityValue(accessibilityValue(for: name))
+        .accessibilityValue(accessibilityValue(for: name, serverName: server))
         .accessibilityHint("Ouvre le menu rapide des personas et des modèles installés.")
         .accessibilityIdentifier("conversation.modelPicker")
         // Le Menu natif ne sait afficher qu'un texte et une icône : un popover porte
@@ -487,12 +585,13 @@ private struct ConversationModelButton: View {
         }
     }
 
-    private func accessibilityValue(for name: String) -> Text {
+    private func accessibilityValue(for name: String, serverName: String) -> Text {
         let modelText = name.isEmpty ? "Aucun modèle sélectionné" : name
+        let details = [serverName, modelText].filter { !$0.isEmpty }.joined(separator: ", ")
         if let persona = store.activePersona {
-            return Text("\(persona.name), \(modelText)")
+            return Text("\(persona.name), \(details)")
         }
-        return Text(modelText)
+        return Text(details)
     }
 }
 
@@ -591,7 +690,10 @@ private struct ConversationModelMenu: View {
                         identifier: "conversation.modelMenu.server.\(server.id.uuidString)",
                         action: {
                             close()
-                            store.selectServer(server.id)
+                            Task { @MainActor in
+                                await Task.yield()
+                                store.requestServerSelection(server.id)
+                            }
                         }
                     )
                 }
@@ -712,12 +814,18 @@ private struct ConversationModelMenu: View {
 
     private func chooseApple() {
         close()
-        store.selectServer(ServerProfile.appleID)
+        Task { @MainActor in
+            await Task.yield()
+            store.requestServerSelection(ServerProfile.appleID)
+        }
     }
 
     private func chooseModel(_ id: String) {
         close()
-        store.selectLocalModel(id)
+        Task { @MainActor in
+            await Task.yield()
+            store.requestLocalModelSelection(id)
+        }
     }
 
     private func showAllModels() {
