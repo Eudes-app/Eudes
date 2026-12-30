@@ -156,7 +156,7 @@ struct MemoryTokenWarningAlert: ViewModifier {
                     store.markTokenWarningSeen()
                 }
             } message: {
-                Text("Les faits mémorisés sont injectés dans chaque nouvelle conversation (+~80–150 tokens selon le nombre de faits). Sur un serveur distant payant, cela représente un coût légèrement supérieur par conversation. Tu peux désactiver la mémoire à tout moment dans les réglages.")
+                Text("Les faits mémorisés pertinents pour la question sont injectés dans chaque nouvelle conversation (+~80–150 tokens selon le nombre de faits). Un classement local borné peut ajouter de la latence et consommer des tokens sur l’iPhone. Sur un serveur distant payant, l’injection représente un coût légèrement supérieur par conversation. Tu peux désactiver la mémoire à tout moment dans les réglages.")
             }
     }
 }

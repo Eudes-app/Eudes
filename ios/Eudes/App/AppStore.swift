@@ -406,6 +406,30 @@ final class AppStore: ObservableObject {
         let factIDs: [UUID]
     }
 
+    private struct MemoryRequest {
+        let messages: [ChatMessage]
+        let instructions: String
+    }
+
+    /// Les petits modèles locaux suivent mieux le contexte placé dans le tour
+    /// utilisateur. La copie transmise au moteur est modifiée, jamais le message
+    /// persisté dans la conversation.
+    private func memoryRequest(profile: ServerProfile, messages: [ChatMessage],
+                               instruction: String, memoryBlock: String,
+                               suffix: String) -> MemoryRequest {
+        guard profile.isLocalLFM, !memoryBlock.isEmpty,
+              let lastComplete = messages.indices.last(where: { messages[$0].state == .complete }),
+              messages[lastComplete].role == .user else {
+            return MemoryRequest(messages: messages,
+                                 instructions: instruction + memoryBlock + suffix)
+        }
+        var requestMessages = messages
+        requestMessages[lastComplete].text = memoryBlock + "\n\nQuestion utilisateur :\n"
+            + requestMessages[lastComplete].text
+        return MemoryRequest(messages: requestMessages,
+                             instructions: instruction + suffix)
+    }
+
     private var compatibleInstalledLocalModels: [LocalModelCatalog.Model] {
         LocalModelCatalog.models.filter { model in
             isLocalModelInstalled(model) && model.compatibility().isSupported
@@ -699,17 +723,22 @@ final class AppStore: ObservableObject {
         }
     }
 
-    /// Envoie la requête au moteur actif ou au repli local, jamais à une API distante.
+    /// Envoie une requête structurée au moteur actif ou au repli local, jamais à une API distante.
     private func sendMemoryExtractionRequest(
         _ prompt: String,
-        target: MemoryExtractionTarget
+        target: MemoryExtractionTarget,
+        maxTokens: Int = MemoryService.extractionMaxTokens
     ) async throws -> String {
         guard !target.model.isEmpty else { throw MemoryExtractionError.noLocalModel }
         let localEngine: any EudesAPIClient
         if target.profile.isApple {
             localEngine = appleClient
         } else if target.profile.isLocalLFM {
-            localEngine = localModelClient
+            if let local = localModelClient as? LocalModelClient {
+                localEngine = local.withForcedDirectResponse()
+            } else {
+                localEngine = localModelClient
+            }
         } else {
             throw MemoryExtractionError.remoteProfileNotAllowed
         }
@@ -727,7 +756,7 @@ final class AppStore: ObservableObject {
             messages: [ChatMessage(role: .user, text: prompt)],
             systemPrompt: "",
             temperature: 0,
-            maxTokens: MemoryService.extractionMaxTokens
+            maxTokens: maxTokens
         ) { chunk in
             // Les clients Eudes transmettent un snapshot cumulatif, pas un delta.
             guard !oversized else { return }
@@ -743,6 +772,53 @@ final class AppStore: ObservableObject {
             throw MemoryExtractionError.emptyResponse
         }
         return collected
+    }
+
+    /// Complète l'injection existante avec un seul classement local borné.
+    /// Un échec du reranker conserve toujours le résultat sémantique ou lexical.
+    private func makeMemoryInjectionForSend(for question: String,
+                                            fallback: MemoryInjection) async -> MemoryInjection {
+        guard memoryState.enabled, !isEphemeralMode,
+              !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return fallback }
+        let primaryIDs = Set(fallback.factIDs)
+        let remainingCount = max(0, MemoryState.maxFactsPerConversation - fallback.factIDs.count)
+        // Même lorsque le fallback est plein, le reranker doit pouvoir proposer
+        // un fait sans embedding à la place du dernier fait sémantique.
+        let candidates = Array(memoryState.facts.filter { fact in
+            fact.embedding == nil
+                && fact.confidence >= MemoryState.confidenceThreshold
+                && !primaryIDs.contains(fact.id)
+        }.prefix(MemoryReranker.maxCandidateFacts))
+        guard !candidates.isEmpty, let target = memoryExtractionTarget else { return fallback }
+
+        do {
+            let prompt = try MemoryReranker.prompt(question: question, facts: candidates)
+            let response = try await sendMemoryExtractionRequest(
+                prompt, target: target, maxTokens: MemoryReranker.maxOutputTokens
+            )
+            guard let reranked = MemoryReranker.selectedFacts(from: response, candidates: candidates) else {
+                throw MemoryRerankerError.invalidResponse
+            }
+            let additions = Array(reranked.filter { !primaryIDs.contains($0.id) }
+                .prefix(max(1, remainingCount)))
+            guard !additions.isEmpty else { return fallback }
+            var facts = fallback.factIDs.compactMap { id in
+                memoryState.facts.first { $0.id == id }
+            }
+            if remainingCount == 0 {
+                facts.removeLast(min(additions.count, facts.count))
+            }
+            facts.append(contentsOf: additions)
+            let selected = Array(facts.prefix(MemoryState.maxFactsPerConversation))
+            return MemoryInjection(
+                block: MemoryService.memoryPromptBlock(facts: selected),
+                factIDs: selected.map(\.id)
+            )
+        } catch {
+            if error is CancellationError { return fallback }
+            DiagnosticLog.record(error, context: "reranker mémoire long terme")
+            return fallback
+        }
     }
 
     /// Programme l'extraction uniquement lors d'une ouverture ou d'un changement
@@ -785,7 +861,9 @@ final class AppStore: ObservableObject {
         }
         let relevant = MemoryService.relevantFacts(
             from: memoryState.facts,
-            queryEmbedding: memoryEmbed(question)
+            query: question,
+            queryEmbedding: memoryEmbed(question),
+            factEmbed: memoryEmbed
         )
         return MemoryInjection(
             block: MemoryService.memoryPromptBlock(facts: relevant),
@@ -2264,7 +2342,16 @@ final class AppStore: ObservableObject {
                                         images: images.isEmpty ? nil : images,
                                         documents: documents.isEmpty ? nil : documents,
                                         webSearchRequested: useWeb ? true : nil)
-            let memoryInjection = makeMemoryInjection(for: trimmed)
+            isPreparingSend = true
+            let memoryInjection = await makeMemoryInjectionForSend(
+                for: trimmed, fallback: makeMemoryInjection(for: trimmed)
+            )
+            isPreparingSend = false
+            guard !Task.isCancelled, !isPreparingSend, !isGenerating,
+                  identity == connectionIdentity,
+                  conversation == current?.id, wasEphemeral == isEphemeralMode,
+                  images == draftImages, documents == draftDocuments,
+                  memorySnapshot == memoryState else { return false }
             preparedMemoryInjection = memoryInjection
             let instructions = effectiveContextInstructions(for: current, profile: profile,
                                                              memoryBlock: memoryInjection.block)
@@ -4306,11 +4393,19 @@ final class AppStore: ObservableObject {
                                     documents: documents.isEmpty ? nil : documents,
                                     webSearchRequested: useWeb ? true : nil, isVoiceRequest: isVoiceRequest ? true : nil)
         let resolvedMemoryInjection = memoryInjection ?? makeMemoryInjection(for: text)
-        let baseInstruction = resolvedInstruction(for: current, profile: server) + resolvedMemoryInjection.block
+        let instruction = resolvedInstruction(for: current, profile: server)
+        let memoryBlock = resolvedMemoryInjection.block
+        let baseInstruction = instruction + memoryBlock
         let instructions = isVoiceRequest
             ? VoiceResponseInstruction.appending(to: baseInstruction,
                 voiceInstruction: VoiceResponseInstruction.selected(defaults: defaults))
             : baseInstruction
+        let instructionSuffix = String(instructions.dropFirst(baseInstruction.count))
+        let existingMessages = current?.modelMessages ?? []
+        let preparedRequest = memoryRequest(
+            profile: server, messages: existingMessages + [candidate],
+            instruction: instruction, memoryBlock: memoryBlock, suffix: instructionSuffix
+        )
         if !isVoiceRequest,
            let overflow = Self.standaloneContextOverflowNotice(
                profile: server, model: currentModel, message: candidate,
@@ -4321,18 +4416,18 @@ final class AppStore: ObservableObject {
             notice = overflow
             return false
         }
-        let existingMessages = current?.modelMessages ?? []
         do {
             if server.isApple {
-                try AppleModelClient.validate(model: currentModel, messages: existingMessages + [candidate])
+                try AppleModelClient.validate(model: currentModel, messages: preparedRequest.messages)
             } else if server.isLocalLFM {
                 guard let model = LocalModelCatalog.models.first(where: { $0.id == currentModel && $0.id == server.model }) else {
                     throw LocalModelPrompt.PromptError.invalidModel
                 }
-                _ = try LocalModelPrompt.make(model: model, messages: existingMessages + [candidate], instructions: instructions)
+                _ = try LocalModelPrompt.make(model: model, messages: preparedRequest.messages,
+                                              instructions: preparedRequest.instructions)
             } else {
             _ = try LocalAPIClient.completionRequest(profile: server, key: "", model: currentModel,
-                messages: existingMessages + [candidate], systemPrompt: instructions,
+                messages: preparedRequest.messages, systemPrompt: preparedRequest.instructions,
                 temperature: resolvedCreativity(for: current, profile: server), maxTokens: data.requestedMaxTokens)
             }
         } catch { notice = error.localizedDescription; return false }
@@ -4697,8 +4792,9 @@ final class AppStore: ObservableObject {
             personaConversation.personaID = ephemeralRoute.personaID
         }
         let resolvedMemoryInjection = memoryInjection ?? makeMemoryInjection(for: searchQuestion?.text ?? "")
-        let baseInstruction = resolvedInstruction(for: personaConversation, profile: profile)
-            + resolvedMemoryInjection.block
+        let instruction = resolvedInstruction(for: personaConversation, profile: profile)
+        let memoryBlock = resolvedMemoryInjection.block
+        let baseInstruction = instruction + memoryBlock
         // Compaction moves covered evidence into the summary, where modelMessages no
         // longer carries its webContext. Only a checkpoint whose model projection
         // actually renders the Web recap needs the trust instructions.
@@ -4714,6 +4810,7 @@ final class AppStore: ObservableObject {
         let prompt = voiceInstruction.map {
             VoiceResponseInstruction.appending(to: evidencePrompt, voiceInstruction: $0)
         } ?? evidencePrompt
+        let promptSuffix = String(prompt.dropFirst(baseInstruction.count))
         recordMemoryUsage(for: resolvedMemoryInjection)
         let temperature = resolvedCreativity(for: personaConversation, profile: profile)
         let maxTokens = data.requestedMaxTokens
@@ -4723,7 +4820,7 @@ final class AppStore: ObservableObject {
             defer { self.detachedRemoteReasons.removeValue(forKey: token) }
             do {
                 var requestHistory = HybridWebResearch.appending(resumed?.webContext, to: history)
-                let requestPrompt = prompt
+                var requestPrompt = prompt
                 var latestText = ""
                 var latestReasoning = ""
                 let key = try self.credential(for: profile)
@@ -4789,6 +4886,12 @@ final class AppStore: ObservableObject {
                             conversation.messages[mi].usage = usage
                         }
                     }
+                let preparedRequest = self.memoryRequest(
+                    profile: profile, messages: requestHistory,
+                    instruction: instruction, memoryBlock: memoryBlock, suffix: promptSuffix
+                )
+                requestHistory = preparedRequest.messages
+                requestPrompt = preparedRequest.instructions
                 if usesBackground {
                     let baseURL = try LocalEndpoint(profile.baseURL, allowsHTTP: profile.allowsHTTP).baseURL.absoluteString
                     try await self.recoverableClient.start(profile: profile, key: key, model: model,

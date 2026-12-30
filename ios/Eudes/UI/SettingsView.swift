@@ -991,7 +991,7 @@ private struct PrivacySettingsView: View {
                 }
             } header: { Text("Mémoire long terme") }
             footer: {
-                Text("Les faits sont extraits sur cet iPhone lors de la création d’un nouveau fil ou du changement de conversation, puis injectés dans les nouvelles. Aucun client réseau ni téléchargement automatique n’est utilisé pour l’extraction. Stockage local dans EudesPrivate/memory.json, exclu des sauvegardes. OFF = aucune extraction, aucune injection, icône masquée partout. Mode éphémère : aucune extraction ni injection.")
+                Text("Les faits sont extraits sur cet iPhone lors de la création d’un nouveau fil ou du changement de conversation, puis injectés dans les nouvelles lorsqu’ils sont pertinents pour la question. Un embedding manquant est recalculé localement, avec un repli lexical puis, si nécessaire, un classement local borné lors de l’envoi. Ce classement peut ajouter de la latence et consommer des tokens sur l’iPhone. Aucun client réseau ni téléchargement automatique n’est utilisé pour l’extraction ou le classement. Stockage local dans EudesPrivate/memory.json, exclu des sauvegardes. OFF = aucune extraction, aucune injection, icône masquée partout. Mode éphémère : aucune extraction ni injection.")
             }
             .listRowBackground(Palette.surface)
             .listRowSeparatorTint(Palette.border)

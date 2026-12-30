@@ -354,14 +354,22 @@ enum LocalResponseRecovery {
 struct LocalModelClient: EudesAPIClient {
     let runtime: LocalModelRuntime
     let directVoiceResponse: Bool
-    init(runtime: LocalModelRuntime = .shared, directVoiceResponse: Bool = false) {
+    let forcesDirectResponse: Bool
+    init(runtime: LocalModelRuntime = .shared, directVoiceResponse: Bool = false,
+         forcesDirectResponse: Bool = false) {
         self.runtime = runtime
         self.directVoiceResponse = directVoiceResponse
+        self.forcesDirectResponse = forcesDirectResponse
+    }
+
+    func withForcedDirectResponse() -> LocalModelClient {
+        LocalModelClient(runtime: runtime, directVoiceResponse: directVoiceResponse,
+                         forcesDirectResponse: true)
     }
 
     func prompt(model: LocalModelCatalog.Model, messages: [ChatMessage], instructions: String) throws -> LocalModelPrompt {
         var prompt = try LocalModelPrompt.make(model: model, messages: messages, instructions: instructions)
-        if directVoiceResponse || instructions.contains(HybridWebResearch.evidenceInstructions) {
+        if directVoiceResponse || forcesDirectResponse || instructions.contains(HybridWebResearch.evidenceInstructions) {
             // Préfixe de raisonnement propre à la famille du modèle ; les familles
             // sans adaptateur gardent le repli historique `<think></think>`.
             let prefix = LocalWebToolAdapterRegistry.adapter(for: model)?.reasoningPrefix ?? "<think></think>"
@@ -404,8 +412,9 @@ struct LocalModelClient: EudesAPIClient {
         guard let selected = LocalModelCatalog.models.first(where: { $0.id == model }) else {
             throw LocalModelPrompt.PromptError.invalidModel
         }
-        // Vocal replies and Web synthesis need visible text within the output
-        // budget; the family's no-thinking prefix avoids an unfinished internal trace.
+        // Vocal replies, structured memory extraction and Web synthesis need visible
+        // text within the output budget; the family's no-thinking prefix avoids an
+        // unfinished internal trace.
         let prompt = try prompt(model: selected, messages: messages, instructions: systemPrompt)
         // Metal work in background is restricted by iOS. Reload on CPU when
         // the assistant is running without an active foreground scene.
