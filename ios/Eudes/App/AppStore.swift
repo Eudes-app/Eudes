@@ -559,10 +559,15 @@ final class AppStore: ObservableObject {
     private func reloadMemory() {
         do {
             let storage = try MemoryStorage(directory: storageDirectory)
+            let loaded = storage.load()
             memoryStorage = storage
-            memoryState = storage.load()
+            memoryState = loaded
+            memoryState.facts = MemoryService.deduplicatedFacts(loaded.facts, embed: memoryEmbed)
             if memoryState.enabled != defaults.bool(forKey: memoryEnabledKey) {
                 memoryState.enabled = defaults.bool(forKey: memoryEnabledKey)
+            }
+            if memoryState.facts.count != loaded.facts.count {
+                persistMemory()
             }
         } catch {
             memoryStorage = nil
@@ -661,7 +666,18 @@ final class AppStore: ObservableObject {
             return
         }
 
-        let conversationText = MemoryService.boundedConversationText(from: completeMessages)
+        let extractionMessages = MemoryService.messagesForExtraction(
+            from: completeMessages,
+            cursor: automatic ? memoryState.extractionCursor(for: conversation.id) : nil,
+            automatic: automatic,
+            maxMessages: automatic ? MemoryService.automaticExtractionMaxMessages : nil
+        )
+        if automatic, extractionMessages.isEmpty {
+            memoryState.setExtractionCursor(latestMessage.id, for: conversation.id)
+            persistMemory()
+            return
+        }
+        let conversationText = MemoryService.boundedConversationText(from: extractionMessages)
         guard !conversationText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
 
         isExtractingMemory = true
@@ -690,7 +706,7 @@ final class AppStore: ObservableObject {
             var addedCount = 0
             for newFact in extractedFacts {
                 let duplicate = memoryState.facts.contains { existing in
-                    MemoryService.factsAreDuplicates(existing, newFact)
+                    MemoryService.factsAreDuplicates(existing, newFact, embed: memoryEmbed)
                 }
                 guard !duplicate else { continue }
                 memoryState.facts.append(newFact)

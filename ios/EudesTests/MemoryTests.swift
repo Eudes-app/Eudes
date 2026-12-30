@@ -160,6 +160,38 @@ final class MemoryTests: XCTestCase {
         XCTAssertNotNil(MemoryService.extractionResult(from: response))
     }
 
+    func testParseExtractionLimitsFactsAndFiltersLowConfidence() throws {
+        let response = """
+        {"facts": [
+            {"text": "Aime le Swift", "category": "style", "confidence": 0.9},
+            {"text": "Fait incertain", "category": "autre", "confidence": 0.7},
+            {"text": "Aime le jardinage", "category": "préférence", "confidence": 0.95},
+            {"text": "Travaille sur Eudes", "category": "projet", "confidence": 0.85},
+            {"text": "Fait supplémentaire", "category": "autre", "confidence": 0.9}
+        ]}
+        """
+        let result = try XCTUnwrap(MemoryService.extractionResult(from: response))
+
+        let facts = MemoryService.parseExtraction(result, embed: { _ in nil })
+
+        XCTAssertEqual(facts.map(\.text), ["Aime le Swift", "Aime le jardinage"])
+    }
+
+    func testParseExtractionDeduplicatesWithinBatch() throws {
+        let response = """
+        {"facts": [
+            {"text": "Je préfère le français", "category": "préférence", "confidence": 0.95},
+            {"text": "Préfère le français", "category": "préférence", "confidence": 0.9},
+            {"text": "Aime le jardinage", "category": "préférence", "confidence": 0.9}
+        ]}
+        """
+        let result = try XCTUnwrap(MemoryService.extractionResult(from: response))
+
+        let facts = MemoryService.parseExtraction(result, embed: { _ in nil })
+
+        XCTAssertEqual(facts.map(\.text), ["Je préfère le français", "Aime le jardinage"])
+    }
+
     // MARK: - Cosinus
 
     func testCosineSimilarityIdentical() {
@@ -460,11 +492,78 @@ final class MemoryTests: XCTestCase {
         XCTAssertFalse(huge.isEmpty)
     }
 
+    func testMessagesForExtractionStartsAfterCursorAndCapsAutomaticBatch() {
+        let messages = (0..<6).map { ChatMessage(role: .user, text: "message \($0)") }
+        let cursor = messages[1].id.uuidString
+
+        let automatic = MemoryService.messagesForExtraction(
+            from: messages, cursor: cursor, automatic: true, maxMessages: 4
+        )
+        let missingCursor = MemoryService.messagesForExtraction(
+            from: messages, cursor: "curseur-introuvable", automatic: true
+        )
+        let manual = MemoryService.messagesForExtraction(
+            from: messages, cursor: cursor, automatic: false
+        )
+
+        XCTAssertEqual(automatic.map(\.id), Array(messages[2...5].map(\.id)))
+        XCTAssertTrue(missingCursor.isEmpty)
+        XCTAssertEqual(manual.map(\.id), messages.map(\.id))
+    }
+
     func testDuplicateFactsUseTextAndEmbeddings() {
         let existing = MemoryFact(text: "Préfère le français", embedding: [1, 0])
         XCTAssertTrue(MemoryService.factsAreDuplicates(existing, MemoryFact(text: "préfère le français ")))
-        XCTAssertTrue(MemoryService.factsAreDuplicates(existing, MemoryFact(text: "Autre formulation", embedding: [1, 0])))
+        XCTAssertTrue(MemoryService.factsAreDuplicates(existing, MemoryFact(text: "Préfère vraiment le français", embedding: [1, 0])))
         XCTAssertFalse(MemoryService.factsAreDuplicates(existing, MemoryFact(text: "Autre fait", embedding: [0, 1])))
+        XCTAssertFalse(MemoryService.factsAreDuplicates(
+            MemoryFact(text: "Alpha", embedding: [1, 0]),
+            MemoryFact(text: "Beta", embedding: [1, 0]),
+            embed: { _ in nil }
+        ))
+        XCTAssertTrue(MemoryService.factsAreDuplicates(
+            MemoryFact(text: "Je préfère le français"),
+            MemoryFact(text: "Préfère le français"),
+            embed: { _ in nil }
+        ))
+        XCTAssertTrue(MemoryService.factsAreDuplicates(
+            MemoryFact(text: "Aime le Swift"),
+            MemoryFact(text: "Aime vraiment le Swift"),
+            embed: { _ in [1, 0] }
+        ))
+    }
+
+    func testDeduplicatedFactsRemovesTriplicates() {
+        let facts = [
+            MemoryFact(text: "Je préfère le français"),
+            MemoryFact(text: "Préfère le français"),
+            MemoryFact(text: "préfère le français "),
+            MemoryFact(text: "Aime le jardinage")
+        ]
+
+        let unique = MemoryService.deduplicatedFacts(facts, embed: { _ in nil })
+
+        XCTAssertEqual(unique.map(\.text), ["Je préfère le français", "Aime le jardinage"])
+    }
+
+    func testReloadDeduplicatesExistingFacts() throws {
+        let remote = MemoryClientFixture()
+        let apple = MemoryClientFixture()
+        let state = MemoryState(enabled: true, facts: [
+            MemoryFact(text: "Je préfère le français"),
+            MemoryFact(text: "Préfère le français"),
+            MemoryFact(text: "préfère le français "),
+            MemoryFact(text: "Aime le jardinage")
+        ])
+        let fixture = try makeExtractionStore(
+            data: makeSemanticData(), remote: remote, apple: apple,
+            memoryState: state, memoryEmbed: { _ in nil }
+        )
+        defer { cleanUpExtractionStore(fixture) }
+
+        XCTAssertEqual(fixture.store.memoryFacts.map(\.text), ["Je préfère le français", "Aime le jardinage"])
+        let stored = try MemoryStorage(directory: fixture.directory).load()
+        XCTAssertEqual(stored.facts.count, 2)
     }
 
     func testManualExtractionNeverCallsRemoteClient() async throws {
@@ -527,6 +626,46 @@ final class MemoryTests: XCTestCase {
 
         let secondCalls = await apple.requestCount
         XCTAssertEqual(secondCalls, firstCalls)
+    }
+
+    func testAutomaticExtractionPromptExcludesProcessedMessages() async throws {
+        let remote = MemoryClientFixture()
+        let apple = MemoryClientFixture()
+        let profile = ServerProfile(name: "Fixture", baseURL: "https://example.invalid/v1", model: "remote")
+        var conversation = Conversation(serverID: profile.id, model: "remote")
+        conversation.messages = [
+            ChatMessage(role: .user, text: "ANCIEN_MESSAGE_USER"),
+            ChatMessage(role: .assistant, text: "ANCIEN_MESSAGE_ASSISTANT"),
+            ChatMessage(role: .user, text: "NOUVEAU_MESSAGE_USER"),
+            ChatMessage(role: .assistant, text: "NOUVEAU_MESSAGE_ASSISTANT")
+        ]
+        var state = MemoryState(enabled: true)
+        state.setExtractionCursor(conversation.messages[1].id, for: conversation.id)
+        var data = AppData()
+        data.servers = [profile]
+        data.selectedServerID = profile.id
+        data.conversations = [conversation]
+        data.selectedConversationID = conversation.id
+        let fixture = try makeExtractionStore(
+            data: data, remote: remote, apple: apple,
+            memoryState: state, memoryEmbed: { _ in nil }
+        )
+        defer { cleanUpExtractionStore(fixture) }
+        let store = fixture.store
+        let baseline = await apple.requestCount
+
+        store.newConversation()
+        for _ in 0..<500 {
+            let calls = await apple.requestCount
+            if calls == baseline + 1 && !store.isExtractingMemory { break }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+
+        let messageTexts = await apple.messageTexts
+        let prompt = try XCTUnwrap(messageTexts.last)
+        XCTAssertTrue(prompt.contains("NOUVEAU_MESSAGE_USER"))
+        XCTAssertTrue(prompt.contains("NOUVEAU_MESSAGE_ASSISTANT"))
+        XCTAssertFalse(prompt.contains("ANCIEN_MESSAGE"))
     }
 
     // MARK: - Injection sémantique (issue #193)
@@ -686,9 +825,14 @@ final class MemoryTests: XCTestCase {
         let remote = MemoryClientFixture()
         let apple = MemoryClientFixture()
         let local = MemoryClientFixture(response: #"{"relevant":[0]}"#)
+        let queryEmbedding = [1.0, 0, 0, 0, 0, 0]
+        let labels = ["Swift", "Jardinage", "Eudes", "Musique", "Cuisine"]
         let semanticFacts = (0..<MemoryState.maxFactsPerConversation).map { index in
-            MemoryFact(text: "Fait sémantique \(index)", category: .other,
-                       confidence: 0.9, embedding: [1, 0])
+            var embedding = Array(repeating: 0.0, count: 6)
+            embedding[0] = 0.8
+            embedding[index + 1] = 0.6
+            return MemoryFact(text: "Fait sémantique \(labels[index])", category: .other,
+                              confidence: 0.9, embedding: embedding)
         }
         let target = MemoryFact(text: "Fait sans embedding", category: .context, confidence: 1)
         let semanticIDs = Set(semanticFacts.map(\.id))
@@ -696,7 +840,7 @@ final class MemoryTests: XCTestCase {
         let fixture = try makeExtractionStore(
             data: makeLocalData(), remote: remote, apple: apple,
             memoryState: state,
-            memoryEmbed: { text in text == target.text ? nil : [1, 0] },
+            memoryEmbed: { text in text == target.text ? nil : queryEmbedding },
             local: local, localModel: LocalModelCatalog.qwen35_2b
         )
         defer { cleanUpExtractionStore(fixture) }

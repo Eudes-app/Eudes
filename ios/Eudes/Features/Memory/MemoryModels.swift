@@ -292,6 +292,12 @@ enum MemoryService {
     static let extractionConversationUTF8Limit = 8_000
     static let extractionResponseUTF8Limit = 8_192
     static let extractionMaxTokens = 768
+    static let maxFactsPerExtraction = 2
+    static let minimumExtractionConfidence = 0.75
+    static let automaticExtractionMaxMessages = 4
+    static let duplicateLexicalThreshold = 0.85
+    static let duplicateEmbeddingThreshold = 0.95
+    static let duplicateCandidateLexicalThreshold = 0.5
 
     /// Garde les messages terminés les plus récents dans une limite compatible avec les petits contextes locaux.
     static func boundedConversationText(from messages: [ChatMessage],
@@ -302,6 +308,22 @@ enum MemoryService {
             "\(message.role == .user ? "Utilisateur" : "Assistant"): \(message.text)"
         }.joined(separator: "\n")
         return suffixUTF8(text, maxBytes: max(0, maxUTF8Bytes))
+    }
+
+    /// Limite une extraction automatique aux messages postérieurs au curseur.
+    /// Un curseur introuvable ne rejoue jamais tout l'historique par sécurité.
+    static func messagesForExtraction(from messages: [ChatMessage], cursor: String?,
+                                      automatic: Bool, maxMessages: Int? = nil) -> [ChatMessage] {
+        let complete = messages.filter { $0.state == .complete }
+        let eligible: [ChatMessage]
+        if automatic, let cursor {
+            guard let index = complete.lastIndex(where: { $0.id.uuidString == cursor }) else { return [] }
+            eligible = Array(complete[(index + 1)...])
+        } else {
+            eligible = complete
+        }
+        guard let maxMessages else { return eligible }
+        return Array(eligible.suffix(max(0, maxMessages)))
     }
 
     private static func suffixUTF8(_ text: String, maxBytes: Int) -> String {
@@ -346,11 +368,38 @@ enum MemoryService {
 
     /// Évite les doublons texte et les reformulations proches déjà mémorisées.
     static func factsAreDuplicates(_ lhs: MemoryFact, _ rhs: MemoryFact) -> Bool {
-        let normalizedLHS = lhs.text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let normalizedRHS = rhs.text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        factsAreDuplicates(lhs, rhs, embed: { _ in nil })
+    }
+
+    /// Recalcule un embedding manquant seulement pour les paires qui partagent
+    /// déjà un indice lexical suffisant. Le vecteur seul ne suffit pas à fusionner.
+    static func factsAreDuplicates(_ lhs: MemoryFact, _ rhs: MemoryFact,
+                                   embed: (String) -> [Double]?) -> Bool {
+        let normalizedLHS = normalizedLexicalToken(lhs.text)
+        let normalizedRHS = normalizedLexicalToken(rhs.text)
         if normalizedLHS == normalizedRHS { return true }
-        guard let lhsEmbedding = lhs.embedding, let rhsEmbedding = rhs.embedding else { return false }
-        return cosineSimilarity(lhsEmbedding, rhsEmbedding) > 0.9
+        let lhsTokens = significantLexicalTokens(lhs.text)
+        let rhsTokens = significantLexicalTokens(rhs.text)
+        if !lhsTokens.isEmpty, lhsTokens == rhsTokens { return true }
+        let lexical = lexicalSimilarity(lhs.text, query: rhs.text)
+        if lexical >= duplicateLexicalThreshold { return true }
+        guard lexical >= duplicateCandidateLexicalThreshold else { return false }
+        let lhsEmbedding = lhs.embedding ?? embed(lhs.text)
+        let rhsEmbedding = rhs.embedding ?? embed(rhs.text)
+        guard let lhsEmbedding, let rhsEmbedding else { return false }
+        return cosineSimilarity(lhsEmbedding, rhsEmbedding) >= duplicateEmbeddingThreshold
+    }
+
+    /// Conserve le premier fait de chaque groupe de doublons, sans fusionner
+    /// leurs compteurs ni inventer de nouveau contenu.
+    static func deduplicatedFacts(_ facts: [MemoryFact],
+                                  embed: (String) -> [Double]? = MemoryService.embed) -> [MemoryFact] {
+        var unique: [MemoryFact] = []
+        for fact in facts {
+            guard !unique.contains(where: { factsAreDuplicates($0, fact, embed: embed) }) else { continue }
+            unique.append(fact)
+        }
+        return unique
     }
 
     private static let lexicalStopWords: Set<String> = [
@@ -440,11 +489,13 @@ Utilise ces informations comme contexte pour répondre à la question lorsqu’e
     /// Prompt d'extraction de faits envoyé au modèle.
     static func extractionPrompt(conversationText: String) -> String {
         """
-Tu es un extracteur de mémoire. À partir de la conversation suivante, extrais 0 à \(MemoryState.maxFactsPerConversation) faits durables sur l'utilisateur (préférences, contexte personnel ou professionnel, projets en cours, style de communication souhaité).
+Tu es un extracteur de mémoire. À partir de la conversation suivante, extrais 0 à \(MemoryService.maxFactsPerExtraction) faits vraiment durables et utiles sur l'utilisateur.
 
 Règles :
-- Chaque fait doit être une phrase courte et autonome (max 20 mots).
-- Ne retiens que ce qui semble durable et utile pour de futures conversations.
+- Chaque fait doit être une phrase courte et autonome (max 20 mots), directement exprimée par l'utilisateur.
+- Ne retiens que les préférences explicites, informations personnelles durables ou projets en cours réellement utiles dans de futures conversations.
+- Ignore les questions, réponses de l'assistant, faits éphémères, simples salutations, répétitions et reformulations d'une même information.
+- En cas de doute, ne retiens aucun fait plutôt qu'un fait incertain. N'inclus que les faits avec une confiance d'au moins \(MemoryService.minimumExtractionConfidence).
 - Catégorise chaque fait : "préférence", "contexte", "projet", "style" ou "autre".
 - Donne une confiance entre 0.0 et 1.0.
 - Réponds UNIQUEMENT en JSON valide, sans texte avant ou après :
@@ -479,11 +530,19 @@ Conversation :
 
     /// Calcule les embeddings dans la tâche appelante, jamais dans le parseur JSON.
     static func parseExtraction(_ result: MemoryExtractionResult) -> [MemoryFact] {
-        result.facts.prefix(MemoryState.maxFactsPerConversation).map { extracted in
+        parseExtraction(result, embed: MemoryService.embed)
+    }
+
+    static func parseExtraction(_ result: MemoryExtractionResult,
+                                embed: (String) -> [Double]?) -> [MemoryFact] {
+        let candidates = result.facts.prefix(maxFactsPerExtraction * 2).compactMap { extracted -> MemoryFact? in
+            let text = extracted.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty, extracted.confidence >= minimumExtractionConfidence else { return nil }
             let category = MemoryCategory(rawValue: extracted.category) ?? .other
-            let embedding = embed(extracted.text)
-            return MemoryFact(text: extracted.text, category: category, confidence: extracted.confidence, embedding: embedding)
+            let embedding = embed(text)
+            return MemoryFact(text: text, category: category, confidence: extracted.confidence, embedding: embedding)
         }
+        return Array(deduplicatedFacts(candidates, embed: embed).prefix(maxFactsPerExtraction))
     }
 }
 

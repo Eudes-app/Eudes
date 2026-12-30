@@ -1,12 +1,11 @@
 import SwiftUI
 
 /// Bouton cerveau affiché dans le composeur à côté du bouton « sparkles ».
-/// Affiche un badge avec le nombre de faits actifs. Masqué quand la mémoire est OFF.
+/// Masqué quand la mémoire est OFF, sans compteur de faits.
 struct MemoryComposerButton: View {
     @EnvironmentObject private var store: AppStore
     @Binding var showMemorySheet: Bool
 
-    private var factCount: Int { store.memoryFactCount }
     private var isEnabled: Bool { store.memoryEnabled }
 
     var body: some View {
@@ -14,29 +13,18 @@ struct MemoryComposerButton: View {
             Button {
                 showMemorySheet = true
             } label: {
-                ZStack(alignment: .topTrailing) {
-                    Image(systemName: "brain")
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(Palette.ink)
-                        .frame(width: 40, height: 40)
-                        .background(Palette.ink.opacity(0.04), in: Circle())
-                        .overlay(Circle().stroke(Palette.border.opacity(0.65), lineWidth: 0.5))
-                        .frame(width: 44, height: 44)
-                        .contentShape(Circle())
-                    if factCount > 0 {
-                        Text("\(factCount)")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 1)
-                            .background(Palette.accent, in: Capsule())
-                            .offset(x: 6, y: -6)
-                    }
-                }
+                Image(systemName: "brain")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(Palette.ink)
+                    .frame(width: 40, height: 40)
+                    .background(Palette.ink.opacity(0.04), in: Circle())
+                    .overlay(Circle().stroke(Palette.border.opacity(0.65), lineWidth: 0.5))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Mémoire long terme")
-            .accessibilityHint("\(factCount) fait\(factCount > 1 ? "s" : "") mémorisé\(factCount > 1 ? "s" : ""). Ouvre la liste des faits.")
+            .accessibilityHint("Ouvre la liste des faits mémorisés.")
             .accessibilityIdentifier("composer.memory")
         }
     }

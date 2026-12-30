@@ -124,6 +124,46 @@ final class UIScreenshotTests: XCTestCase {
         XCTAssertLessThanOrEqual(size.width, 301)
     }
 
+    @MainActor
+    func testMemoryComposerButtonHasNoFactCountBadge() async throws {
+        let baseDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("EudesMemoryButton-" + UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: baseDir) }
+        let suiteName = "EudesMemoryButtonTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defaults.set(true, forKey: "memoryLongTermEnabled")
+        let emptyDir = baseDir.appendingPathComponent("empty", isDirectory: true)
+        let fullDir = baseDir.appendingPathComponent("full", isDirectory: true)
+        try FileManager.default.createDirectory(at: emptyDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: fullDir, withIntermediateDirectories: true)
+        let data = AppData()
+        try PrivateStorage(directory: emptyDir).save(data)
+        try PrivateStorage(directory: fullDir).save(data)
+        try MemoryStorage(directory: emptyDir).save(MemoryState(enabled: true))
+        try MemoryStorage(directory: fullDir).save(MemoryState(enabled: true, facts: [
+            MemoryFact(text: "Aime le Swift", confidence: 0.9),
+            MemoryFact(text: "Aime le jardinage", confidence: 0.9),
+            MemoryFact(text: "Travaille sur Eudes", confidence: 0.9)
+        ]))
+        let emptyStore = makeStore(directory: emptyDir, defaults: defaults, memoryEmbed: { _ in nil })
+        let fullStore = makeStore(directory: fullDir, defaults: defaults, memoryEmbed: { _ in nil })
+        XCTAssertEqual(emptyStore.memoryFactCount, 0)
+        XCTAssertEqual(fullStore.memoryFactCount, 3)
+
+        func button(store: AppStore) -> AnyView {
+            AnyView(
+                MemoryComposerButton(showMemorySheet: .constant(false))
+                    .environmentObject(store)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            )
+        }
+        let (_, emptyPNG) = try await renderPNG(view: button(store: emptyStore), colorScheme: .light)
+        let (_, fullPNG) = try await renderPNG(view: button(store: fullStore), colorScheme: .light)
+
+        XCTAssertEqual(emptyPNG, fullPNG)
+    }
+
     private func screenshotOutputDirectory() throws -> URL {
         let base: URL
         if let configured = ProcessInfo.processInfo.environment["EUDES_SCREENSHOT_DIR"],
@@ -293,11 +333,13 @@ final class UIScreenshotTests: XCTestCase {
         )
     }
 
-    private func makeStore(directory: URL, defaults: UserDefaults) -> AppStore {
+    private func makeStore(directory: URL, defaults: UserDefaults,
+                           memoryEmbed: @escaping (String) -> [Double]? = MemoryService.embed) -> AppStore {
         AppStore(
             storageDirectory: directory,
             defaults: defaults,
             appleAvailability: { .available },
+            memoryEmbed: memoryEmbed,
             readKey: { _ in "" },
             responseContinuation: NoResponseContinuation(),
             applicationIsActive: { true },
